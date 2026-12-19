@@ -220,7 +220,7 @@ function highlightMatch(text: string, query: string) {
 const DEFAULT_SORT = 'added';
 const defaultOrderFor = (sort: string): 'asc' | 'desc' => (sort === 'title' ? 'asc' : 'desc');
 
-const ORG_OPTION_LIMIT = 400;
+const ORG_OPTION_LIMIT = 50;
 
 function OrgFilterCombobox({
   type,
