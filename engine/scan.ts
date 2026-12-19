@@ -94,6 +94,8 @@ interface ItemRec {
   reason: string | null;
   folder_created_at: string;
   video_updated_at: string;
+  production_companies: string | null;
+  networks: string | null;
 }
 
 interface EpRec {
@@ -641,6 +643,8 @@ async function scanMovieDir(dir: string, dirName: string, data: ScanData, counts
     reason: null,
     folder_created_at: folderCreated,
     video_updated_at: videoUpdated,
+    production_companies: JSON.stringify([...new Set(nfo.studios.map((x) => String(x ?? '').trim()).filter(Boolean))]),
+    networks: '[]',
   };
   data.items.push(item);
   data.credits.set(id, buildCreditsFromNfo(nfo));
@@ -1037,6 +1041,8 @@ async function scanShowDir(dir: string, dirName: string, data: ScanData, counts:
     season_count: new Set(epRecs.map((e) => e.season)).size,
     episode_pending: episodePending,
     reason: null,
+    production_companies: null,
+    networks: null,
     folder_created_at: folderCreated,
     video_updated_at: videoUpdated,
   };
@@ -1207,8 +1213,15 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
         'extra_json', 'poster_path', 'fanart_path', 'video_path', 'video_size', 'resolution', 'audio_codec',
         'video_codec', 'theme_path', 'episode_count', 'season_count', 'episode_pending', 'reason',
         'created_at', 'updated_at', 'folder_created_at', 'video_updated_at',
+        'production_companies', 'networks',
       ];
-      const itemUpdate = itemCols.filter((c) => !['id', 'created_at', 'favorite'].includes(c)).map((c) => c + ' = excluded.' + c);
+      const itemUpdate = itemCols.filter((c) => !['id', 'created_at', 'favorite'].includes(c)).map((c) => {
+        if (c === 'production_companies' || c === 'networks') {
+          // 电视剧旧 NFO 的 studio 是合并数据：重扫时保留数据库已有分离字段（新刮削/回填写入）
+          return c + " = CASE WHEN excluded.type = 'tv' THEN COALESCE(items." + c + ", excluded." + c + ') ELSE excluded.' + c + ' END';
+        }
+        return c + ' = excluded.' + c;
+      });
       const itemStmt = db.raw.prepare(
         'INSERT INTO items (' + itemCols.join(',') + ') VALUES (' + itemCols.map(() => '?').join(',') + ') ON CONFLICT(id) DO UPDATE SET ' + itemUpdate.join(', '),
       );
@@ -1219,6 +1232,7 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
         it.extra_json, it.poster_path, it.fanart_path, it.video_path, it.video_size, it.resolution, it.audio_codec,
         it.video_codec, it.theme_path, it.episode_count, it.season_count, it.episode_pending, it.reason,
         now, now, it.folder_created_at, it.video_updated_at,
+        it.production_companies, it.networks,
       ];
 
       const epCols = [
@@ -1398,6 +1412,8 @@ export interface RefreshConfig {
   collectionRefresh?: boolean;
   tmdbKey?: string;
   language?: string;
+  /** 电影/电视剧刮削或重建 NFO 时的 TMDB 制作公司与播放平台（名称数组） */
+  companyData?: { productionCompanies?: string[]; networks?: string[] };
 }
 
 export interface RefreshSummary {
@@ -1546,8 +1562,15 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
         'extra_json', 'poster_path', 'fanart_path', 'video_path', 'video_size', 'resolution', 'audio_codec',
         'video_codec', 'theme_path', 'episode_count', 'season_count', 'episode_pending', 'reason',
         'created_at', 'updated_at', 'folder_created_at', 'video_updated_at',
+        'production_companies', 'networks',
       ];
-      const itemUpdate = itemCols.filter((c) => !['id', 'created_at', 'favorite'].includes(c)).map((c) => c + ' = excluded.' + c);
+      const itemUpdate = itemCols.filter((c) => !['id', 'created_at', 'favorite'].includes(c)).map((c) => {
+        if (c === 'production_companies' || c === 'networks') {
+          // 电视剧旧 NFO 的 studio 是合并数据：重扫时保留数据库已有分离字段（新刮削/回填写入）
+          return c + " = CASE WHEN excluded.type = 'tv' THEN COALESCE(items." + c + ", excluded." + c + ') ELSE excluded.' + c + ' END';
+        }
+        return c + ' = excluded.' + c;
+      });
       const itemStmt = db.raw.prepare(
         'INSERT INTO items (' + itemCols.join(',') + ') VALUES (' + itemCols.map(() => '?').join(',') + ') ON CONFLICT(id) DO UPDATE SET ' + itemUpdate.join(', '),
       );
@@ -1558,6 +1581,7 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
         it.extra_json, it.poster_path, it.fanart_path, it.video_path, it.video_size, it.resolution, it.audio_codec,
         it.video_codec, it.theme_path, it.episode_count, it.season_count, it.episode_pending, it.reason,
         now, now, it.folder_created_at, it.video_updated_at,
+        it.production_companies, it.networks,
       ];
       const epCols = [
         'id', 'show_id', 'season', 'episode', 'title', 'original_title', 'overview', 'air_date', 'runtime',
@@ -1707,6 +1731,20 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
     } catch (e) {
       db.raw.exec('ROLLBACK');
       throw e;
+    }
+
+    // 刮削/重建 NFO 时写入 TMDB 制作公司与播放平台（新剧尚未入库时在此一并写入）
+    if (cfg.companyData && (Array.isArray(cfg.companyData.productionCompanies) || Array.isArray(cfg.companyData.networks))) {
+      const companiesJson = JSON.stringify(Array.isArray(cfg.companyData.productionCompanies) ? cfg.companyData.productionCompanies : []);
+      const networksJson = JSON.stringify(Array.isArray(cfg.companyData.networks) ? cfg.companyData.networks : []);
+      const updCompany = db.raw.prepare('UPDATE items SET production_companies = ?, networks = ? WHERE id = ?');
+      for (const it of data.items) {
+        try {
+          updCompany.run(companiesJson, it.type === 'movie' ? '[]' : networksJson, it.id);
+        } catch {
+          // ignore
+        }
+      }
     }
 
     // 索引更新后先按库内电影剪除不再有影片的系列（如目录删除 / 改名 / 换 TMDB ID）

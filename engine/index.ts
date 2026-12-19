@@ -13,6 +13,7 @@ import type { CollectionSyncConfig } from './collections';
 import { dbBackupCommand } from './database';
 import { episodeMediaCommand } from './episodeMedia';
 import { imageResizeCommand } from './imageResize';
+import { companiesBackfillCommand } from './companiesBackfill';
 import type { ManageConfig } from './manage';
 import { personAvatarCommand } from './avatar';
 import { personScrapeCommand } from './person';
@@ -147,6 +148,19 @@ async function main(): Promise<void> {
       if (!result.ok) process.exitCode = 1;
     } catch (e) {
       process.stdout.write(JSON.stringify({ ok: false, action: 'image-resize', error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'companies-backfill') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}') as import('./companiesBackfill').CompaniesBackfillConfig;
+      const result = await companiesBackfillCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, action: 'companies-backfill', error: errMsg(e) }));
       process.exitCode = 1;
     }
     return;

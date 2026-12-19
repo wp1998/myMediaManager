@@ -217,6 +217,12 @@ if (!empty($result['ok']) && $method === 'POST' && in_array($action, ['rename', 
         ];
         $prev = isset($result['previousPath']) && is_string($result['previousPath']) ? $result['previousPath'] : '';
         if ($prev !== '') $refreshCfg['oldPaths'] = [$prev];
+        if (isset($result['productionCompanies']) && is_array($result['productionCompanies'])) {
+            $refreshCfg['companyData'] = [
+                'productionCompanies' => array_values(array_map('strval', $result['productionCompanies'])),
+                'networks' => isset($result['networks']) && is_array($result['networks']) ? array_values(array_map('strval', $result['networks'])) : [],
+            ];
+        }
         // 电影削刮（待整理刮削电影 / 电影详情重选刮削）后自动刷新该电影所属的 TMDB 系列与缺失信息
         if (in_array($action, ['scrape_rename', 'item_rescrape'], true)) {
             $tmdbInfo = isset($result['tmdb']) && is_array($result['tmdb']) ? $result['tmdb'] : [];

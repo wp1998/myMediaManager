@@ -307,6 +307,7 @@ if ($action === 'movies' || $action === 'tv') {
     $q = q_str('q');
     $genre = q_str('genre');
     $state = q_str('state');
+    $org = q_str('org');
     $year = q_int('year', 0, 0, 3000);
     $yearFrom = q_int('year_from', 0, 0, 3000);
     $yearTo = q_int('year_to', 0, 0, 3000);
@@ -323,6 +324,19 @@ if ($action === 'movies' || $action === 'tv') {
     if ($genre !== '') {
         $where[] = 'EXISTS (SELECT 1 FROM item_genres ig JOIN genres g ON g.id = ig.genre_id WHERE ig.item_id = i.id AND g.name = ?)';
         $args[] = $genre;
+    }
+    if ($org !== '') {
+        $encodedOrg = json_encode($org, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (!is_string($encodedOrg)) $encodedOrg = '"' . $org . '"';
+        $orgTerm = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $encodedOrg) . '%';
+        if ($type === 'tv') {
+            $where[] = "(i.production_companies LIKE ? ESCAPE '\\' OR i.networks LIKE ? ESCAPE '\\')";
+            $args[] = $orgTerm;
+            $args[] = $orgTerm;
+        } else {
+            $where[] = "i.production_companies LIKE ? ESCAPE '\\'";
+            $args[] = $orgTerm;
+        }
     }
     if ($state === 'ok' || $state === 'missing_artwork') {
         $where[] = 'i.state = ?';
@@ -448,6 +462,35 @@ if ($action === 'item') {
     $stmt = $db->prepare('SELECT g.name FROM genres g JOIN item_genres ig ON ig.genre_id = g.id WHERE ig.item_id = ? ORDER BY g.name');
     $stmt->execute([$id]);
     $item['genres'] = array_map(fn($r) => (string)$r['name'], $stmt->fetchAll());
+    $decodeOrgList = static function ($value): array {
+        if (!is_string($value) || trim($value) === '') return [];
+        $arr = json_decode($value, true);
+        if (!is_array($arr)) return [];
+        $out = [];
+        $seen = [];
+        foreach ($arr as $x) {
+            $name = trim((string)$x);
+            if ($name === '' || isset($seen[$name])) continue;
+            $seen[$name] = true;
+            $out[] = $name;
+        }
+        return $out;
+    };
+    $prodRaw = array_key_exists('production_companies', $item) ? $item['production_companies'] : null;
+    $netRaw = array_key_exists('networks', $item) ? $item['networks'] : null;
+    $prodList = $decodeOrgList($prodRaw);
+    $netList = $decodeOrgList($netRaw);
+    if ($prodRaw === null && $netRaw === null && isset($extra['studios']) && is_array($extra['studios'])) {
+        $seenLegacy = [];
+        foreach ($extra['studios'] as $x) {
+            $name = trim((string)$x);
+            if ($name === '' || isset($seenLegacy[$name])) continue;
+            $seenLegacy[$name] = true;
+            $prodList[] = $name;
+        }
+    }
+    $item['production_companies'] = $prodList;
+    $item['networks'] = $netList;
     $item['media_info'] = (string)$item['type'] === 'movie' ? item_media_info($item) : null;
     $credits = [];
     try {
@@ -562,7 +605,7 @@ if ($action === 'episode_media') {
 if ($action === 'facets') {
     $type = q_str('type') === 'tv' ? 'tv' : 'movie';
     if (!$db) {
-        json_out(['ok' => true, 'initialized' => false, 'genres' => [], 'years' => [], 'states' => []]);
+        json_out(['ok' => true, 'initialized' => false, 'genres' => [], 'years' => [], 'states' => [], 'orgs' => []]);
     }
     $genres = [];
     $stmt = $db->prepare(
@@ -587,7 +630,78 @@ if ($action === 'facets') {
     foreach ($stmt as $r) {
         $states[(string)$r['state']] = (int)$r['c'];
     }
-    json_out(['ok' => true, 'initialized' => true, 'genres' => $genres, 'years' => $years, 'states' => $states]);
+    // 公司 / 平台筛选项：电影仅制作公司；电视剧合并制作公司与播放平台（同一部剧去重）
+    $orgs = [];
+    $counts = [];
+    try {
+        $stmt = $db->prepare('SELECT production_companies, networks, extra_json FROM items WHERE type = ?');
+        $stmt->execute([$type]);
+        foreach ($stmt as $r) {
+            $prod = [];
+            $nets = [];
+            $pc = array_key_exists('production_companies', $r) ? $r['production_companies'] : null;
+            $nw = array_key_exists('networks', $r) ? $r['networks'] : null;
+            if ($pc !== null || $nw !== null) {
+                foreach ([0 => $pc, 1 => $nw] as $idx => $json) {
+                    if (!is_string($json) || trim($json) === '') continue;
+                    $arr = json_decode($json, true);
+                    if (!is_array($arr)) continue;
+                    foreach ($arr as $x) {
+                        $name = trim((string)$x);
+                        if ($name === '') continue;
+                        if ($idx === 0) $prod[$name] = true;
+                        else $nets[$name] = true;
+                    }
+                }
+            } else {
+                $extra = json_decode((string)($r['extra_json'] ?? '{}'), true);
+                if (is_array($extra) && isset($extra['studios']) && is_array($extra['studios'])) {
+                    foreach ($extra['studios'] as $x) {
+                        $name = trim((string)$x);
+                        if ($name !== '') $prod[$name] = true;
+                    }
+                }
+            }
+            $seen = [];
+            foreach ($prod as $name => $unused) $seen[(string)$name] = true;
+            foreach ($nets as $name => $unused) $seen[(string)$name] = true;
+            foreach ($seen as $name => $unused) {
+                $counts[$name] = ($counts[$name] ?? 0) + 1;
+            }
+        }
+        foreach ($counts as $name => $c) {
+            $orgs[] = ['name' => (string)$name, 'count' => (int)$c];
+        }
+        usort($orgs, function ($a, $b) {
+            if ($a['count'] !== $b['count']) return $b['count'] <=> $a['count'];
+            return strcasecmp((string)$a['name'], (string)$b['name']);
+        });
+    } catch (Throwable $e) {
+        // 旧库尚未迁移新列时回退 extra_json.studios
+        try {
+            $stmt = $db->prepare('SELECT extra_json FROM items WHERE type = ?');
+            $stmt->execute([$type]);
+            $counts = [];
+            foreach ($stmt as $r) {
+                $extra = json_decode((string)($r['extra_json'] ?? '{}'), true);
+                if (!is_array($extra) || !isset($extra['studios']) || !is_array($extra['studios'])) continue;
+                $seen = [];
+                foreach ($extra['studios'] as $x) {
+                    $name = trim((string)$x);
+                    if ($name !== '') $seen[$name] = true;
+                }
+                foreach ($seen as $name => $unused) $counts[(string)$name] = ($counts[(string)$name] ?? 0) + 1;
+            }
+            foreach ($counts as $name => $c) $orgs[] = ['name' => (string)$name, 'count' => (int)$c];
+            usort($orgs, function ($a, $b) {
+                if ($a['count'] !== $b['count']) return $b['count'] <=> $a['count'];
+                return strcasecmp((string)$a['name'], (string)$b['name']);
+            });
+        } catch (Throwable $e2) {
+            $orgs = [];
+        }
+    }
+    json_out(['ok' => true, 'initialized' => true, 'genres' => $genres, 'years' => $years, 'states' => $states, 'orgs' => $orgs]);
 }
 
 if ($action === 'suggest') {

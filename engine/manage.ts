@@ -92,6 +92,40 @@ class ManageError extends Error {
 
 const nowIso = (): string => new Date().toISOString();
 
+function uniqueNames(list: Array<{ name?: string | null }> | null | undefined): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of list || []) {
+    const name = String(item && item.name ? item.name : '').trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
+
+function updateItemCompaniesById(db: AppDb, itemId: string, companies: string[], networks: string[]): void {
+  try {
+    db.raw
+      .prepare('UPDATE items SET production_companies = ?, networks = ? WHERE id = ?')
+      .run(JSON.stringify(companies), JSON.stringify(networks), itemId);
+  } catch {
+    // items 新列尚未迁移时忽略
+  }
+}
+
+function updateItemCompaniesByDir(db: AppDb, dir: string, type: 'movie' | 'tv', companies: string[], networks: string[]): void {
+  try {
+    db.raw
+      .prepare('UPDATE items SET production_companies = ?, networks = ? WHERE folder_path = ? AND type = ?')
+      .run(JSON.stringify(companies), JSON.stringify(networks), dir, type);
+  } catch {
+    // ignore
+  }
+}
+
 function isSkippedName(name: string): boolean {
   return name.startsWith('.') || SKIP_NAMES.has(name);
 }
@@ -1173,6 +1207,7 @@ async function handleRebuildNfo(cfg: ManageConfig, db: AppDb): Promise<ManageRes
 
   let info: { id: number; title: string; originalTitle: string; year: number | null; mediaType: 'movie' | 'tv' };
   let expectedRoot: 'movie' | 'tvshow' = 'movie';
+  let companyData: { productionCompanies: string[]; networks: string[] } = { productionCompanies: [], networks: [] };
 
   if (guessed === 'movie') {
     const ents = await fs.readdir(dir, { withFileTypes: true });
@@ -1193,6 +1228,7 @@ async function handleRebuildNfo(cfg: ManageConfig, db: AppDb): Promise<ManageRes
     }
     nfoPath = path.join(dir, existing || base);
     const details = await tmdb.getMovie(chosenId);
+    companyData = { productionCompanies: uniqueNames(details.production_companies), networks: [] };
     const posterUrl = details.poster_path ? tmdbImageUrl('w500', details.poster_path) : '';
     const fanartUrl = details.backdrop_path ? tmdbImageUrl('original', details.backdrop_path) : '';
     let probed: import('./media').MediaInfo | null = null;
@@ -1231,6 +1267,7 @@ async function handleRebuildNfo(cfg: ManageConfig, db: AppDb): Promise<ManageRes
       .find((f) => f.toLowerCase() === 'tvshow.nfo');
     nfoPath = path.join(dir, existing || 'tvshow.nfo');
     const details = await tmdb.getTv(chosenId);
+    companyData = { productionCompanies: uniqueNames(details.production_companies), networks: uniqueNames(details.networks) };
     const posterUrl = details.poster_path ? tmdbImageUrl('w500', details.poster_path) : '';
     const fanartUrl = details.backdrop_path ? tmdbImageUrl('original', details.backdrop_path) : '';
     xml = buildTvShowNfo(details, posterUrl, fanartUrl, genreMap);
@@ -1280,6 +1317,7 @@ async function handleRebuildNfo(cfg: ManageConfig, db: AppDb): Promise<ManageRes
     db.setOperationStatus(opId, 'failed');
     throw e;
   }
+  updateItemCompaniesByDir(db, dir, info.mediaType, companyData.productionCompanies, companyData.networks);
   return {
     ok: true,
     action: 'rebuild_nfo',
@@ -1288,6 +1326,8 @@ async function handleRebuildNfo(cfg: ManageConfig, db: AppDb): Promise<ManageRes
     backupPath,
     mediaType: info.mediaType,
     tmdb: info,
+    productionCompanies: companyData.productionCompanies,
+    networks: companyData.networks,
   };
 }
 
@@ -1756,6 +1796,7 @@ async function handleScrapeRename(cfg: ManageConfig, db: AppDb): Promise<ManageR
   const renames: Array<{ from: string; to: string }> = [];
   let newDirName = originalDirName;
   let tmdbSummary: { id: number; title: string; originalTitle: string; year: number | null; mediaType: 'movie' | 'tv' };
+  let companyData: { productionCompanies: string[]; networks: string[] } = { productionCompanies: [], networks: [] };
   let posterPath: string | null = null;
   let backdropPath: string | null = null;
   let seasonPosters: Array<{ season: number; posterPath: string }> = [];
@@ -1770,6 +1811,7 @@ async function handleScrapeRename(cfg: ManageConfig, db: AppDb): Promise<ManageR
 
   if (guessed === 'movie') {
     const details = await tmdb.getMovie(tmdbId);
+    companyData = { productionCompanies: uniqueNames(details.production_companies), networks: [] };
     const title = safeNamePart(details.title || details.original_title || row.title || 'Untitled');
     const year = details.release_date ? Number(details.release_date.slice(0, 4)) || null : null;
     if (!year) throw new ManageError('TMDB 电影条目缺少上映年份，无法按规范重命名', 'no_year');
@@ -1802,6 +1844,7 @@ async function handleScrapeRename(cfg: ManageConfig, db: AppDb): Promise<ManageR
     }
   } else {
     const details = await tmdb.getTv(tmdbId);
+    companyData = { productionCompanies: uniqueNames(details.production_companies), networks: uniqueNames(details.networks) };
     const showTitle = safeNamePart(details.name || details.original_name || row.title || 'Untitled');
     const year = details.first_air_date ? Number(details.first_air_date.slice(0, 4)) || null : null;
     if (!year) throw new ManageError('TMDB 剧集条目缺少首播年份，无法按规范重命名', 'no_year');
@@ -1998,6 +2041,7 @@ async function handleScrapeRename(cfg: ManageConfig, db: AppDb): Promise<ManageR
     downloaded.push(...writer.downloaded);
   }
 
+  updateItemCompaniesByDir(db, finalDir, guessed === 'tv' ? 'tv' : 'movie', companyData.productionCompanies, companyData.networks);
   return {
     ok: true,
     action: 'scrape_rename',
@@ -2011,6 +2055,8 @@ async function handleScrapeRename(cfg: ManageConfig, db: AppDb): Promise<ManageR
     tmdb: tmdbSummary,
     nfoRebuild,
     images: { downloaded },
+    productionCompanies: companyData.productionCompanies,
+    networks: companyData.networks,
   };
 }
 
@@ -2319,6 +2365,7 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
   let nfoPath = '';
   let xml = '';
   let expectedRoot: 'movie' | 'tvshow' = 'movie';
+  let companyData: { productionCompanies: string[]; networks: string[] } = { productionCompanies: [], networks: [] };
   let info: { id: number; title: string; originalTitle: string; year: number | null; mediaType: 'movie' | 'tv' };
   if (mediaType === 'movie') {
     const ents = await fs.readdir(dir, { withFileTypes: true });
@@ -2343,6 +2390,7 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
     }
     nfoPath = path.join(dir, nfoName);
     const details = await tmdb.getMovie(tmdbId);
+    companyData = { productionCompanies: uniqueNames(details.production_companies), networks: [] };
     const posterUrl = details.poster_path ? tmdbImageUrl('w500', details.poster_path) : '';
     const fanartUrl = details.backdrop_path ? tmdbImageUrl('original', details.backdrop_path) : '';
     let probed: import('./media').MediaInfo | null = null;
@@ -2377,6 +2425,7 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
     const existing = files.find((f) => f.toLowerCase() === 'tvshow.nfo');
     nfoPath = path.join(dir, existing || 'tvshow.nfo');
     const details = await tmdb.getTv(tmdbId);
+    companyData = { productionCompanies: uniqueNames(details.production_companies), networks: uniqueNames(details.networks) };
     const posterUrl = details.poster_path ? tmdbImageUrl('w500', details.poster_path) : '';
     const fanartUrl = details.backdrop_path ? tmdbImageUrl('original', details.backdrop_path) : '';
     xml = buildTvShowNfo(details, posterUrl, fanartUrl, genreMap);
@@ -2451,6 +2500,7 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
     if (e instanceof ManageError) throw e;
     throw new ManageError('重选刮削写入失败：' + errMsg(e), 'write_failed');
   }
+  updateItemCompaniesById(db, row.id, companyData.productionCompanies, companyData.networks);
   return {
     ok: true,
     action: 'item_rescrape',
@@ -2461,6 +2511,8 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
     mediaType: info.mediaType,
     tmdb: info,
     images: { downloaded, failed },
+    productionCompanies: companyData.productionCompanies,
+    networks: companyData.networks,
   };
 }
 

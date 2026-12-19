@@ -574,16 +574,31 @@ function PersonLinks({ role, credits, fallback }: { role: string; credits?: Pers
   return null;
 }
 
-export function ProductionInfoPanel({ extra, credits }: { extra: ItemExtra; credits?: PersonCredit[] }) {
+export function ProductionInfoPanel({
+  extra,
+  credits,
+  mediaType = 'movie',
+  productionCompanies,
+  networks,
+}: {
+  extra: ItemExtra;
+  credits?: PersonCredit[];
+  mediaType?: 'movie' | 'tv';
+  productionCompanies?: string[];
+  networks?: string[];
+}) {
   const directors = (credits || []).filter((c) => c.role === 'director');
   const writers = (credits || []).filter((c) => c.role === 'writer');
   const hasDirectors = directors.length > 0 || !!extra.directors?.length;
   const hasWriters = writers.length > 0 || !!extra.writers?.length;
+  const companies = productionCompanies ?? extra.studios ?? [];
+  const platforms = mediaType === 'tv' ? networks ?? [] : [];
   const hasAny = !!(
     hasDirectors ||
     hasWriters ||
     extra.countries?.length ||
-    extra.studios?.length ||
+    companies.length > 0 ||
+    platforms.length > 0 ||
     extra.set_name ||
     extra.tags?.length
   );
@@ -609,10 +624,16 @@ export function ProductionInfoPanel({ extra, credits }: { extra: ItemExtra; cred
             <dd>{extra.countries.join(' / ')}</dd>
           </>
         ) : null}
-        {extra.studios && extra.studios.length > 0 ? (
+        {companies.length > 0 ? (
           <>
-            <dt>制片公司</dt>
-            <dd>{extra.studios.join(' / ')}</dd>
+            <dt>制作公司</dt>
+            <dd>{companies.join(' / ')}</dd>
+          </>
+        ) : null}
+        {platforms.length > 0 ? (
+          <>
+            <dt>播放平台</dt>
+            <dd>{platforms.join(' / ')}</dd>
           </>
         ) : null}
         {extra.set_name ? (

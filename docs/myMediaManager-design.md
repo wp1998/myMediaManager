@@ -1205,3 +1205,35 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
   - 线上浏览器（最新构建）实测：基本页首张卡片为「网站信息」，字段默认 myMediaManager / 空 / 空；通过界面保存「测试影视库 / 家庭媒体库测试介绍 / 底部说明测试 © 2026」后，顶栏标题、标题下介绍、页面底部说明与浏览器标题立即更新，进入电影列表页仍保持；控制台 0 报错；随后通过 API 恢复原值，重新加载设置页确认字段恢复 myMediaManager/空/空、顶栏标题 myMediaManager、无介绍/底部说明，面板顺序为 网站信息 / 安全访问 / 连接设置 / 缓存。
   - `npm run verify`：37 项通过 / 0 失败。
 - 2026-12-19 修复保存网站信息后表单回退旧值：原因一是 PHP OPcache 在 `settings.php` 数据文件原子替换后短时间内仍返回旧配置，二是前端保存后立即 `settingsQuery.reload()` 触发 useEffect 用旧 GET 结果覆盖刚填写的表单。修复：`bootstrap.php save_settings()` 在 rename 后 `clearstatcache` + `opcache_invalidate(settings_file(), true)`；`SettingsPage.saveSiteInfo` 使用 POST 返回的最终 `site`（trim / 空标题回退）直接同步三个输入框并派发 `mm-site-updated`，提交后不再立即 reload 设置数据。线上浏览器回归：连续两次修改底部说明并保存，输入框与页脚立即显示新值；保存后立即请求 site.php 即返回新值；刷新页面仍保持新值；最后恢复原底部说明「有些消耗我的时间，有些触及我的灵魂\nby 2026」、恢复原样且控制台 0 报错；verify 37。
+
+---
+
+## 49. 制作公司 / 播放平台拆分与分类筛选（2026-12-19）
+
+- 目标：与 TMDB 字段保持一致，将电影的 `production_companies` 与电视剧的 `production_companies` / `networks` 分开保存与展示；分类筛选支持按公司/平台筛选并移除无意义的状态筛选。确认只存数据库不改 NFO，两个新字段只存名称 JSON 数组。
+- 数据库（`engine/db.ts` migration 9 `item-companies-networks`）：
+  - `items` 表新增 `production_companies TEXT`（制作公司名称 JSON 数组）、`networks TEXT`（播放平台名称 JSON 数组，仅电视剧）；
+  - 迁移时为全部电影从 `extra_json.studios` 迁移 `production_companies`（去重）并写 `networks='[]'`；电视剧保持 NULL 等待 TMDB 回填；`extra_json.studios` 保留兼容。
+- 数据写入与保持：
+  - `engine/scan.ts`：`ItemRec` 增加两列；电影扫描用 NFO `<studio>` 写入 `production_companies`、`networks='[]'`；电视剧扫描不覆盖已有两列（UPSERT 中对 tv 使用 `COALESCE(items.col, excluded.col)`，旧 NFO 的合并 `<studio>` 不会冲掉分离数据）；`RefreshConfig` 增加 `companyData`，`refreshPaths` 在索引提交后把刮削/重建 NFO 带来的制作公司/播放平台写入刷新条目（覆盖新剧尚未入库场景）。
+  - `engine/manage.ts`：`handleRebuildNfo`、`handleScrapeRename`、`handleItemRescrape` 从 TMDB 详情提取 `production_companies` / `networks`（`uniqueNames` 去重）并返回 `productionCompanies` / `networks`；同时更新已有条目（按 id 或 folder_path）；`manage.php` 把返回字段放入 refresh 配置 `companyData`。
+  - 新增 `engine/companiesBackfill.ts` + `engine/index.ts` 命令 `companies-backfill`：电影从 `extra_json.studios` 回填；电视剧按 id 游标分批调用 TMDB `getTv`（limit、afterId、force、并发 3、延迟 120ms），写入 `networks` / `production_companies`，失败记录 `failedIds` 留待重试。
+  - 新增受保护接口 `public/api/companies.php`（POST + 登录 + CSRF，`action:'backfill'`，透传 limit/afterId/force）调用引擎 `companies-backfill`，用于历史数据回填/维护（无前端入口）。
+- 展示：
+  - `library.php?action=item` 返回 `production_companies` 与 `networks` 名称数组（旧库列缺失或两列均为 NULL 时回退 `extra_json.studios`）；`ItemDetail` 类型增加两字段。
+  - `DetailShared ProductionInfoPanel` 支持 `mediaType` / `productionCompanies` / `networks`：电影显示「制作公司」，电视剧分别显示「制作公司」与「播放平台」，替换原混合「制片公司」。电影详情只显示制作公司、不渲染播放平台。
+  - DatabaseTab `items` 字段说明补充 `production_companies`、`networks`。
+- 分类筛选：
+  - LibraryPage 移除「全部状态」下拉、state 读取/写 URL/清除逻辑（后端 `state` 参数保留兼容）；新增原生下拉框：电影库「全部制作公司」（aria-label 制作公司），电视剧库「全部公司 / 平台」（aria-label 公司 / 平台）；选项显示 名称 (数量)，按数量降序、名称升序。
+  - `library.php?action=facets` 新增 `orgs`：电影统计 `production_companies`；电视剧合并 `production_companies` 与 `networks` 并按条目去重（一部剧同时命中公司/平台只计一次）；旧库列缺失时回退 `extra_json.studios`。
+  - `library.php?action=movies|tv` 新增 `org` 参数：以 JSON 编码后的精确元素 LIKE 匹配（ESCAPE 转义）；电影仅匹配 `production_companies`，电视剧匹配 `production_companies OR networks`；与搜索、类型、年份、排序、分页组合；URL 参数 `org`、页面副标题显示当前筛选，清除筛选重置。
+- 线上回填与数据结果（2026-12-19）：
+  - 部署后通过 `companies.php` 分 8 批（limit 40）回填电视剧：318/318 成功、0 失败；电影迁移后 2179 部中 2135 部有制作公司；电视剧 318 部全部有制作公司与播放平台。
+  - 示例：《老友记》制作公司 Warner Bros. Television / Bright/Kauffman/Crane Productions，播放平台 NBC；《龙珠》制作公司 Toei Animation / Toei Company / Fuji Television Network，播放平台 Fuji TV；《大侦探波洛》播放平台 ITV1；《是，大臣》制作公司 BBC，播放平台 BBC Two；《我爱我家》制作公司 中国国际文化艺术中心，播放平台 Beijing Television；《蓝色星球2》播放平台 BBC One。
+  - facets：电影制作公司 3366 个（Warner Bros. Pictures 121、Paramount Pictures 78…）；电视剧合并公司/平台 737 个（HBO 55、Netflix 44、Apple TV 25…）。
+- 验证（2026-12-19）：
+  - 本地 Node 夹具 + mock TMDB：migration 9 电影回填与电视剧留空；电影扫描写制作公司；电视剧重扫保留已有分离字段；refreshPaths(companyData) 写新剧；rebuild_nfo / item_rescrape 电影与电视剧写入并返回字段；companies-backfill 分批游标、电影回填、电视剧跳过已填/写入、失败条目记录并留空，循环至 done。
+  - 本地 PHP 7.4 集成：item 返回两个数组；facets orgs 合并去重与排序；movies?org 精确匹配（部分名称不命中）、tv?org 公司/平台合并匹配、组合筛选；companies.php 401/403/405/400、CSRF 与参数透传。
+  - 线上浏览器（最新构建）：电影《007：大战皇家赌场》制作信息仅有「制作公司」（Metro-Goldwyn-Mayer / Columbia Pictures / EON Productions / Casino Royale Productions），无「播放平台」；电视剧《老友记》显示「制作公司」与「播放平台 NBC」；电影/电视剧筛选栏均无「全部状态」，电影筛选为 类型/年份/制作公司/排序（3367 项），选 Warner Bros. Pictures 后 URL `#/movies?org=Warner+Bros.+Pictures`、共 121 部、清除筛选恢复 2179；电视剧筛选为 类型/年份/公司 / 平台/排序（738 项），选 Netflix 共 44 部、选 HBO 共 55 部（合并去重），控制台 0 报错。
+  - `npm run verify`：37 项通过 / 0 失败。
+

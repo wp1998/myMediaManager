@@ -307,6 +307,8 @@ export interface ItemDetail extends ItemSummary {
   reason?: string | null;
   media_info?: MediaInfo | null;
   credits?: PersonCredit[];
+  production_companies?: string[];
+  networks?: string[];
   extra: ItemExtra;
 }
 
@@ -526,6 +528,7 @@ export interface FacetsData {
   genres: Array<{ name: string; count: number }>;
   years: Array<{ year: number; count: number }>;
   states: Record<string, number>;
+  orgs: Array<{ name: string; count: number }>;
 }
 
 export interface ItemData {

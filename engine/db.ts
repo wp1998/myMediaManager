@@ -447,6 +447,36 @@ export class AppDb {
         .prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
         .run(8, 'episode-media-cache', now);
     }
+
+    const companyMigrationDone = this.db.prepare('SELECT 1 FROM schema_migrations WHERE version = 9').get() as { 1?: number } | undefined;
+    if (!companyMigrationDone) {
+      // ---------- migration 9: 制作公司（TMDB production_companies）与播放平台（TMDB networks，仅电视剧） ----------
+      const now = new Date().toISOString();
+      const cols = this.db.prepare('PRAGMA table_info(items)').all() as Array<Record<string, unknown>>;
+      const colNames = new Set(cols.map((c) => String(c.name ?? '')));
+      if (!colNames.has('production_companies')) this.db.exec('ALTER TABLE items ADD COLUMN production_companies TEXT');
+      if (!colNames.has('networks')) this.db.exec('ALTER TABLE items ADD COLUMN networks TEXT');
+      // 电影：NFO <studio> 即制作公司，直接迁移；电视剧旧 <studio> 是合并数据，留待 TMDB 回填
+      const movieRows = this.db.prepare("SELECT id, extra_json FROM items WHERE type = 'movie'").all() as Array<{ id?: unknown; extra_json?: unknown }>;
+      const updMovie = this.db.prepare('UPDATE items SET production_companies = ?, networks = ? WHERE id = ?');
+      for (const row of movieRows) {
+        const id = String(row.id ?? '');
+        if (!id) continue;
+        let studios: string[] = [];
+        try {
+          const extra = JSON.parse(String(row.extra_json ?? '{}')) as { studios?: unknown };
+          if (Array.isArray(extra.studios)) {
+            studios = [...new Set(extra.studios.map((x) => String(x ?? '').trim()).filter(Boolean))];
+          }
+        } catch {
+          studios = [];
+        }
+        updMovie.run(JSON.stringify(studios), '[]', id);
+      }
+      this.db
+        .prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
+        .run(9, 'item-companies-networks', now);
+    }
   }
 
   createOperation(id: string, type: string, itemId: string): void {

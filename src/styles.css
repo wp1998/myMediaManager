@@ -1941,6 +1941,7 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
 .settings-grid .field.site-field-full { grid-column: 1 / -1; }
 .site-textarea { resize: vertical; min-height: 58px; line-height: 1.6; font-family: inherit; }
 @media (max-width: 640px) { .brand-desc { max-width: 170px; } }
+.filter-org-select { max-width: 230px; }
 .cache-note { margin: 8px 0 0; line-height: 1.6; }
 .cache-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .db-kv { grid-template-columns: 96px minmax(0, 1fr); }

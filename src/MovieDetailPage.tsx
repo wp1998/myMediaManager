@@ -284,7 +284,13 @@ export function MovieDetailPage({ id, refreshKey, authed }: { id: string; refres
           </dl>
         </section>
 
-        <ProductionInfoPanel extra={extra} credits={it.credits} />
+        <ProductionInfoPanel
+          extra={extra}
+          credits={it.credits}
+          mediaType="movie"
+          productionCompanies={it.production_companies}
+          networks={it.networks}
+        />
       </div>
 
       <CastPanel credits={it.credits} fallbackCast={extra.cast} />

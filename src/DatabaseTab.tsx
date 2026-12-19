@@ -99,6 +99,8 @@ const COLUMN_DESCRIPTIONS: Record<string, Record<string, string>> = {
     updated_at: '最近更新时间',
     folder_created_at: '目录创建时间',
     video_updated_at: '视频文件最近变动时间',
+    production_companies: '制作公司名称列表 JSON（TMDB production_companies）',
+    networks: '播放平台名称列表 JSON（TMDB networks，仅电视剧）',
   },
   episodes: {
     id: '分集主键（ep_...）',
