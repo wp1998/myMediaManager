@@ -1,0 +1,183 @@
+import { promises as fs } from 'node:fs';
+import { probeCli } from './probe';
+import { p0Command } from './p0';
+import type { P0Config } from './p0';
+import { refreshPaths, runScan } from './scan';
+import type { RefreshConfig, ScanConfig } from './scan';
+import { searchCommand } from './search';
+import type { SearchConfig } from './search';
+import { manageCommand } from './manage';
+import { genreManageCommand } from './genreManage';
+import { collectionSyncCommand } from './collections';
+import type { CollectionSyncConfig } from './collections';
+import { dbBackupCommand } from './database';
+import { episodeMediaCommand } from './episodeMedia';
+import type { ManageConfig } from './manage';
+import { personAvatarCommand } from './avatar';
+import { personScrapeCommand } from './person';
+import type { PersonScrapeConfig } from './person';
+import type { AvatarConfig } from './avatar';
+import { errMsg, readStdin } from './util';
+
+async function main(): Promise<void> {
+  const cmd = process.argv[2] || '';
+  if (cmd === 'probe') {
+    await probeCli();
+    return;
+  }
+  if (cmd === 'p0') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}') as P0Config;
+      const result = await p0Command(cfg);
+      process.stdout.write(JSON.stringify(result));
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, action: 'unknown', error: errMsg(e), steps: [] }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'scan') {
+    const jobId = process.argv[3] || '';
+    const configFile = process.argv[4] || '';
+    try {
+      if (!configFile) throw new Error('缺少配置文件参数');
+      const raw = await fs.readFile(configFile, 'utf8');
+      const cfg = JSON.parse(raw) as ScanConfig;
+      cfg.jobId = jobId || cfg.jobId;
+      const result = await runScan(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, jobId, error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'manage') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}') as ManageConfig;
+      const result = await manageCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, action: 'unknown', error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'refresh') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}') as RefreshConfig;
+      const result = await refreshPaths(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, refreshed: [], error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'genres') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}');
+      const result = await genreManageCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, action: 'unknown', error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'collections') {
+    const jobId = process.argv[3] || '';
+    const configFile = process.argv[4] || '';
+    try {
+      if (!configFile) throw new Error('缺少系列同步配置文件');
+      const raw = await fs.readFile(configFile, 'utf8');
+      const cfg = JSON.parse(raw) as CollectionSyncConfig;
+      cfg.jobId = jobId || cfg.jobId;
+      await fs.unlink(configFile).catch(() => undefined);
+      const result = await collectionSyncCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, jobId, error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'db-backup') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}') as { dataDir?: string };
+      const result = await dbBackupCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, action: 'db-backup', error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'episode-media') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}') as { dataDir?: string; itemId?: string; episodeIds?: string[]; concurrency?: number };
+      const result = await episodeMediaCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, action: 'episode-media', error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'person-scrape') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}') as PersonScrapeConfig;
+      const result = await personScrapeCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'person-avatar') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}') as AvatarConfig;
+      const result = await personAvatarCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'search') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}') as SearchConfig;
+      const result = searchCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, query: '', match: '', total: 0, items: [], episodes: [], error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  process.stderr.write('unknown command: ' + cmd + '\n');
+  process.exitCode = 2;
+}
+
+void main();

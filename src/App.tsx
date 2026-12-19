@@ -1,0 +1,478 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { ApiError, apiGet, apiPost, authStatus, login, logout } from './api';
+import { HomePage, LibraryPage, PendingPage, SearchPage } from './pages';
+import { MovieDetailPage } from './MovieDetailPage';
+import { TvDetailPage } from './TvDetailPage';
+import { PersonDetailPage } from './PersonDetailPage';
+import { CollectionDetailPage, CollectionsPage } from './CollectionsPage';
+import SettingsPage from './SettingsPage';
+import { navigate, useRoute } from './router';
+import type { Job } from './types';
+
+function NavLink({ href, label, active, badge }: { href: string; label: string; active: boolean; badge?: number }) {
+  return (
+    <a className={'nav-link' + (active ? ' active' : '')} href={href}>
+      {label}
+      {badge ? <span className="nav-badge">{badge}</span> : null}
+    </a>
+  );
+}
+
+function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      const j = await login(password);
+      if (j.ok) {
+        setPassword('');
+        onLoggedIn();
+      } else {
+        setError(j.error || '登录失败');
+      }
+    } catch (err) {
+      setError('请求失败：' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="center-page">
+      <form className="login-card" onSubmit={submit}>
+        <div className="brand">myMediaManager</div>
+        <div className="subtitle">NAS 媒体库管理 · 请登录</div>
+        <label className="field-label" htmlFor="pw">访问密码</label>
+        <input
+          id="pw"
+          className="input"
+          type="password"
+          autoFocus
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="输入访问密码"
+        />
+        {error ? <div className="error-text">{error}</div> : null}
+        <button className="btn primary full" type="submit" disabled={busy}>{busy ? '登录中...' : '登录'}</button>
+      </form>
+    </div>
+  );
+}
+
+interface LatestResponse {
+  ok: boolean;
+  initialized?: boolean;
+  job?: Job | null;
+  running?: boolean;
+  pending?: boolean;
+}
+
+interface StartResponse {
+  ok: boolean;
+  jobId?: string;
+  already?: boolean;
+  job?: Job | null;
+  running?: boolean;
+  error?: string;
+}
+
+function Shell({
+  authed,
+  onLoggedIn,
+  onLogout,
+}: {
+  authed: boolean;
+  onLoggedIn: () => void;
+  onLogout: () => void;
+}) {
+  const route = useRoute();
+  const [scanJob, setScanJob] = useState<Job | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [searchText, setSearchText] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark',
+  );
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('mm_theme', theme);
+    } catch {
+      // ignore storage failures (private mode etc.)
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'mm_theme' && (e.newValue === 'light' || e.newValue === 'dark')) {
+        document.documentElement.setAttribute('data-theme', e.newValue);
+        setTheme(e.newValue);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const pollTimer = useRef<number | null>(null);
+  const pollGen = useRef(0);
+
+  const stopPolling = useCallback(() => {
+    pollGen.current++;
+    if (pollTimer.current != null) {
+      window.clearTimeout(pollTimer.current);
+      pollTimer.current = null;
+    }
+  }, []);
+
+  const pollJob = useCallback(
+    (jobId: string) => {
+      stopPolling();
+      const gen = pollGen.current;
+      setScanning(true);
+      const tick = async () => {
+        if (gen !== pollGen.current) return;
+        try {
+          const r = await apiGet<{ ok: boolean; job: Job | null; pending?: boolean }>('scan.php', { action: 'status', id: jobId });
+          if (gen !== pollGen.current) return;
+          if (r.job) {
+            setScanJob(r.job);
+            if (r.job.status === 'done') {
+              setScanning(false);
+              setScanError('');
+              setRefreshKey((k) => k + 1);
+              return;
+            }
+            if (r.job.status === 'failed') {
+              setScanning(false);
+              setScanError(r.job.error || '扫描失败');
+              setRefreshKey((k) => k + 1);
+              return;
+            }
+          }
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) {
+            setScanning(false);
+            return;
+          }
+          // 瞬时错误继续轮询
+        }
+        if (gen !== pollGen.current) return;
+        pollTimer.current = window.setTimeout(() => void tick(), 1200);
+      };
+      void tick();
+    },
+    [stopPolling],
+  );
+
+  const pollLatest = useCallback(() => {
+    stopPolling();
+    const gen = pollGen.current;
+    setScanning(true);
+    const tick = async () => {
+      if (gen !== pollGen.current) return;
+      try {
+        const r = await apiGet<LatestResponse>('scan.php', { action: 'latest' });
+        if (gen !== pollGen.current) return;
+        if (r.job) setScanJob(r.job);
+        if (!r.running) {
+          setScanning(false);
+          setRefreshKey((k) => k + 1);
+          return;
+        }
+        if (r.job && r.job.status === 'running') {
+          setScanJob(r.job);
+          pollJob(r.job.id);
+          return;
+        }
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          setScanning(false);
+          return;
+        }
+      }
+      if (gen !== pollGen.current) return;
+      pollTimer.current = window.setTimeout(() => void tick(), 1200);
+    };
+    void tick();
+  }, [pollJob, stopPolling]);
+
+  useEffect(() => {
+    if (!authed) {
+      stopPolling();
+      setScanning(false);
+      setScanJob(null);
+      setScanError('');
+      return;
+    }
+    let alive = true;
+    apiGet<LatestResponse>('scan.php', { action: 'latest' })
+      .then((r) => {
+        if (!alive) return;
+        if (r.job) setScanJob(r.job);
+        if (r.running) {
+          if (r.job && r.job.status === 'running') pollJob(r.job.id);
+          else pollLatest();
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+      stopPolling();
+    };
+  }, [authed, pollJob, pollLatest, stopPolling]);
+
+  const startScan = useCallback(async () => {
+    setScanError('');
+    try {
+      const r = await apiPost<StartResponse>('scan.php', {}, { action: 'start' });
+      if (r.job) setScanJob(r.job);
+      if (r.jobId) pollJob(r.jobId);
+      else pollLatest();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      setScanError(err instanceof Error ? err.message : String(err));
+    }
+  }, [pollJob, pollLatest]);
+
+  const handleManaged = useCallback((message: string) => {
+    setNotice(message + '；已刷新当前影视索引，可继续处理下一项。');
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  const handleDialogActive = useCallback((_active: boolean) => {
+    // 弹窗开关仅用于界面状态；人工操作后由后端定向刷新当前影视，不再触发全库重扫
+  }, []);
+
+  useEffect(() => {
+    if (!authed) {
+      setPendingCount(0);
+      return;
+    }
+    let alive = true;
+    apiGet<{ ok: boolean; total: number }>('library.php', { action: 'pending_count' })
+      .then((r) => {
+        if (alive) setPendingCount(Number(r.total) || 0);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [authed, refreshKey, route.path]);
+
+  useEffect(() => {
+    const onHash = () => {
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    if (route.path === '/search') {
+      setSearchText(route.params.get('q') || '');
+    }
+  }, [route]);
+
+  const submitGlobalSearch = (e: FormEvent) => {
+    e.preventDefault();
+    const q = searchText.trim();
+    if (q === '') return;
+    navigate('/search?q=' + encodeURIComponent(q));
+  };
+
+  const pct = scanJob && scanJob.total > 0 ? Math.min(100, Math.round((scanJob.progress / scanJob.total) * 100)) : 0;
+  const scanLabel = scanning ? (scanJob ? (scanJob.phase || '扫描中') + ' ' + pct + '%' : '启动中...') : '立即扫描';
+
+  let page = null;
+  if (route.path === '/') {
+    page = <HomePage refreshKey={refreshKey} authed={authed} />;
+  } else if (route.path === '/movies' || route.path === '/tv') {
+    page = <LibraryPage key={route.path} type={route.path === '/tv' ? 'tv' : 'movie'} route={route} refreshKey={refreshKey} />;
+  } else if (route.path.startsWith('/movie/')) {
+    const id = decodeURIComponent(route.path.slice('/movie/'.length));
+    page = <MovieDetailPage key={id} id={id} refreshKey={refreshKey} authed={authed} />;
+  } else if (route.path.startsWith('/tv/') && route.path !== '/tv/') {
+    const id = decodeURIComponent(route.path.slice('/tv/'.length));
+    page = <TvDetailPage key={'tv-' + id} id={id} refreshKey={refreshKey} authed={authed} />;
+  } else if (route.path.startsWith('/item/')) {
+    // 兼容旧地址：#/item/<id>，按 id 前缀分发到对应的独立详情页
+    const id = decodeURIComponent(route.path.slice('/item/'.length));
+    page = id.startsWith('tv_')
+      ? <TvDetailPage key={'tv-' + id} id={id} refreshKey={refreshKey} authed={authed} />
+      : <MovieDetailPage key={'mv-' + id} id={id} refreshKey={refreshKey} authed={authed} />;
+  } else if (route.path === '/collections') {
+    page = <CollectionsPage route={route} refreshKey={refreshKey} />;
+  } else if (route.path.startsWith('/collection/')) {
+    const id = decodeURIComponent(route.path.slice('/collection/'.length));
+    page = <CollectionDetailPage key={'collection-' + id} id={id} refreshKey={refreshKey} />;
+  } else if (route.path.startsWith('/person/')) {
+    const id = decodeURIComponent(route.path.slice('/person/'.length));
+    page = <PersonDetailPage key={'person-' + id} id={id} refreshKey={refreshKey} authed={authed} />;
+  } else if (route.path === '/pending') {
+    page = authed ? (
+      <PendingPage route={route} refreshKey={refreshKey} onManaged={handleManaged} onDialogActive={handleDialogActive} />
+    ) : (
+      <LoginPage onLoggedIn={onLoggedIn} />
+    );
+  } else if (route.path === '/search') {
+    page = <SearchPage route={route} refreshKey={refreshKey} />;
+  } else if (route.path === '/settings') {
+    page = authed ? <SettingsPage /> : <LoginPage onLoggedIn={onLoggedIn} />;
+  } else if (route.path === '/login') {
+    page = authed ? <HomePage refreshKey={refreshKey} authed={authed} /> : <LoginPage onLoggedIn={() => { onLoggedIn(); navigate('/'); }} />;
+  } else {
+    page = (
+      <div className="page">
+        <div className="empty-state">
+          <div className="empty-title">页面不存在</div>
+          <div className="empty-hint">地址：{route.path}</div>
+          <a className="btn primary" href="#/">返回主页</a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="topbar-left">
+          <a className="brand" href="#/">myMediaManager</a>
+          <nav className="nav">
+            <NavLink href="#/" label="主页" active={route.path === '/'} />
+            <NavLink href="#/movies" label="电影" active={route.path === '/movies' || route.path.startsWith('/movie/') || (route.path.startsWith('/item/mv_'))} />
+            <NavLink href="#/tv" label="剧集" active={route.path === '/tv' || route.path.startsWith('/tv/') || route.path.startsWith('/item/tv_')} />
+            <NavLink
+              href="#/collections"
+              label="系列电影"
+              active={route.path === '/collections' || route.path.startsWith('/collection/')}
+            />
+            {authed ? (
+              <NavLink
+                href="#/pending"
+                label="待整理"
+                active={route.path === '/pending'}
+                badge={pendingCount}
+              />
+            ) : null}
+          </nav>
+        </div>
+        <div className="topbar-right">
+          <form className="top-search" onSubmit={submitGlobalSearch}>
+            <input
+              className="input"
+              type="search"
+              placeholder="搜索电影 / 剧集..."
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              aria-label="全局搜索"
+            />
+          </form>
+          {authed ? (
+            <>
+              <button className="btn primary scan-btn" onClick={() => void startScan()} disabled={scanning}>
+                {scanning && scanJob && scanJob.total > 0 ? (
+                  <span>{scanLabel}</span>
+                ) : (
+                  <span>{scanLabel}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                className="btn ghost theme-toggle"
+                onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+                title={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
+                aria-label={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
+              >
+                {theme === 'light' ? '☾ 深色' : '☀ 浅色'}
+              </button>
+              <a className={'btn ghost' + (route.path === '/settings' ? ' active-btn' : '')} href="#/settings">设置</a>
+              <button
+                className="btn ghost"
+                onClick={() => {
+                  onLogout();
+                  if (route.path === '/pending' || route.path === '/settings') navigate('/');
+                }}
+              >
+                退出
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn ghost theme-toggle"
+                onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+                title={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
+                aria-label={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
+              >
+                {theme === 'light' ? '☾ 深色' : '☀ 浅色'}
+              </button>
+              <a className={'btn primary' + (route.path === '/login' ? ' active-btn' : '')} href="#/login">登录</a>
+            </>
+          )}
+        </div>
+      </header>
+      {authed && scanning ? (
+        <div className="scan-progress" title={scanJob ? scanJob.phase || '' : ''}>
+          <div className="scan-progress-inner" style={{ width: (pct > 0 ? pct : 4) + '%' }} />
+        </div>
+      ) : null}
+      <main className="content">
+        {authed && notice ? (
+          <div className="notice-box">
+            <span>{notice}</span>
+            <button className="btn ghost small" onClick={() => setNotice(null)}>关闭</button>
+          </div>
+        ) : null}
+        {authed && scanError ? (
+          <div className="error-box">
+            <span>扫描失败：{scanError}</span>
+            <button className="btn" onClick={() => setScanError('')}>关闭</button>
+          </div>
+        ) : null}
+        {page}
+      </main>
+    </div>
+  );
+}
+
+export default function App() {
+  const [authed, setAuthed] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    authStatus()
+      .then((j) => {
+        if (alive) setAuthed(!!j.authenticated);
+      })
+      .catch(() => {
+        if (alive) setAuthed(false);
+      });
+    const onUnauthorized = () => setAuthed(false);
+    window.addEventListener('mm-unauthorized', onUnauthorized);
+    return () => {
+      alive = false;
+      window.removeEventListener('mm-unauthorized', onUnauthorized);
+    };
+  }, []);
+
+  const doLogout = useCallback(async () => {
+    await logout();
+    setAuthed(false);
+  }, []);
+
+  if (authed === null) {
+    return <div className="center-page">正在检查登录状态...</div>;
+  }
+  return <Shell authed={authed} onLoggedIn={() => setAuthed(true)} onLogout={() => void doLogout()} />;
+}

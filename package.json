@@ -1,0 +1,30 @@
+{
+  "name": "my-media-manager",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "myMediaManager — tinyMediaManager 的 Web 版（NAS 部署）",
+  "scripts": {
+    "dev": "vite",
+    "dev:api": "php -d extension_dir=C:\\phpEnv\\php\\php-7.4\\ext -d extension=php_pdo_sqlite.dll -d extension=php_sqlite3.dll -S 127.0.0.1:8788 -t public",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "bundle:engine": "node scripts/bundle-engine.mjs",
+    "deploy": "node scripts/deploy.mjs",
+    "verify": "node scripts/verify-deploy.mjs"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "esbuild": "^0.25.12",
+    "typescript": "~5.9.3",
+    "vite": "^6.4.6"
+  }
+}

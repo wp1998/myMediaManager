@@ -1,0 +1,843 @@
+import { useEffect, useState, useRef } from 'react';
+import type { FormEvent } from 'react';
+import { apiGet, useFetch } from './api';
+import { DeleteDialog, RenameDialog, ScrapeDialog } from './ManageDialogs';
+import { buildUrl, navigate } from './router';
+import type { Route } from './router';
+import {
+  EmptyState,
+  ErrorBox,
+  ItemCard,
+  Loading,
+  Poster,
+  Pagination,
+  StatePill,
+  episodeCode,
+  formatDuration,
+  formatRating,
+  formatSize,
+  formatTime,
+} from './components';
+import type {
+  FacetsData,
+  ItemSummary,
+  ListData,
+  PendingData,
+  PendingItem,
+  ScanSummary,
+  SearchData,
+  StatsData,
+  SuggestData,
+  SuggestItem,
+} from './types';
+
+// ============ 仪表盘 ============
+
+export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: boolean }) {
+  const { data, error, loading, reload } = useFetch(() => apiGet<StatsData>('library.php', { action: 'stats' }), [refreshKey]);
+  if (loading && !data) return <Loading />;
+  if (error && !data) return <ErrorBox message={error} onRetry={reload} />;
+  if (!data) return null;
+  if (!data.initialized) {
+    return (
+      <div className="page">
+        <div className="page-head">
+          <div>
+            <h1>仪表盘</h1>
+            <p className="page-sub">媒体库尚未建立索引</p>
+          </div>
+        </div>
+        <EmptyState
+          title="还没有扫描过媒体库"
+          hint={authed ? '点击右上角「立即扫描」，只读解析 电影 / 电视剧 目录并建立索引（不会改动任何媒体文件）。' : '媒体库尚未初始化，请登录后由管理员执行扫描。'}
+        />
+      </div>
+    );
+  }
+  const movies = data.movies || { total: 0, ok: 0, missing_artwork: 0, size: 0 };
+  const tv = data.tv || { shows: 0, ok: 0, missing_artwork: 0, episodes: 0, episodes_pending: 0, size: 0 };
+  const pending = data.pending || { pending: 0, anomaly: 0, ignored: 0 };
+  const last = data.lastScan || null;
+  const res: ScanSummary | null = last && last.result ? last.result : null;
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>仪表盘</h1>
+          <p className="page-sub">{authed ? '媒体库索引与扫描概况' : '媒体库概览'}</p>
+        </div>
+      </div>
+
+      <div className="stat-cards">
+        <a className="stat-card" href="#/movies">
+          <div className="stat-card-label">电影</div>
+          <div className="stat-card-num">{movies.total}</div>
+          <div className="stat-card-detail">
+            {authed ? (
+              <>
+                已整理 {movies.ok} · 缺图 {movies.missing_artwork}
+                <br />
+              </>
+            ) : null}
+            占用 {formatSize(movies.size)}
+          </div>
+        </a>
+        <a className="stat-card" href="#/tv">
+          <div className="stat-card-label">电视剧</div>
+          <div className="stat-card-num">{tv.shows}</div>
+          <div className="stat-card-detail">
+            {tv.episodes} 集{authed ? ' · 集待整理 ' + tv.episodes_pending : ''}
+            <br />
+            {authed ? '缺图 ' + tv.missing_artwork + ' 部 · ' : ''}占用 {formatSize(tv.size)}
+          </div>
+        </a>
+        {authed ? (
+          <a className="stat-card warn" href="#/pending">
+            <div className="stat-card-label">待整理 / 异常</div>
+            <div className="stat-card-num">{pending.pending + pending.anomaly}</div>
+            <div className="stat-card-detail">
+              待整理 {pending.pending} · 异常 {pending.anomaly}
+              <br />
+              可重命名 / 重建 NFO / 删除
+            </div>
+          </a>
+        ) : null}
+        {authed ? (
+        <div className="stat-card">
+          <div className="stat-card-label">最近扫描</div>
+          <div className="stat-card-num small">{last ? (last.status === 'done' ? '完成' : last.status === 'failed' ? '失败' : '进行中') : '未扫描'}</div>
+          <div className="stat-card-detail">
+            {last ? (
+              <>
+                {formatTime(last.finished_at || last.started_at || last.created_at)}
+                <br />
+                {res ? '耗时 ' + formatDuration(res.durationMs) : last.error || last.phase || ''}
+              </>
+            ) : (
+              '点击右上角「立即扫描」'
+            )}
+          </div>
+        </div>
+        ) : null}
+      </div>
+
+      {authed ? (
+      <section className="panel">
+        <div className="panel-head">
+          <h2>最近一次扫描详情</h2>
+          {last ? (
+            <span className="hint">
+              <code>{last.id}</code>
+            </span>
+          ) : null}
+        </div>
+        {!last ? (
+          <div className="hint">尚未执行过扫描。</div>
+        ) : res ? (
+          <div className="scan-grid">
+            <div>
+              <div className="sg-label">电影目录</div>
+              <div className="sg-val">{res.movies.total}</div>
+              <div className="sg-sub">
+                已整理 {res.movies.ok} · 缺图 {res.movies.missing_artwork}
+                <br />
+                待整理 {res.movies.pending} · 异常 {res.movies.anomaly}
+              </div>
+            </div>
+            <div>
+              <div className="sg-label">剧集</div>
+              <div className="sg-val">
+                {res.tv.shows} 部 / {res.tv.episodes} 集
+              </div>
+              <div className="sg-sub">
+                已整理 {res.tv.ok} 部 · 缺图 {res.tv.missing_artwork} 部
+                <br />
+                待整理 {res.tv.pending} · 异常 {res.tv.anomaly} · 集待整理 {res.tv.episodes_pending}
+              </div>
+            </div>
+            <div>
+              <div className="sg-label">索引</div>
+              <div className="sg-val">{res.fts} 文档</div>
+              <div className="sg-sub">
+                {res.genres} 个类型
+                <br />
+                耗时 {formatDuration(res.durationMs)}
+              </div>
+            </div>
+          </div>
+        ) : last.status === 'failed' ? (
+          <div className="error-text">扫描失败：{last.error || '未知错误'}</div>
+        ) : (
+          <div className="hint">
+            {last.phase || '进行中'} {last.progress} / {last.total}
+          </div>
+        )}
+      </section>
+      ) : null}
+
+      {data.recent && data.recent.length > 0 ? (
+        <section className="panel">
+          <div className="panel-head">
+            <h2>最近加入索引</h2>
+            <a className="link" href="#/movies">全部电影 →</a>
+          </div>
+          <div className="poster-grid">
+            {data.recent.map((it) => (
+              <ItemCard key={it.id} item={it} />
+            ))}
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+// ============ 电影 / 剧集 浏览 ============
+
+const SORT_OPTIONS: Array<{ value: string; label: string; hint?: string }> = [
+  { value: 'title', label: '标题' },
+  { value: 'year', label: '年份' },
+  { value: 'rating', label: '评分' },
+  { value: 'size', label: '大小' },
+  { value: 'added', label: '加入时间', hint: '电影/剧集文件夹的创建时间（放入 NAS 的时间）' },
+  { value: 'updated', label: '更新时间', hint: '文件夹内视频文件的最近变动时间（创建、重命名、修改）' },
+];
+
+function highlightMatch(text: string, query: string) {
+  const lower = text.toLowerCase();
+  const idx = lower.indexOf(query.toLowerCase());
+  if (idx < 0 || !query) return text;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="suggest-mark">{text.slice(idx, idx + query.length)}</mark>
+      {text.slice(idx + query.length)}
+    </>
+  );
+}
+
+const DEFAULT_SORT = 'added';
+const defaultOrderFor = (sort: string): 'asc' | 'desc' => (sort === 'title' ? 'asc' : 'desc');
+
+export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv'; route: Route; refreshKey: number }) {
+  const base = type === 'movie' ? '/movies' : '/tv';
+  const params = route.params;
+  const page = Math.max(1, Number(params.get('page') || '1') || 1);
+  const q = params.get('q') || '';
+  const genre = params.get('genre') || '';
+  const year = params.get('year') || '';
+  const state = params.get('state') || '';
+  const sort = params.get('sort') || DEFAULT_SORT;
+  const defaultOrder = defaultOrderFor(sort);
+  const orderParam = params.get('order');
+  const effectiveOrder = orderParam === 'asc' || orderParam === 'desc' ? orderParam : defaultOrder;
+  const pageSize = 40;
+
+  const [searchText, setSearchText] = useState(q);
+  useEffect(() => {
+    setSearchText(q);
+  }, [q]);
+
+  const [suggestions, setSuggestions] = useState<SuggestItem[]>([]);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  const [suggestActive, setSuggestActive] = useState(-1);
+  const suggestWrapRef = useRef<HTMLDivElement | null>(null);
+  const suggestQuery = searchText.trim();
+
+  useEffect(() => {
+    if (!suggestQuery) {
+      setSuggestions([]);
+      setSuggestActive(-1);
+      setSuggestLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSuggestLoading(true);
+    const timer = window.setTimeout(() => {
+      apiGet<SuggestData>('library.php', { action: 'suggest', type, q: suggestQuery, limit: 8 })
+        .then((r) => {
+          if (cancelled) return;
+          setSuggestions(r.items || []);
+          setSuggestActive(-1);
+          setSuggestLoading(false);
+          setSuggestOpen(true);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setSuggestions([]);
+          setSuggestLoading(false);
+        });
+    }, 160);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [suggestQuery, type, refreshKey]);
+
+  useEffect(() => {
+    const onDocDown = (e: MouseEvent) => {
+      if (suggestWrapRef.current && !suggestWrapRef.current.contains(e.target as Node)) {
+        setSuggestOpen(false);
+        setSuggestActive(-1);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, []);
+
+  const openSuggestion = (item: SuggestItem): void => {
+    setSuggestOpen(false);
+    setSuggestActive(-1);
+    navigate((item.type === 'tv' ? '/tv/' : '/movie/') + item.id);
+  };
+
+  const list = useFetch(
+    () =>
+      apiGet<ListData>('library.php', {
+        action: type === 'movie' ? 'movies' : 'tv',
+        page,
+        pageSize,
+        q: q || undefined,
+        genre: genre || undefined,
+        year: year || undefined,
+        state: state || undefined,
+        sort,
+        order: effectiveOrder,
+      }),
+    [type, page, pageSize, q, genre, year, state, sort, effectiveOrder, refreshKey],
+  );
+  const facets = useFetch(() => apiGet<FacetsData>('library.php', { action: 'facets', type }), [type, refreshKey]);
+
+  const go = (patch: Record<string, string | undefined>, resetPage = true): void => {
+    const nSort = patch.sort !== undefined ? patch.sort || DEFAULT_SORT : sort;
+    const nOrder = patch.order !== undefined ? patch.order || '' : effectiveOrder;
+    const nDef = defaultOrderFor(nSort);
+    const nPage = resetPage ? undefined : patch.page !== undefined ? patch.page : page > 1 ? String(page) : undefined;
+    navigate(
+      buildUrl(base, {
+        q: patch.q !== undefined ? patch.q : q,
+        genre: patch.genre !== undefined ? patch.genre : genre,
+        year: patch.year !== undefined ? patch.year : year,
+        state: patch.state !== undefined ? patch.state : state,
+        sort: nSort === DEFAULT_SORT ? undefined : nSort,
+        order: nOrder === nDef ? undefined : nOrder,
+        page: nPage,
+      }),
+    );
+  };
+
+  const submitSearch = (e: FormEvent) => {
+    e.preventDefault();
+    go({ q: searchText.trim() });
+  };
+
+  const hasFilter = !!(q || genre || year || state);
+  const label = type === 'movie' ? '电影' : '电视剧';
+  const data = list.data;
+  const items: ItemSummary[] = data ? data.items : [];
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>{label}</h1>
+          <p className="page-sub">
+            {data && data.ok ? '共 ' + data.total + ' ' + (type === 'movie' ? '部' : '部剧集') : '浏览媒体库'}
+            {q ? ' · 筛选「' + q + '」' : ''}
+          </p>
+        </div>
+      </div>
+
+      <div className="panel filter-panel">
+        <form className="filter-form" onSubmit={submitSearch}>
+          <div className="filter-search-wrap" ref={suggestWrapRef}>
+            <input
+              className="input filter-search"
+              type="search"
+              autoComplete="off"
+              placeholder={type === 'movie' ? '按片名 / 原名 / 目录筛选（输入即联想）' : '按剧名 / 原名 / 目录筛选（输入即联想）'}
+              value={searchText}
+              onChange={(e) => {
+                setSearchText(e.target.value);
+                setSuggestOpen(true);
+              }}
+              onFocus={() => {
+                if (suggestQuery) setSuggestOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (!suggestOpen || !suggestQuery) return;
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  if (suggestions.length > 0) setSuggestActive((i) => (i + 1) % suggestions.length);
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  if (suggestions.length > 0) setSuggestActive((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setSuggestOpen(false);
+                  setSuggestActive(-1);
+                } else if (e.key === 'Enter' && suggestActive >= 0 && suggestions[suggestActive]) {
+                  e.preventDefault();
+                  openSuggestion(suggestions[suggestActive]);
+                }
+              }}
+            />
+            {suggestOpen && suggestQuery ? (
+              <div className="search-suggest" role="listbox" aria-label={type === 'movie' ? '电影联想结果' : '剧集联想结果'}>
+                {suggestLoading && suggestions.length === 0 ? <div className="suggest-empty">正在联想匹配...</div> : null}
+                {!suggestLoading && suggestions.length === 0 ? (
+                  <div className="suggest-empty">没有匹配的{type === 'movie' ? '电影' : '剧集'}，按 Enter 或点「筛选」仍可按关键词筛选列表</div>
+                ) : null}
+                {suggestions.map((s, idx) => (
+                  <a
+                    key={s.id}
+                    className={'suggest-item' + (idx === suggestActive ? ' active' : '')}
+                    href={'#/' + (s.type === 'tv' ? 'tv/' : 'movie/') + s.id}
+                    role="option"
+                    aria-selected={idx === suggestActive}
+                    onMouseEnter={() => setSuggestActive(idx)}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setSuggestOpen(false);
+                      setSuggestActive(-1);
+                    }}
+                  >
+                    <Poster path={s.poster_path} title={s.title} className="suggest-poster" />
+                    <span className="suggest-main">
+                      <span className="suggest-title">
+                        {highlightMatch(s.title, suggestQuery)}
+                        {s.year ? <span className="suggest-year"> ({s.year})</span> : null}
+                      </span>
+                      <span className="suggest-sub">
+                        {s.original_title && s.original_title.toLowerCase() !== s.title.toLowerCase() ? (
+                          <span>{highlightMatch(s.original_title, suggestQuery)}</span>
+                        ) : null}
+                        {s.folder_name ? <span className="suggest-folder">{s.folder_name}</span> : null}
+                      </span>
+                    </span>
+                    {s.resolution ? <span className="suggest-badge">{s.resolution}</span> : null}
+                  </a>
+                ))}
+                {suggestions.length > 0 ? (
+                  <div className="suggest-foot">↑↓ 选择 · Enter 打开详情 · 直接回车或点「筛选」按关键词筛选列表</div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <button className="btn primary" type="submit">筛选</button>
+          <select className="input select" value={genre} onChange={(e) => go({ genre: e.target.value })} aria-label="类型">
+            <option value="">全部类型</option>
+            {(facets.data?.genres || []).map((g) => (
+              <option key={g.name} value={g.name}>
+                {g.name} ({g.count})
+              </option>
+            ))}
+          </select>
+          <select className="input select" value={year} onChange={(e) => go({ year: e.target.value })} aria-label="年份">
+            <option value="">全部年份</option>
+            {(facets.data?.years || []).map((y) => (
+              <option key={y.year} value={String(y.year)}>
+                {y.year} ({y.count})
+              </option>
+            ))}
+          </select>
+          <select className="input select" value={state} onChange={(e) => go({ state: e.target.value })} aria-label="状态">
+            <option value="">全部状态</option>
+            <option value="ok">已整理</option>
+            <option value="missing_artwork">缺图</option>
+          </select>
+          <select
+            className="input select"
+            value={sort}
+            onChange={(e) => {
+              const v = e.target.value;
+              go({ sort: v, order: v === 'title' ? 'asc' : 'desc' });
+            }}
+            aria-label="排序"
+          >
+            {SORT_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value} title={o.hint}>
+                按{o.label}
+              </option>
+            ))}
+          </select>
+          <button className="btn" type="button" onClick={() => go({ order: effectiveOrder === 'asc' ? 'desc' : 'asc' })}>
+            {effectiveOrder === 'asc' ? '↑ 升序' : '↓ 降序'}
+          </button>
+          {hasFilter ? (
+            <button className="btn ghost" type="button" onClick={() => go({ q: '', genre: '', year: '', state: '' })}>
+              清除筛选
+            </button>
+          ) : null}
+        </form>
+      </div>
+
+      {list.error && !data ? <ErrorBox message={list.error} onRetry={list.reload} /> : null}
+      {list.loading && !data ? <Loading /> : null}
+      {data && data.initialized === false ? (
+        <EmptyState title="数据库尚未初始化" hint="请先点击右上角「立即扫描」建立媒体索引。" />
+      ) : null}
+      {data && data.initialized !== false && items.length === 0 && !list.loading ? (
+        <EmptyState title={hasFilter ? '没有符合筛选条件的条目' : '媒体库为空'} hint={hasFilter ? '尝试调整或清除筛选条件。' : '点击右上角「立即扫描」。'} />
+      ) : null}
+      {items.length > 0 ? (
+        <>
+          <div className="poster-grid">
+            {items.map((it) => (
+              <ItemCard key={it.id} item={it} />
+            ))}
+          </div>
+          <Pagination
+            page={page}
+            pageSize={pageSize}
+            total={data ? data.total : 0}
+            onPage={(p) => go({ page: p > 1 ? String(p) : undefined }, false)}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+// ============ 待整理 / 异常 ============
+
+const PENDING_TYPE_LABELS: Record<string, string> = {
+  movie: '电影',
+  tv: '电视剧',
+  episode: '单集',
+};
+
+function PendingRow({
+  p,
+  onScrape,
+  onRename,
+  onDelete,
+}: {
+  p: PendingItem;
+  onScrape: (p: PendingItem) => void;
+  onRename: (p: PendingItem) => void;
+  onDelete: (p: PendingItem) => void;
+}) {
+  const isDir = p.kind === 'dir';
+  const mediaType = p.guessed_type === 'movie' || p.guessed_type === 'tv';
+  const missing = p.kind === 'missing';
+  return (
+    <div className={'pending-row ' + p.status}>
+      <div className="pending-status">
+        <StatePill state={p.status} />
+      </div>
+      <div className="pending-main">
+        <div className="pending-head">
+          <div className="pending-title">
+            {p.title || '未命名'}
+            {p.year ? <span className="hint"> ({p.year})</span> : null}
+            {p.season != null || p.episode != null ? (
+              <span className="chip small">{episodeCode(p.season, p.episode)}</span>
+            ) : null}
+          </div>
+          <div className="pending-meta">
+            <span className="chip small">{PENDING_TYPE_LABELS[p.guessed_type] || p.guessed_type}</span>
+            {p.show_hint ? <span className="hint">剧名：{p.show_hint}</span> : null}
+            {p.confidence ? <span className="hint">置信度 {Math.round(p.confidence * 100)}%</span> : null}
+          </div>
+        </div>
+        <div className="pending-reason">{p.reason || '—'}</div>
+        <div className="pending-path">{p.source_path}</div>
+        {missing ? (
+          <div className="pending-actions">
+            <span className="hint">路径不存在（重新扫描后清除）</span>
+          </div>
+        ) : (
+          <div className="pending-actions">
+            <div className="pending-actions-main">
+              {(isDir && mediaType) || p.guessed_type === 'episode' ? (
+                <button type="button" className="btn small" onClick={() => onScrape(p)}>
+                  {p.guessed_type === 'movie' ? '刮削电影' : '刮削剧集'}
+                </button>
+              ) : null}
+              <button type="button" className="btn small" onClick={() => onRename(p)}>
+                {isDir ? '重命名目录/文件' : '重命名文件'}
+              </button>
+            </div>
+            {isDir && mediaType ? (
+              <div className="pending-actions-danger">
+                <button type="button" className="btn small danger-outline" onClick={() => onDelete(p)}>
+                  删除目录
+                </button>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type DialogState = { kind: 'scrape' | 'rename' | 'delete'; item: PendingItem } | null;
+
+export function PendingPage({
+  route,
+  refreshKey,
+  onManaged,
+  onDialogActive,
+}: {
+  route: Route;
+  refreshKey: number;
+  onManaged?: (message: string) => void;
+  onDialogActive?: (active: boolean) => void;
+}) {
+  const params = route.params;
+  const status = params.get('status') || '';
+  const type = params.get('type') || '';
+  const q = params.get('q') || '';
+  const [searchText, setSearchText] = useState(q);
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const [handledIds, setHandledIds] = useState<Set<number>>(() => new Set());
+  const prevData = useRef<PendingData | null>(null);
+  useEffect(() => {
+    setSearchText(q);
+  }, [q]);
+  useEffect(() => {
+    return () => {
+      // 离开页面时视为弹窗已关闭，允许已排队的重扫继续执行
+      onDialogActive?.(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const { data, error, loading, reload } = useFetch(
+    () =>
+      apiGet<PendingData>('library.php', {
+        action: 'pending',
+        status: status || undefined,
+        type: type || undefined,
+        q: q || undefined,
+      }),
+    [status, type, q, refreshKey],
+  );
+
+  useEffect(() => {
+    // 重新扫描/筛选导致列表数据更新后，清除「已处理隐藏」标记，让重扫后的真实分类生效
+    if (loading || !data) return;
+    if (prevData.current !== null && prevData.current !== data) setHandledIds(new Set());
+    prevData.current = data;
+  }, [data, loading]);
+
+  const go = (patch: Record<string, string | undefined>): void => {
+    navigate(
+      buildUrl('/pending', {
+        status: patch.status !== undefined ? patch.status : status,
+        type: patch.type !== undefined ? patch.type : type,
+        q: patch.q !== undefined ? patch.q : q,
+      }),
+    );
+  };
+
+  const openDialog = (kind: 'scrape' | 'rename' | 'delete', item: PendingItem): void => {
+    onDialogActive?.(true);
+    setDialog({ kind, item });
+  };
+  const closeDialog = (): void => {
+    setDialog(null);
+    onDialogActive?.(false);
+  };
+  const finishManaged = (item: PendingItem, message: string): void => {
+    setHandledIds((prev) => {
+      const next = new Set(prev);
+      next.add(item.id);
+      return next;
+    });
+    setDialog(null);
+    onDialogActive?.(false);
+    onManaged?.(message);
+  };
+
+  const summary = data?.summary || { pending: 0, anomaly: 0 };
+  const total = summary.pending + summary.anomaly;
+  const items = (data?.items || []).filter((p) => !handledIds.has(p.id));
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>待整理 / 异常</h1>
+          <p className="page-sub">自动扫描只读发现的问题目录/文件；可在此显式触发刮削、重命名或删除目录（刮削和重命名后自动写入 NFO）</p>
+        </div>
+      </div>
+
+      <div className="tabs">
+        <button className={'tab' + (status === '' ? ' active' : '')} onClick={() => go({ status: '' })}>
+          全部 <span className="tab-count">{total}</span>
+        </button>
+        <button className={'tab' + (status === 'pending' ? ' active' : '')} onClick={() => go({ status: 'pending' })}>
+          待整理 <span className="tab-count">{summary.pending}</span>
+        </button>
+        <button className={'tab' + (status === 'anomaly' ? ' active' : '')} onClick={() => go({ status: 'anomaly' })}>
+          异常 <span className="tab-count">{summary.anomaly}</span>
+        </button>
+      </div>
+
+      <div className="panel filter-panel">
+        <form
+          className="filter-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            go({ q: searchText.trim() });
+          }}
+        >
+          <input
+            className="input filter-search"
+            type="search"
+            placeholder="按标题 / 路径 / 剧名筛选"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+          />
+          <button className="btn primary" type="submit">筛选</button>
+          <select className="input select" value={type} onChange={(e) => go({ type: e.target.value })} aria-label="类型">
+            <option value="">全部类型</option>
+            <option value="movie">电影</option>
+            <option value="tv">电视剧</option>
+            <option value="episode">单集</option>
+          </select>
+          {status || type || q ? (
+            <button className="btn ghost" type="button" onClick={() => go({ status: '', type: '', q: '' })}>
+              清除筛选
+            </button>
+          ) : null}
+        </form>
+      </div>
+
+      {error && !data ? <ErrorBox message={error} onRetry={reload} /> : null}
+      {loading && !data ? <Loading /> : null}
+      {data && data.initialized === false ? <EmptyState title="数据库尚未初始化" hint="请先点击右上角「立即扫描」。" /> : null}
+      {data && data.initialized !== false && items.length === 0 && !loading ? (
+        handledIds.size > 0 ? (
+          <EmptyState title="已处理的条目等待重新扫描" hint="稍后将自动重新扫描更新分类；完成后列表会自动刷新。" />
+        ) : (
+          <EmptyState title="没有待整理或异常项" hint="媒体库目录结构完整。" />
+        )
+      ) : null}
+      {items.length > 0 ? (
+        <div className="pending-list">
+          {items.map((p) => (
+            <PendingRow
+              key={p.id}
+              p={p}
+              onScrape={(it) => openDialog('scrape', it)}
+              onRename={(it) => openDialog('rename', it)}
+              onDelete={(it) => openDialog('delete', it)}
+            />
+          ))}
+          {data && data.total > (data.items?.length || 0) ? <div className="hint">仅显示前 {data.items?.length || 0} 条，共 {data.total} 条。</div> : null}
+        </div>
+      ) : null}
+
+      {dialog && dialog.kind === 'scrape' ? (
+        <ScrapeDialog
+          item={dialog.item}
+          onClose={closeDialog}
+          onDone={(m) => finishManaged(dialog.item, m)}
+        />
+      ) : null}
+      {dialog && dialog.kind === 'rename' ? (
+        <RenameDialog
+          item={dialog.item}
+          onClose={closeDialog}
+          onDone={(m) => finishManaged(dialog.item, m)}
+        />
+      ) : null}
+      {dialog && dialog.kind === 'delete' ? (
+        <DeleteDialog
+          item={dialog.item}
+          onClose={closeDialog}
+          onDone={(m) => finishManaged(dialog.item, m)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+// ============ 搜索结果 ============
+
+export function SearchPage({ route, refreshKey }: { route: Route; refreshKey: number }) {
+  const q = (route.params.get('q') || '').trim();
+  const { data, error, loading, reload } = useFetch(
+    () =>
+      q
+        ? apiGet<SearchData>('search.php', { q, limit: 60 })
+        : Promise.resolve({ ok: true, query: '', match: '', total: 0, items: [], episodes: [] }),
+    [q, refreshKey],
+  );
+  const items = data?.items || [];
+  const episodes = data?.episodes || [];
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>搜索</h1>
+          <p className="page-sub">
+            {q
+              ? '关键词「' + q + '」' + (data && data.ok ? ' · 约 ' + data.total + ' 条结果（FTS5）' : '')
+              : '在顶部搜索框输入片名、原名、演员、类型等'}
+          </p>
+        </div>
+      </div>
+      {q ? null : (
+        <EmptyState
+          title="输入关键词开始搜索"
+          hint="支持中文逐字、英文前缀；搜索电影、剧集标题、原名、简介、演员、类型与剧集信息。"
+        />
+      )}
+      {error && !data ? <ErrorBox message={error} onRetry={reload} /> : null}
+      {loading && !data ? <Loading text="搜索中..." /> : null}
+      {data && data.ok === false ? <ErrorBox message={data.error || '搜索失败'} onRetry={reload} /> : null}
+      {q && data && data.ok ? (
+        <>
+          {items.length > 0 ? (
+            <section className="panel">
+              <div className="panel-head"><h2>影视条目（{items.length}）</h2></div>
+              <div className="poster-grid">
+                {items.map((it) => (
+                  <ItemCard item={it} key={it.id} />
+                ))}
+              </div>
+            </section>
+          ) : null}
+          {episodes.length > 0 ? (
+            <section className="panel">
+              <div className="panel-head"><h2>剧集（{episodes.length}）</h2></div>
+              <div className="pending-list">
+                {episodes.map((e) => (
+                  <a className="search-episode" key={e.id} href={'#/tv/' + e.show_id}>
+                    <div className="episode-code">{episodeCode(e.season, e.episode)}</div>
+                    <div className="episode-main">
+                      <div className="episode-title">
+                        {e.title || '未命名'}
+                        <span className="hint">
+                          {' · '}
+                          {e.show_title}
+                          {e.show_year ? ' (' + e.show_year + ')' : ''}
+                        </span>
+                        {e.state === 'pending' ? <span className="pill warn">待整理</span> : null}
+                      </div>
+                      {e.overview ? <div className="episode-overview">{e.overview}</div> : null}
+                    </div>
+                    <div className="episode-meta">
+                      {e.air_date ? <span>{e.air_date}</span> : null}
+                      {e.rating != null ? <span>★ {formatRating(e.rating)}</span> : null}
+                    </div>
+                  </a>
+                ))}
+              </div>
+            </section>
+          ) : null}
+          {items.length === 0 && episodes.length === 0 ? (
+            <EmptyState title="没有找到匹配结果" hint="尝试减少关键词或换一个词。" />
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}

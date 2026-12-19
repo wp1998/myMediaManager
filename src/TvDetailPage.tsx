@@ -1,0 +1,551 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { apiGet, imageUrl, useFetch } from './api';
+import { ErrorBox, Loading, Poster, StatePill, episodeCode, formatRating, formatSize } from './components';
+import { CastPanel, DirectoryTreeModal, NfoModal, ProductionInfoPanel, ThemeRow } from './DetailShared';
+import { aspectLabel, audioCodecInfo, channelLayout, videoCodecInfo } from './MovieDetailPage';
+import { EpisodeRescrapeDialog, ItemDeleteDialog, ItemImageDialog, ItemRescrapeDialog, ThemeDownloadDialog } from './ManageDialogs';
+import { navigate } from './router';
+import type { Episode, ItemData, MediaInfo, SeasonInfo } from './types';
+
+// ============ 剧集详情页 ============
+
+function seasonKey(season: number | null): string {
+  return season == null ? 'special' : 's' + season;
+}
+
+function seasonLabel(season: number | null): string {
+  if (season == null) return '未知季';
+  return season === 0 ? '特别篇' : '第 ' + season + ' 季';
+}
+
+function SeasonPoster({ path, title, version }: { path?: string | null; title: string; version?: number }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [path, version]);
+  if (!path || failed) {
+    return (
+      <div className="poster season-poster-empty" aria-label="暂无季海报">
+        <span>暂无季海报</span>
+      </div>
+    );
+  }
+  return <img className="poster" src={imageUrl(path) + (version ? '&v=' + version : '')} alt={title + ' 海报'} loading="lazy" onError={() => setFailed(true)} />;
+}
+
+function EpisodeImage({ path, title, code, version }: { path?: string | null; title: string; code: string; version?: number }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [path, version]);
+  if (!path || failed) {
+    return (
+      <div className="detail-episode-still detail-episode-still-empty">
+        <span>{code}</span>
+        <span>暂无剧照</span>
+      </div>
+    );
+  }
+  return <img className="detail-episode-still" src={imageUrl(path) + (version ? '&v=' + version : '')} alt={title} loading="lazy" onError={() => setFailed(true)} />;
+}
+
+type TvImageDialogState = {
+  kind: 'poster' | 'fanart' | 'season_poster' | 'episode_image';
+  season?: number;
+  episodeId?: string;
+  title: string;
+};
+
+export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKey: number; authed: boolean }) {
+  const { data, error, loading, reload } = useFetch(() => apiGet<ItemData>('library.php', { action: 'item', id }), [id, refreshKey]);
+  const [selectedSeason, setSelectedSeason] = useState<string | null>(null);
+  const [treeOpen, setTreeOpen] = useState(false);
+  const [seasonTree, setSeasonTree] = useState<{ dir: string; folderPath: string } | null>(null);
+  const [nfoOpen, setNfoOpen] = useState(false);
+  const [rescrapeOpen, setRescrapeOpen] = useState(false);
+  const [rescrapeEpisode, setRescrapeEpisode] = useState<Episode | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [themeDialogOpen, setThemeDialogOpen] = useState(false);
+  const [imageDialog, setImageDialog] = useState<TvImageDialogState | null>(null);
+  const [pageNotice, setPageNotice] = useState('');
+  const [imgVer, setImgVer] = useState(0);
+  const [episodeMedia, setEpisodeMedia] = useState<Record<string, MediaInfo | null>>({});
+  const probedEpisodesRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    setSelectedSeason(null);
+    setTreeOpen(false);
+    setSeasonTree(null);
+    setNfoOpen(false);
+    setRescrapeOpen(false);
+    setRescrapeEpisode(null);
+    setDeleteOpen(false);
+    setThemeDialogOpen(false);
+    setImageDialog(null);
+    setPageNotice('');
+    setImgVer(0);
+    setEpisodeMedia({});
+    probedEpisodesRef.current = new Set();
+  }, [id]);
+
+  const episodes = data ? data.episodes : [];
+  const groups = useMemo(() => {
+    const m = new Map<number | null, Episode[]>();
+    for (const e of episodes) {
+      const k = e.season;
+      if (!m.has(k)) m.set(k, []);
+      (m.get(k) as Episode[]).push(e);
+    }
+    return Array.from(m.entries()).sort((a, b) => (a[0] ?? -1) - (b[0] ?? -1));
+  }, [episodes]);
+  const seasonMeta = useMemo(() => {
+    const m = new Map<number, SeasonInfo>();
+    for (const sp of data?.item.extra?.seasons || []) {
+      m.set(sp.season, sp);
+    }
+    return m;
+  }, [data]);
+
+  // 管理员选中某季后，对缺少完整视频信息的分集按需探测并缓存（分辨率/宽高比/编码/声道）
+  useEffect(() => {
+    if (!authed || !selectedSeason) return;
+    const group = groups.find(([s]) => seasonKey(s) === selectedSeason);
+    if (!group || group[1].length === 0) return;
+    const need = group[1]
+      .filter((e) => {
+        if (probedEpisodesRef.current.has(e.id)) return false;
+        const mi = e.media_info;
+        return !mi || !mi.resolution || !mi.aspect || !mi.video_codec || !mi.audio_codec || mi.channels == null;
+      })
+      .map((e) => e.id);
+    if (need.length === 0) return;
+    need.forEach((eid) => probedEpisodesRef.current.add(eid));
+    const chunks: string[][] = [];
+    for (let i = 0; i < need.length; i += 60) chunks.push(need.slice(i, i + 60));
+    let alive = true;
+    for (const chunk of chunks) {
+      apiGet<{ ok: boolean; media?: Record<string, MediaInfo | null> }>('library.php', {
+        action: 'episode_media',
+        itemId: id,
+        ids: chunk.join(','),
+      })
+        .then((res) => {
+          if (!alive) return;
+          setEpisodeMedia((prev) => {
+            const next = { ...prev };
+            for (const eid of chunk) {
+              next[eid] =
+                res.media && Object.prototype.hasOwnProperty.call(res.media, eid) ? (res.media[eid] ?? null) : null;
+            }
+            return next;
+          });
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      alive = false;
+    };
+  }, [authed, selectedSeason, groups, id]);
+
+  if (loading && !data) return <Loading />;
+  if (error && !data) return <ErrorBox message={error} onRetry={reload} />;
+  if (!data) return null;
+  const it = data.item;
+  const selected = selectedSeason ? groups.find(([s]) => seasonKey(s) === selectedSeason) : undefined;
+  const selectedMeta = selected && selected[0] != null ? seasonMeta.get(selected[0]) : undefined;
+  const extra = it.extra || {};
+  const warnings = extra.warnings || [];
+  const rating = formatRating(it.rating);
+  const heroStyle = it.fanart_path ? { backgroundImage: 'url("' + imageUrl(it.fanart_path) + (imgVer ? '&v=' + imgVer : '') + '")' } : undefined;
+  const backHref = '#/tv';
+  const handleManaged = (message: string): void => {
+    setPageNotice(message);
+    setImgVer(Date.now());
+    setEpisodeMedia({});
+    probedEpisodesRef.current = new Set();
+    reload();
+  };
+  const episodeMediaFor = (ep: Episode): MediaInfo | null => {
+    if (Object.prototype.hasOwnProperty.call(episodeMedia, ep.id)) return episodeMedia[ep.id];
+    return ep.media_info ?? null;
+  };
+
+  return (
+    <div className="page detail-page detail-page-tv">
+      <div className="detail-nav">
+        <a className="link" href={backHref}>← 返回电视剧</a>
+        {authed ? (
+          <div className="detail-admin-actions">
+            <button type="button" className="btn small" onClick={() => setRescrapeOpen(true)} title="搜索并选择 TMDB 目标重新刮削 NFO 与图片">重选刮削</button>
+            <button type="button" className="btn small" onClick={() => setImageDialog({ kind: 'poster', title: '封面 · ' + it.title })} title="从 TMDB 或目录内图片中选择封面">选择封面</button>
+            <button type="button" className="btn small" onClick={() => setImageDialog({ kind: 'fanart', title: '同人画 · ' + it.title })} title="从 TMDB 或目录内图片中选择同人画">选择同人画</button>
+            <button type="button" className="btn small danger-outline" onClick={() => setDeleteOpen(true)} title="永久删除该电视剧目录及所有数据库关联信息">删除电视剧</button>
+          </div>
+        ) : null}
+      </div>
+
+      {pageNotice ? (
+        <div className="notice-box">
+          <span>{pageNotice}</span>
+          <button type="button" className="btn ghost small" onClick={() => setPageNotice('')}>关闭</button>
+        </div>
+      ) : null}
+
+      <div className="detail-hero" style={heroStyle}>
+        <div className="detail-hero-shade" />
+        <div className="detail-hero-inner">
+          <Poster path={it.poster_path} title={it.title} className="detail-poster" version={imgVer} />
+          <div className="detail-info">
+            <div className="detail-type">
+              <span className="chip">电视剧</span>
+              <StatePill state={it.state} />
+              {it.watched ? <span className="pill ok">已看</span> : null}
+            </div>
+            <h1>{it.title}</h1>
+            {it.original_title && it.original_title !== it.title ? <div className="detail-original">{it.original_title}</div> : null}
+            <div className="detail-meta">
+              {it.year ? <span>{it.year}</span> : null}
+              {rating ? <span className="rating-text">★ {rating}{it.votes ? ' (' + it.votes + ')' : ''}</span> : null}
+              {it.runtime ? <span>{it.runtime} 分钟/集</span> : null}
+              {it.mpaa ? <span>{it.mpaa}</span> : null}
+              {it.premiered ? <span>{it.premiered}</span> : null}
+              {it.status ? <span>{it.status}</span> : null}
+            </div>
+            {it.genres.length > 0 ? (
+              <div className="chip-row">
+                {it.genres.map((g) => (
+                  <a className="chip chip-link" key={g} href={backHref + '?genre=' + encodeURIComponent(g)}>
+                    {g}
+                  </a>
+                ))}
+              </div>
+            ) : null}
+            {it.tagline ? <div className="detail-tagline">{it.tagline}</div> : null}
+            {it.overview ? <p className="detail-overview">{it.overview}</p> : null}
+            <div className="detail-ids">
+              {it.tmdb_id ? (
+                <a
+                  href={'https://www.themoviedb.org/tv/' + encodeURIComponent(it.tmdb_id.trim())}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="在 TMDB 打开详情页"
+                >
+                  TMDB {it.tmdb_id}
+                </a>
+              ) : null}
+              {it.imdb_id ? (
+                <a
+                  href={'https://www.imdb.com/title/' + encodeURIComponent(/^tt/i.test(it.imdb_id.trim()) ? it.imdb_id.trim() : 'tt' + it.imdb_id.trim()) + '/'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="在 IMDb 打开详情页"
+                >
+                  IMDb {it.imdb_id}
+                </a>
+              ) : null}
+              {it.tvdb_id ? (
+                <a
+                  href={'https://thetvdb.com/dereferrer/series/' + encodeURIComponent(it.tvdb_id.trim())}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="在 TVDB 打开详情页"
+                >
+                  TVDB {it.tvdb_id}
+                </a>
+              ) : null}
+              <span>
+                {it.season_count || 0} 季 · {it.episode_count || 0} 集
+                {it.episode_pending ? ' · 集待整理 ' + it.episode_pending : ''}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {warnings.length > 0 ? (
+        <div className="warn-box">
+          <strong>提示：</strong>
+          {warnings.join('；')}
+        </div>
+      ) : null}
+
+      <div className="detail-grid">
+        <section className="panel">
+          <div className="panel-head"><h2>剧集文件</h2></div>
+          <dl className="kv">
+            {it.folder_path ? (
+              <>
+                <dt>目录</dt>
+                <dd className="kv-action">
+                  <code>{it.folder_path}</code>
+                  {authed ? (
+                    <button type="button" className="btn small" onClick={() => setTreeOpen(true)} aria-label="查看目录文件树" title="查看目录文件树">详情</button>
+                  ) : null}
+                </dd>
+              </>
+            ) : null}
+            {it.nfo_path ? (
+              <>
+                <dt>NFO</dt>
+                <dd className="kv-action">
+                  <code>{it.nfo_path}</code>
+                  {authed ? (
+                    <button type="button" className="btn small" onClick={() => setNfoOpen(true)} aria-label="查看 NFO 文件内容" title="查看 NFO 文件内容">详情</button>
+                  ) : null}
+                </dd>
+              </>
+            ) : null}
+            <ThemeRow id={it.id} themePath={it.theme_path} authed={authed} onDownload={() => setThemeDialogOpen(true)} />
+          </dl>
+        </section>
+
+        <ProductionInfoPanel extra={extra} credits={it.credits} />
+      </div>
+
+      <CastPanel credits={it.credits} fallbackCast={extra.cast} />
+
+      <section className="panel">
+        <div className="panel-head">
+          <h2>季与剧集</h2>
+          {it.episode_pending ? <span className="pill warn">集待整理 {it.episode_pending}</span> : null}
+        </div>
+        {groups.length === 0 ? (
+          <div className="hint">没有可显示的剧集。</div>
+        ) : (
+          <>
+            <div className="season-grid">
+              {groups.map(([season, eps]) => {
+                const key = seasonKey(season);
+                const active = selectedSeason === key;
+                const meta = season != null ? seasonMeta.get(season) : undefined;
+                return (
+                  <div className="season-item" key={key}>
+                    <button
+                      type="button"
+                      className={'season-card' + (active ? ' active' : '')}
+                      onClick={() => setSelectedSeason(active ? null : key)}
+                      aria-pressed={active}
+                    >
+                      <SeasonPoster path={season != null ? meta?.poster_path : null} title={seasonLabel(season)} version={imgVer} />
+                      <span className="season-card-title">{seasonLabel(season)}</span>
+                      <span className="season-card-sub">{eps.length} 集</span>
+                    </button>
+                    {authed && season != null ? (
+                      <button
+                        type="button"
+                        className="image-edit-overlay season-poster-edit"
+                        onClick={() =>
+                          setImageDialog({
+                            kind: 'season_poster',
+                            season: Number(season),
+                            title: (season === 0 ? '特别篇' : seasonLabel(season)) + '海报 · ' + it.title,
+                          })
+                        }
+                        title="从 TMDB 或目录内图片中选择季海报"
+                      >
+                        换季海报
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+            {selected && selected[1].length > 0 ? (
+              <div className="episode-panel">
+                <div className="episode-panel-head">
+                  <h3>{seasonLabel(selected[0])} · 分集</h3>
+                  <span className="hint">{selected[1].length} 集</span>
+                  <button className="btn ghost" type="button" onClick={() => setSelectedSeason(null)}>收起</button>
+                </div>
+                {authed && selectedMeta ? (
+                  <div className="season-info-block">
+                    <div className="season-meta">
+                      <div className="season-meta-dir">
+                        <span className="hint">季目录 </span>
+                        <code>{(it.folder_path ? it.folder_path.replace(/[\\/]+$/, '') + '/' : '') + selectedMeta.dir}</code>
+                      </div>
+                      <div className="season-meta-stats">
+                        <span>文件 {selectedMeta.file_count ?? 0} 个</span>
+                        <span>视频 {selectedMeta.episodes} 集 / {formatSize(selectedMeta.video_size)}</span>
+                        <span>目录共 {formatSize(selectedMeta.total_size)}</span>
+                        {selectedMeta.files && selectedMeta.files.length > 0 ? (
+                          <button
+                            type="button"
+                            className="btn small season-file-detail"
+                            onClick={() => {
+                              const dir = selectedMeta.dir || '';
+                              const base = (it.folder_path || '').replace(/[\\/]+$/, '');
+                              setSeasonTree({ dir, folderPath: dir ? base + '/' + dir : base });
+                            }}
+                            aria-label="查看季目录文件树"
+                            title="查看季目录文件树"
+                          >
+                            详情
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+                <div className="detail-episode-list">
+                  {selected[1].map((e) => {
+                    const mi = episodeMediaFor(e);
+                    const epResolution = mi?.resolution || e.resolution || null;
+                    const epAspect = mi ? aspectLabel(mi.aspect) : null;
+                    const epVideo = mi ? videoCodecInfo(mi.video_codec) : null;
+                    const epAudio = mi ? audioCodecInfo(mi.audio_codec) : null;
+                    const epChannelsRaw = mi ? channelLayout(mi.channels) : null;
+                    const epChannels = epChannelsRaw ? (epChannelsRaw.endsWith('声道') ? epChannelsRaw : epChannelsRaw + ' 声道') : null;
+                    return (
+                    <div className="detail-episode-row" key={e.id}>
+                      <div className="episode-thumb-wrap">
+                        <EpisodeImage path={e.image_path} title={e.title || '未命名'} code={episodeCode(e.season, e.episode)} version={imgVer} />
+                        {authed ? (
+                          <button
+                            type="button"
+                            className="image-edit-overlay episode-still-edit"
+                            onClick={() =>
+                              setImageDialog({
+                                kind: 'episode_image',
+                                episodeId: e.id,
+                                title: episodeCode(e.season, e.episode) + ' 缩略图 · ' + it.title,
+                              })
+                            }
+                            title="从 TMDB 或季目录内图片中选择分集缩略图"
+                          >
+                            换缩略图
+                          </button>
+                        ) : null}
+                      </div>
+                      <div className="detail-episode-main">
+                        <div className="detail-episode-title">
+                          <span className="detail-episode-code">{episodeCode(e.season, e.episode)}</span>
+                          <span>{e.title || '未命名'}</span>
+                          {e.state === 'pending' ? <span className="pill warn">待整理</span> : null}
+                          {e.watched ? <span className="pill ok">已看</span> : null}
+                          {authed ? (
+                            <button
+                              type="button"
+                              className="btn small detail-episode-rescrape"
+                              onClick={() => setRescrapeEpisode(e)}
+                              title="从当前电视剧的 TMDB 单集中选择一个单集，重新刮削该单集 NFO 与缩略图"
+                            >
+                              削刮单集
+                            </button>
+                          ) : null}
+                        </div>
+                        {e.original_title && e.original_title !== e.title ? <div className="detail-episode-original">{e.original_title}</div> : null}
+                        <div className="detail-episode-overview">{e.overview || '暂无剧情介绍。'}</div>
+                        <div className="detail-episode-meta">
+                          {e.air_date ? <span>{e.air_date}</span> : null}
+                          {e.runtime ? <span>{e.runtime} 分钟</span> : null}
+                          {e.rating != null ? <span>★ {formatRating(e.rating)}</span> : null}
+                          {epResolution ? <span>{epResolution}</span> : null}
+                          {epAspect ? <span>{epAspect}</span> : null}
+                          {epVideo ? <span title={epVideo.detail || undefined}>{epVideo.name}</span> : null}
+                          {epAudio ? <span>{epAudio}</span> : null}
+                          {epChannels ? <span>{epChannels}</span> : null}
+                        </div>
+                      </div>
+                    </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="hint season-tip">点击季海报查看该季分集海报、名称与剧情介绍。</div>
+            )}
+          </>
+        )}
+      </section>
+
+      {treeOpen ? (
+        <DirectoryTreeModal
+          id={it.id}
+          folderPath={it.folder_path || ''}
+          onClose={() => setTreeOpen(false)}
+          onDone={(message) => {
+            setTreeOpen(false);
+            handleManaged(message);
+          }}
+        />
+      ) : null}
+      {seasonTree ? (
+        <DirectoryTreeModal
+          id={it.id}
+          folderPath={seasonTree.folderPath}
+          dir={seasonTree.dir || undefined}
+          onClose={() => setSeasonTree(null)}
+          onDone={(message) => {
+            setSeasonTree(null);
+            handleManaged(message);
+          }}
+        />
+      ) : null}
+      {nfoOpen ? (
+        <NfoModal id={it.id} nfoPath={it.nfo_path || ''} onClose={() => setNfoOpen(false)} />
+      ) : null}
+      {rescrapeOpen ? (
+        <ItemRescrapeDialog
+          itemId={it.id}
+          mediaType="tv"
+          title={it.title}
+          year={it.year}
+          tmdbId={it.tmdb_id}
+          onClose={() => setRescrapeOpen(false)}
+          onDone={(message) => {
+            setRescrapeOpen(false);
+            handleManaged(message);
+          }}
+        />
+      ) : null}
+      {imageDialog ? (
+        <ItemImageDialog
+          itemId={it.id}
+          kind={imageDialog.kind}
+          season={imageDialog.season}
+          episodeId={imageDialog.episodeId}
+          title={imageDialog.title}
+          onClose={() => setImageDialog(null)}
+          onDone={(message) => {
+            setImageDialog(null);
+            handleManaged(message);
+          }}
+        />
+      ) : null}
+      {deleteOpen ? (
+        <ItemDeleteDialog
+          itemId={it.id}
+          mediaType="tv"
+          title={it.title}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => {
+            setDeleteOpen(false);
+            navigate(backHref);
+          }}
+        />
+      ) : null}
+      {rescrapeEpisode ? (
+        <EpisodeRescrapeDialog
+          itemId={it.id}
+          episode={rescrapeEpisode}
+          onClose={() => setRescrapeEpisode(null)}
+          onDone={(message) => {
+            setRescrapeEpisode(null);
+            handleManaged(message);
+          }}
+        />
+      ) : null}
+      {themeDialogOpen ? (
+        <ThemeDownloadDialog
+          itemId={it.id}
+          title={it.title}
+          onClose={() => setThemeDialogOpen(false)}
+          onDone={(message) => {
+            setThemeDialogOpen(false);
+            handleManaged(message);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

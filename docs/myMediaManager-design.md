@@ -1,0 +1,1132 @@
+# myMediaManager 项目设计文档
+
+> 版本：v1.0（方案定稿）  
+> 日期：2026-12-17  
+> 状态：Plan 模式，等待执行 P0
+
+---
+
+## 1. 项目概述
+
+**myMediaManager** 是 tinyMediaManager（TMM）的 Web 版本，部署在群晖 NAS 上，用于管理 NAS 上的电影与剧集：
+
+- 扫描并管理 NAS 媒体库（电影、剧集、季、单集）
+- 刮削和编辑元数据（TMDB）、图片（海报/背景/logo/季图/单集图）、主题曲
+- 发现直接复制进共享目录的原始影视文件，自动识别、刮削并**整理成 Jellyfin 可直接读取的目录结构与 NFO/图片**，替代「在电脑上手工整理再上传」的流程
+- 与 Jellyfin 联动：读取观看状态、整理/写回后触发刷新
+
+**不做什么**：网页播放视频、修改视频内容、修改字幕内容、删除媒体文件。
+
+---
+
+## 2. 运行环境与分工
+
+| 环节 | 运行位置 | 说明 |
+|---|---|---|
+| 开发、构建（`npm run build`） | 开发电脑 | 仅开发环境 |
+| 部署（`npm run deploy`） | 电脑 → NAS | 复制构建产物、PHP API、引擎 bundle 到 NAS |
+| Web 页面 / API / 鉴权 | **NAS Web Station PHP 7.4** | 浏览器访问 `http://192.168.1.37/mediamanager/` |
+| 扫描、NFO 解析、TMDB 刮削、图片下载、写 NFO/图片、移动改名、主题曲、Jellyfin 同步、批量任务 | **NAS Node.js 26 引擎** | PHP `exec` 调用 `/usr/local/bin/node data/engine/engine.bundle.mjs` |
+| 数据库、备份、缓存、日志 | **NAS 本地磁盘** | `data/` 目录（位于站点根之外） |
+| 媒体读写 | **NAS 本地路径** | `/volume1/电影`、`/volume1/电视剧`（不走 SMB） |
+
+**关键原则**：刮削与整理全部在 NAS 上执行；开发电脑只是写代码和构建，关机不影响线上任务。
+
+### 环境信息
+
+- NAS：群晖 `192.168.1.37`，DSM Web Station，Node v26（`/usr/local/bin/node`）
+- 共享：`电影`（`Y:`）、`电视剧`（`Z:`）、`web`、`music` 等
+- 部署目标：`\\192.168.1.37\web\mediamanager`，访问 URL `/mediamanager/`
+- 本地：Windows，`F:\Project\myMediaManager`（当前为空目录），PHP 7.4.33，Node v20.10（需升级）
+- Jellyfin：`http://192.168.1.37:8096`，10.8.13，服务器名 `jellyfin-WP`，已有 API Key
+
+---
+
+## 3. 媒体库现状基线
+
+| 项目 | 数量 |
+|---|---|
+| 电影 | **2182** 部（9 部缺 poster/fanart，4 个目录无视频，158 个目录有多个 NFO） |
+| 剧集 | **318** 部 / **879** 季 / **10185** 集 |
+| 已有 `theme.mp3` | **229 / 318** 部剧 |
+| NFO 总数（电影目录内） | 2337 个，TMM 4.3.13 生成，Kodi 格式，中文元数据完整，图片为 `image.tmdb.org` 链接 |
+
+### 现有命名规范（整理目标）
+
+**电影**
+```
+片名 (年份)/
+  片名 (年份) 1080p AAC.mkv
+  片名 (年份) 1080p AAC.nfo
+  片名 (年份) 1080p AAC-mediainfo.xml（可选）
+  poster.jpg
+  fanart.jpg
+  logo.png / clearart.png / disc.png / banner.jpg / thumb.jpg（有则刮削）
+  movieset-poster.jpg / movieset-fanart.jpg（合集）
+```
+
+**剧集**
+```
+剧名 (年份)/
+  tvshow.nfo
+  poster.jpg / fanart.jpg / logo.png / backdropN.jpg / keyart.jpg / thumb.jpg
+  season01-poster.jpg … seasonNN-poster.jpg
+  season-specials-poster.jpg
+  theme.mp3
+  Season 1/                         ← 不补零
+    剧名 - S01E01 - 集名 - 1080p.mp4
+    剧名 - S01E01 - 集名 - 1080p.nfo
+    剧名 - S01E01 - 集名 - 1080p-thumb.jpg（旧文件也有同名 .jpg）
+```
+
+- 中文标题优先，原名写入 NFO `originaltitle`
+- 分集视频文件名分辨率后缀可选，不强制统一带分辨率后缀（可带 `- 1080p`，也可不带）
+- 字幕随视频移动并重命名为 Jellyfin 约定（`视频名.zh.srt`）
+- 发布组杂项、sample、广告文本及隐藏文件（如 Thumbs.db）在整理时删除，删除操作保存到系统日志
+
+---
+
+## 4. 核心流程
+
+```
+你把原始影视文件/文件夹 copy 进 电影 / 电视剧 共享
+        │
+        ▼
+应用扫描两个共享根目录，自动分类：
+  ├─ 已整理（有匹配 NFO + 规范命名）→ 媒体库
+  ├─ 待整理（原始发布名/无 NFO/散落视频/新剧集）→ 待整理列表
+  └─ 异常（空目录、无视频、无法识别）→ 待处理，不自动动
+        │
+        ▼
+待整理项：解析文件名 + TMDB 匹配（置信度 / 手动搜索修正）
+        │
+        ▼
+整理预览：类型（电影/剧集）、标题、年份、季/集、目标路径、需下载的图片/NFO
+        │
+        ▼
+确认整理：同卷移动改名 → 刮削写 NFO/图片/theme.mp3 → 记录操作日志 → 刷新 Jellyfin
+        │
+        ▼
+正式库（Jellyfin 直接可读）
+```
+
+- 不建独立收件箱、不做上传
+- 已整理的 2182 部电影 / 318 部剧只读展示（单部编辑/重刮除外）
+- 待整理可单个或批量确认
+- 重复影片（同 tmdbid）**每次询问**：作为多版本（如 `- 2160p`）/ 跳过 / 仍单独整理
+- 整理可**撤销**：操作日志记录每次移动与覆盖，可移回原处并恢复备份
+
+---
+
+## 5. 待整理识别规则
+
+- **电影**
+  - 顶层目录没有匹配视频的 NFO、目录名不是 `片名 (年份)` 规范形式、或根目录散落视频文件 → 待整理
+  - 已有 NFO 但缺海报的 9 部 → 归为「缺图」而非待整理
+  - 遗留旧命名 NFO（如 `...h264-720p AC3-6ch.nfo`）自动忽略
+- **剧集**
+  - 无 `tvshow.nfo` 的新剧目录 → 待整理
+  - 已有剧集的 `Season N` 下新出现、无同名 NFO 的视频 → 仅该集待整理
+- 异常目录（空目录、无视频、无法识别）列出不自动处理
+- 文件名解析覆盖：`S01E01`、`1x01`、`第x季/第x集`、`E01`、多集连播、季目录上下文、中英文/原始文件名、年份歧义
+- 分辨率/音轨：`mediainfo.js`（WASM）探测，失败回退文件名解析，再不行留空可手动填
+- 低置信度一律进「待确认」，不自动整理
+
+---
+
+## 6. 技术架构
+
+```
+浏览器 React 19 + TS + Vite 6（Hash 路由，/mediamanager/）
+   │  /mediamanager/api/*.php
+   ▼
+PHP 7.4 API（Web Station）── PDO SQLite 读为主 + 小状态写入
+   │                          favorites / drafts / lists / settings / 建任务
+   │ exec
+   ▼
+Node 26 引擎（单文件 bundle，node:sqlite）
+   scan / scrape / apply / organize / artwork / theme / jellyfin / job
+   │
+   ├── TMDB（https://api.tmdb.org/3）
+   ├── Jellyfin（http://192.168.1.37:8096）
+   └── /volume1/电影、/volume1/电视剧
+```
+
+- **同一份 `app.db`**：WAL 模式 + `busy_timeout=5000`；PHP 以读为主，Node 承担重写入
+- **PHP**：鉴权、查询筛选排序分页、读取图片/缓存、保存草稿/收藏/设置、入队任务、轮询进度
+- **Node 引擎**：目录扫描分类、NFO 解析与合并、TMDB、图片下载、文件移动、写 NFO/图片、Jellyfin 同步、批处理（esbuild 打包单文件）
+- **任务队列**：PHP 写 `jobs` 表 → `nohup node engine.bundle.mjs job --id=... &` 后台执行 → 进度写回 DB → 前端轮询
+- **图片**：本地海报经 `api/image.php` 路径校验后流式输出；TMDB 图片经缓存代理
+- **构建/部署**：`npm run build` → `npm run deploy`（保留远端 `data/`）→ `npm run verify`
+
+### 网络探测结论（开发电脑上测得，P0 需在 NAS 上复测）
+
+| 目标 | 结果 |
+|---|---|
+| `api.themoviedb.org` | ❌ ECONNREFUSED（被墙） |
+| `api.tmdb.org` | ✅ 可达（401 = 需 Key） |
+| `image.tmdb.org` | ✅ 200 |
+| `api.thetvdb.com` | ❌ 不可达 |
+| `api.bgm.tv` | ❌ 不可达 |
+| `www.omdbapi.com` | ✅ 可达（需 Key） |
+| `api.trakt.tv` | ✅ 可达 |
+| Jellyfin `192.168.1.37:8096` | ✅ Jellyfin 10.8.13 |
+| `tvthemes.plexapp.com` | ⚠️ Cloudflare 403 |
+| ThemerrDB | ⚠️ DNS 解析失败 |
+
+---
+
+## 7. SQLite 数据设计
+
+**文件位置**：`data/app.db`（站点根指向 `public/`，`data/` 在站点根之外，Web 无法直接下载；若 Web Station 不支持子目录根，则放 `web/mediamanager-data/`，P0 实测确定）。
+
+**连接参数**：`journal_mode=WAL`、`synchronous=NORMAL`、`foreign_keys=ON`、`busy_timeout=5000`
+
+**数据量预估**：总行数约 15~20 万，DB 大小约 30~80 MB，SQLite 轻松支撑。
+
+### 表结构
+
+```sql
+schema_migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at TEXT)
+
+items (
+  id TEXT PRIMARY KEY,              -- mv_<hash> / tv_<hash>
+  type TEXT NOT NULL,               -- movie | tv
+  title TEXT, original_title TEXT, sort_title TEXT,
+  year INTEGER, tmdb_id TEXT, imdb_id TEXT, tvdb_id TEXT,
+  rating REAL, votes INTEGER, runtime INTEGER,
+  overview TEXT, tagline TEXT, mpaa TEXT, premiered TEXT, status TEXT,
+  watched INTEGER DEFAULT 0, play_count INTEGER DEFAULT 0, favorite INTEGER DEFAULT 0,
+  set_id TEXT,                      -- 电影合集
+  folder_path TEXT, nfo_path TEXT, nfo_hash TEXT, nfo_mtime INTEGER,
+  state TEXT DEFAULT 'ok',          -- ok | missing_artwork | pending | anomaly
+  extra_json TEXT, created_at TEXT, updated_at TEXT
+)
+
+episodes (
+  id TEXT PRIMARY KEY,              -- ep_<showid>_S01E02
+  show_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  season INTEGER, episode INTEGER,
+  title TEXT, original_title TEXT, overview TEXT, air_date TEXT,
+  runtime INTEGER, rating REAL, tmdb_id TEXT,
+  watched INTEGER DEFAULT 0, play_count INTEGER DEFAULT 0,
+  nfo_path TEXT, nfo_hash TEXT, state TEXT DEFAULT 'ok'
+)
+
+collections (tmdb_id TEXT PRIMARY KEY, name TEXT, overview TEXT, poster_path TEXT, fanart_path TEXT)
+
+genres (id INTEGER PRIMARY KEY, name TEXT UNIQUE)
+item_genres (item_id TEXT, genre_id INTEGER, PRIMARY KEY (item_id, genre_id))
+countries / item_countries
+studios / item_studios
+tags / item_tags
+people (id INTEGER PRIMARY KEY, tmdb_id TEXT, name TEXT, profile_path TEXT)
+credits (item_id TEXT, person_id INTEGER, role TEXT, character TEXT, ord INTEGER)  -- actor/director/writer
+
+artworks (
+  id INTEGER PRIMARY KEY, item_id TEXT, kind TEXT,
+  season INTEGER, episode INTEGER, source TEXT,   -- local | tmdb
+  url TEXT, file_path TEXT, language TEXT, selected INTEGER DEFAULT 0
+)
+
+files (
+  id INTEGER PRIMARY KEY, item_id TEXT, path TEXT, kind TEXT,  -- video|subtitle|nfo|theme|other
+  size INTEGER, mtime INTEGER, resolution TEXT, video_codec TEXT,
+  audio_codec TEXT, duration REAL, media_json TEXT
+)
+
+tmdb_cache (cache_key TEXT PRIMARY KEY, payload TEXT, expires_at INTEGER)
+
+drafts (item_id TEXT PRIMARY KEY, base_hash TEXT, changes_json TEXT, updated_at TEXT)
+
+pending_items (
+  id INTEGER PRIMARY KEY, source_path TEXT UNIQUE, guessed_type TEXT,
+  title TEXT, year INTEGER, season INTEGER, episode INTEGER,
+  confidence REAL, tmdb_id TEXT, status TEXT,  -- pending | matched | ready | organizing | done | failed | ignored
+  plan_json TEXT, created_at TEXT, updated_at TEXT
+)
+
+jobs (
+  id TEXT PRIMARY KEY, type TEXT, status TEXT, progress INTEGER, total INTEGER,
+  payload_json TEXT, result_json TEXT, log_path TEXT,
+  created_at TEXT, started_at TEXT, finished_at TEXT
+)
+
+operations (
+  id TEXT PRIMARY KEY, type TEXT, item_id TEXT, status TEXT,
+  created_at TEXT, undone_at TEXT
+)
+operation_steps (id INTEGER PRIMARY KEY, operation_id TEXT, action TEXT, src TEXT, dst TEXT, backup_path TEXT, status TEXT)
+
+backups (id INTEGER PRIMARY KEY, operation_id TEXT, original_path TEXT, backup_path TEXT, created_at TEXT)
+
+settings (key TEXT PRIMARY KEY, value TEXT)          -- 非敏感配置
+lists (id INTEGER PRIMARY KEY, name TEXT, created_at TEXT)
+list_items (list_id INTEGER, item_id TEXT, added_at TEXT, PRIMARY KEY (list_id, item_id))
+
+-- 可选全文检索
+items_fts USING fts5(title, original_title, overview, cast_text, content='')
+```
+
+**索引**：`items(type, year)`、`items(tmdb_id)`、`items(set_id)`、`items(state)`、`episodes(show_id, season, episode)`、`files(item_id)`、`files(path)`、`artworks(item_id, kind)`、`credits(person_id)`
+
+**数据来源原则**
+- NFO 文件与磁盘是基础元数据的源；SQLite 是索引层 + 应用状态（草稿、收藏、列表、任务、操作日志、Jellyfin 缓存、待整理项、TMDB 缓存）
+- 重扫时对账：外部改动的 NFO 更新 DB（记录 `nfo_hash/mtime`）；有草稿的条目不静默覆盖
+- DB 可重建（基础库部分）；用户状态与操作日志需备份
+
+**备份**：`VACUUM INTO` 快照（如每日/迁移前/批量任务前），保留最近 N 份；DB 与 `data/backups/` 一同受保护。
+
+**本地开发**：PHP 7.4 启用 `php_pdo_sqlite.dll` / `php_sqlite3.dll`（已验证 FTS5 可用）；本地 Node 升级到 24 LTS/26 以使用 `node:sqlite`。
+
+---
+
+## 8. 刮削与写回
+
+### TMDB
+- 走 `https://api.tmdb.org/3`，语言 `zh-CN` 优先、`en-US` 兜底
+- 搜索：标题 + 年份 + 类型，自动匹配评分，支持手动搜索/换 ID
+- 字段：标题/原名/简介/标语/年份/时长/评分/类型/国家/语言/制片公司/演员/导演/编剧/标签/预告片/集合/分级/首映日期/外部 ID
+- 图片：poster / fanart / logo / banner / thumb / clearart / disc / 季海报 / 单集缩略图（poster w500/original，backdrop original，logo original PNG，头像 h632）
+- 批量：并发 2~3、限速、断点续跑、失败清单与日志
+
+### 写回（只写白名单）
+- **允许覆盖**：`*.nfo`、poster/fanart/logo/banner/thumb/clearart/disc/keyart、季海报、单集缩略图、`theme.mp3`；整理时移动/改名视频与字幕
+- **绝不触碰**：视频内容、字幕内容、其他非白名单文件
+- 流程：读取原 NFO（preserveOrder）→ 只更新已知字段，未知标签原样保留 → 生成字段级 diff 预览 → 备份到 `data/backups/<时间戳>/` → 临时文件 + rename 原子写入 → 校验 XML 可解析
+- 图片下载到临时文件校验格式后再替换；失败不破坏原图
+- 写回后更新 DB、记录 operations、可选自动触发 Jellyfin 刷新
+- 默认「预览 diff 后确认」，批量可全局 dry-run
+- 冲突检测：目标已存在、重复 tmdbid、磁盘不足、路径非法 → 拦下让用户选
+
+---
+
+## 9. 整理与撤销
+
+- 同卷 `rename` 原子移动；跨卷 `copy → 校验 → 删除`
+- 整理时创建目标目录、移动视频、字幕改名随行、写 NFO/图片/主题曲
+- 发布组杂项/sample/广告文本及隐藏文件（如 Thumbs.db）在整理时删除，删除操作保存到系统日志；另只删「整理后变空的原始目录」
+- `operations` + `operation_steps` 记录每一步（原路径、新路径、备份路径）；支持「撤销整理」：移回原处、恢复备份
+- 重复影片每次询问：多版本（`- 2160p` 后缀）/ 跳过 / 单独整理
+
+---
+
+## 10. Jellyfin 联动
+
+- URL `http://192.168.1.37:8096`，API Key 存服务端（`data/settings.php` 或受保护配置）
+- **读**：`/Items` 分页拉取电影/剧集，按 `ProviderIds.Tmdb` 或路径匹配，显示已看/播放次数/最近播放/收藏
+- **刷新**：单部 `POST /Items/{id}/Refresh`，批量 `POST /Library/Refresh`；整理/写回后可自动触发
+- **注意事项**（写入文档）：Jellyfin 库关闭「保存 NFO」避免反向覆盖；降低/关闭实时监控与定时扫描，整理后由应用主动刷新
+
+---
+
+## 11. 主题曲
+
+- 现状 229/318 已有 `theme.mp3`
+- 先做检测、试听（`api/theme.php` 支持 Range）、手动上传/填 URL 替换、备份
+- 自动下载 P5 先验证：`tvthemes.plexapp.com`（Cloudflare 403）、ThemerrDB（DNS 不通）需在 NAS 环境复测
+- 兜底：手动上传/URL，或触发已安装的 Jellyfin 主题曲插件；电影同样支持 `theme.mp3`
+
+---
+
+## 12. 界面规划
+
+- **登录页**：密码 + Session + CSRF
+- **仪表盘**：总数、缺图/缺 NFO、待整理数量、最近添加、任务状态、Jellyfin 状态
+- **电影**：海报墙/列表、筛选（类型/年份/评分/国家/制片/合集/已看/缺图/多版本）、排序、多选批量操作
+- **电影详情**：背景大图 + 海报，标签页：详情 / 演职员 / 图片 / 文件 / NFO / Jellyfin；内联编辑、重新刮削、换海报、主题曲
+- **剧集**：剧集墙 → 详情（季/集折叠，单集编辑与批量刮削）→ 单集详情
+- **待整理**：自动识别卡片、目标路径预览、手动修正、批量确认、异常区
+- **合集**：电影合集墙 + 详情
+- **任务**：队列、进度、日志、暂停/取消/重试
+- **设置**：数据源、TMDB Key（测试连接）、语言、刮削默认项、图片偏好、写回/备份策略、Jellyfin、主题曲源、密码、关于
+
+视觉：深色、现代卡片布局、海报懒加载、键盘快捷键、响应式。
+
+---
+
+## 13. 安全与鉴权
+
+- 访问密码（`password_hash`，存服务端）；登录 Session（HttpOnly, SameSite=Lax）+ POST CSRF token + 登录限速
+- TMDB Key、Jellyfin Key、密码哈希放 `data/settings.php` 或站点根外配置，绝不返回前端
+- 路径白名单校验，禁止目录穿越；图片代理仅允许媒体根目录与缓存目录
+- SQLite DB 位于站点根之外，不可直接 HTTP 下载
+- 写操作全部经白名单校验；备份 + 原子写 + 校验
+- 开发/生产配置分离（路径、URL、数据库不同）
+
+---
+
+## 14. 部署与开发流程
+
+```bash
+npm run dev        # Vite 开发服务器
+npm run dev:api    # php -S 127.0.0.1:8788 -t public
+npm run build      # tsc --noEmit && vite build
+npm run scan       # 本地扫描（Y:/Z:）
+npm run deploy     # 部署到 \\192.168.1.37\web\mediamanager，保留远端 data/
+npm run verify     # 线上自检：登录、计数、详情、图片、SQLite、Jellyfin、任务引擎
+```
+
+- 部署脚本：复制 `dist/` → NAS 站点根；打包引擎单文件 `engine.bundle.mjs` → `data/engine/`；迁移在启动时执行；`data/`（DB、设置、备份、缓存、任务、日志）永不覆盖
+- 每次功能改动：build → deploy → verify → 真实浏览器验证（控制台无报错）→ Jellyfin 刷新确认 → 确认库计数与用户数据不变
+
+---
+
+## 15. 分阶段计划
+
+| 阶段 | 内容 | 验收标准 | 预估 |
+|---|---|---|---|
+| **P0** | 项目骨架、登录、部署脚本、SQLite 初始化/迁移、启用扩展、NAS 5 项实测、测试文件最小整理链路 | 探测结论明确；测试文件完成「发现→识别→移动改名→写 NFO/图片→备份→撤销→Jellyfin 刷新」 | 1 天 |
+| **P1** | 全量扫描分类（已整理/待整理/异常）、电影/剧集浏览、SQL 筛选排序分页、FTS、详情、图片代理、仪表盘 | 计数 2182/318/10185 一致；待整理识别准确；海报墙流畅 | 3 天 |
+| **P2** | 单部刮削/编辑/海报选择/NFO 合并写回/备份/撤销、Jellyfin 状态读取 | 修改一部电影写回成功、备份存在、Jellyfin 刷新可见、未知标签不丢 | 3 天 |
+| **P3** | 待整理流水线：识别→预览→整理→撤销→Jellyfin 刷新（多版本询问、字幕、杂项保留） | 真实原始文件跑通电影+剧集各一例，结构与手工整理一致 | 4 天 |
+| **P4** | 批量刮削队列、多选操作、合集、缺图补全、异常清理 | 批量 100 项有进度/日志/重试 | 3 天 |
+| **P5** | 主题曲源验证/下载、预告片、单集批量 | 主题曲成功率报告/兜底可用 | 2 天 |
+| **P6** | 已有库重命名（可选）、导出、备份恢复、文档、完整 verify | 全流程自检 + 真实浏览器无报错 | 2 天 |
+
+合计约 **17~18 人天**。
+
+---
+
+## 16. 风险与对策
+
+| 风险 | 影响 | 对策 |
+|---|---|---|
+| NAS 上 PHP/Node 对 SMB 复制文件无写/移动权限 | 整理、写回失败 | P0 用真实测试文件实测；必要时调整共享 ACL 或运行身份 |
+| NAS 网络无法直连 `api.tmdb.org`/`image.tmdb.org` | 刮削失败 | P0 在 NAS 上复测；必要时配置 DNS/代理/镜像 |
+| Jellyfin 反向写 NFO | 应用改动被覆盖 | 关闭 Jellyfin「保存 NFO」；NFO 写 `lockdata`；刷新前对比 |
+| NFO 合并丢标签 | 元数据损坏 | preserveOrder + 未知标签保留 + diff + 备份 + 校验 |
+| 原始文件被 Jellyfin 提前扫入 | 媒体库出现临时杂乱条目 | 降低/关闭自动扫描；整理后主动刷新 |
+| 文件移动中断/冲突 | 数据丢失风险 | 同卷原子 rename；跨卷 copy→校验→删除；冲突/空间预检；操作日志可撤销 |
+| TMDB 限流/故障 | 刮削失败 | 缓存、并发 2~3、限速、重试、失败清单、Key 可换 |
+| 主题曲源不可用 | 自动下载失败 | 先验证；手动上传/URL/Jellyfin 插件兜底 |
+| 中文路径/编码 | 找不到文件 | 全链路 UTF-8；路径白名单；本地 `Y:/` 与 NAS `/volume1/` 配置分离 |
+| PHP sqlite 扩展未启用 | API 无法读库 | P0 在 NAS 启用并实测；本地启用 DLL |
+| 大库性能 | 页面卡顿 | 索引、FTS、服务端分页、单剧详情按需、列表虚拟化、图片懒加载 |
+
+---
+
+## 17. P0 验证清单（在 NAS 上执行）
+
+1. 部署最小探测页到 `\\192.168.1.37\web\mediamanager`（不影响现有音乐库）
+2. **Node**：`/usr/local/bin/node` 版本；`node:sqlite` 可用性
+3. **PHP**：启用 `sqlite3`/`pdo_sqlite` 后，PHP 能打开/写入 `app.db`（含 WAL、FTS5 测试）
+4. **NAS 网络**：NAS 能否直连 `api.tmdb.org`、`image.tmdb.org`、`www.themoviedb.org`
+5. **权限**：通过 SMB 复制一个测试文件/目录进 `电影`（和 `电视剧`），验证 PHP/Node 能读取、移动改名、在旁边写 NFO/图片；并报告实际运行用户/uid 与 SQLite 文件可写性
+6. **Jellyfin**：NAS 访问 `http://192.168.1.37:8096` 并用 API Key 鉴权，读取一个库项目、执行刷新测试
+7. **最小链路**：测试原始文件 → 识别（TMDB）→ 预览目标路径 → 移动改名 → 写 NFO/图片 → 备份 → 撤销 → 恢复原状 → Jellyfin 刷新
+8. 输出探测报告，确认无误后再进行 P1 全量扫描
+
+### P0 实测结果（2026-12-17）
+
+**探测汇总**：28 通过 / 0 失败 / 2 警告（警告项为已知可选限制：PHP `openssl` 未启用、PHP 的 SQLite 无 FTS5）。数据目录防泄漏 7 项全部 404。
+
+| 项 | 结果 |
+|---|---|
+| 站点 / 数据目录 | 站点 `/volume1/web/mediamanager`；数据 `/volume1/homes/wp1998/mediamanager-data`（站点根外，HTTP 均 404） |
+| PHP | 8.3.37 FPM；运行用户 `http` (uid 1023)；必需扩展齐全（pdo_sqlite/sqlite3/curl/mbstring/xml/json/session） |
+| CSS/JS/API 鉴权 | 登录、会话、CSRF、设置保存；默认密码 `mediamanager`（上线前须修改） |
+| SQLite 互操作 | Node 建 WAL + 普通表 + FTS5；PHP 读写普通表；PHP 读 Node 库、Node 读 PHP 库均通过 |
+| Node | v26.13.1；`node:sqlite` + FTS5 正常；`proc_open` 调用 bundle 正常 |
+| ffmpeg | `/usr/bin/ffmpeg 4.1.9` 可探测真实视频（示例：720x404 → 360p / h264 / AAC）；**无 lavfi**，测试视频由库内小样本复制替代 |
+| 媒体根权限 | `http` 对 `/volume1/电影`、`/volume1/电视剧` 可读写、可建目录/改名/删除；SMB 复制文件可读、旁写 NFO、可移动改名 |
+| 网络 | `api.tmdb.org`、`image.tmdb.org`、`www.themoviedb.org`、Jellyfin 均可达（image CDN 偶发超时，探测与下载均已加 3 次重试） |
+| 最小链路（P0 引擎 `p0`） | 隔离目录 `/volume1/电影/__mm_p0_test__`：生成/复制样本 → ffmpeg 探测分辨率/音频 → TMDB 识别（tmdb=10403 大玩家 1992）→ 预览目标路径 → 移动改名 `大玩家 (1992) 360p AAC.mp4` → 写 NFO（6692 字节）→ 下载 poster.jpg / fanart.jpg → 备份旧 NFO → 记录 SQLite → Jellyfin 刷新 **HTTP 204**；总耗时约 7.5s |
+| 撤销 | 删除新增图片、恢复备份 NFO、视频移回原名、清理测试种子 NFO、校验通过；总耗时约 0.2s |
+| 前端 | P0 页面提供「运行最小链路 / 撤销整理 / 查看状态 / 清空测试目录」，真实浏览器验证通过，无报错 |
+| 清理 | 测试目录 `__mm_p0_test__` 已删除；SMB 权限探测样本移至 `电影/.mm_probe/probe.mkv`（隐藏目录，Jellyfin 不扫描） |
+
+**P0 结论**：环境与最小整理链路全部跑通，可进入 P1。
+
+---
+
+## 18. 默认设置（可在设置页调整）
+
+- 写回模式：预览 diff 后确认（批量默认 dry-run）
+- 备份保留：最近 30 次写回
+- 刮削语言：`zh-CN`，回退 `en-US`
+- 剧集文件名：分辨率后缀可选（不强制统一带分辨率后缀）；季目录 `Season N`
+- 重复影片：每次询问
+- 主题曲：先检测/手动替换；自动下载 P5 验证
+- 访问密码：启用
+- Jellyfin：读观看状态 + 写回/整理后刷新
+
+---
+
+## 19. 决策记录
+
+| 日期 | 决策 |
+|---|---|
+| 2026-12-17 | 项目定位：tinyMediaManager 的 Web 版（全功能），无网页播放 |
+| 2026-12-17 | 技术栈：React 19 + TS + Vite 6；PHP 7.4（Web Station）；Node 26 引擎；SQLite |
+| 2026-12-17 | 存储：SQLite（PHP PDO + Node `node:sqlite` 共用，WAL、FTS5）；本地 Node 升级到 24 LTS/26 |
+| 2026-12-17 | 数据源：`/volume1/电影`、`/volume1/电视剧`；原始文件由用户直接复制进共享，应用自动发现待整理项；不做上传/独立收件箱 |
+| 2026-12-17 | 写回：直接写回原目录（NFO/白名单图片/theme.mp3/字幕改名），覆盖前备份；视频仅在整理时移动/改名；可撤销 |
+| 2026-12-17 | 整理规范：电影 `片名 (年份)/片名 (年份) 分辨率 音频.ext`；剧集 `剧名 (年份)/Season N/剧名 - S01E01 - 集名 - 分辨率.ext`；中文优先 |
+| 2026-12-17 | 重复影片：每次询问（多版本/跳过/单独整理） |
+| 2026-12-17 | 元数据：TMDB（`api.tmdb.org`），zh-CN 优先；已有 TMDB Key |
+| 2026-12-17 | Jellyfin：10.8.13，API Key；读观看状态 + 触发刷新；提醒关闭 Jellyfin「保存 NFO」 |
+| 2026-12-17 | 主题曲：先检测/试听/替换，自动下载 P5 验证，源不可用则手动/URL/Jellyfin 插件兜底 |
+| 2026-12-17 | 部署：`\\192.168.1.37\web\mediamanager`，URL `/mediamanager/`；站点根 `public/`，DB 与数据在站点根外；启用密码保护 |
+| 2026-12-17 | 本地电脑仅作开发构建环境；刮削与整理全部在 NAS 执行 |
+| 2026-12-17 | 数据目录确定放 `/volume1/homes/wp1998/mediamanager-data`（站点根 `/volume1/web` 下任何文件都可被 HTTP 访问） |
+| 2026-12-17 | PHP 的 SQLite 无 FTS5：全文检索由 Node 引擎负责；PHP 只做普通表查询/小状态读写 |
+| 2026-12-17 | PHP `openssl` 缺失非必需（探测降为警告）；NAS ffmpeg 4.1.9 无 lavfi，测试视频改用库内小样本复制 |
+| 2026-12-17 | SMB 权限探测样本固定为 `/volume1/电影/.mm_probe/probe.mkv`（探测时若缺失自动重建） |
+
+---
+
+## 20. P1 实现与实测结果（2026-12-18）
+
+### 20.1 范围与接口
+
+- 引擎（Node）：`scan <jobId> <configFile>` 全量只读扫描并写 SQLite 索引 + FTS5；`search`（stdin JSON）FTS5 查询。
+- PHP API（全部需登录；写操作校验 CSRF）：
+  - `library.php`：`stats`（仪表盘）、`movies` / `tv`（筛选/排序/分页，LIKE 标题筛选）、`item`（详情 + 剧集列表 + cast/files/warnings）、`facets`（类型/年份/状态）、`pending`（待整理/异常，只读）。
+  - `image.php?path=...`：本地图片代理；`realpath` 后必须位于配置的 电影/电视剧 根内，否则 404；仅允许图片扩展名；未登录 401。
+  - `search.php?q=...`：调 Node 引擎 FTS5 搜索（中文逐字短语 + 英文前缀，`bm25` 标题加权）。
+  - `scan.php`：`latest` / `status&id=` 轮询任务；`start`（POST+CSRF）创建 `scan.lock` + 配置文件并 `nohup` 后台启动引擎；2 小时内重复启动返回进行中任务。
+- 前端（hash 路由）：`#/` 仪表盘、`#/movies`、`#/tv`、`#/item/<id>`、`#/pending`、`#/search?q=`、`#/settings`（连接设置 / 部署探测 / P0 最小链路）。顶部导航 + 全局搜索 + 「立即扫描」（进度条 + 轮询，完成后自动刷新页面数据）。
+
+### 20.2 扫描结果（NAS 实测）
+
+| 项目 | 数量 | 说明 |
+|---|---|---|
+| 电影目录 | 2182 | 已整理 **2178**（缺图 0）；待整理 1；异常 3 |
+| 待整理电影 | 1 | `时空陪审团`：目录名非「片名 (年份)」，有 NFO/图；未改动 |
+| 异常电影 | 3 | `傻瓜入狱记`（空）、`逃出亚卡拉`（空）、`投奔怒海`（仅 .xltd/.cfg 未完成下载） |
+| 电视剧已整理 | 312 部 / 10167 集 | 全部有 tvshow.nfo/poster/fanart；集 NFO 全齐；集待整理 0 |
+| 待整理电视剧 | 6 部 | `68威士忌`、`Catch-22`、`Shining Girls`、`如果还有明天`、`投行风云`、`柏林之犬`：其 `tvshow.nfo` 根节点实际为 `<season>`（无效剧集 NFO），整部剧暂不建索引，其下约 106 集一并在 P3 修复后再纳入 |
+| 其他 | — | 类型 20 个；FTS 文档 12657（2178 电影 + 312 剧 + 10167 集）；`初来乍到` 的 `S01` 季目录识别并在详情页给出警告（不改名） |
+| 扫描耗时 | 首次 2 分 23 秒 / 二次 1 分 15 秒 | 单事务写库；解析阶段按 20 个电影目录 / 10 个剧集目录更新 `jobs` 进度 |
+
+### 20.3 只读证明
+
+- 扫描前后各生成一次 电影 + 电视剧 全量文件清单（相对路径 + 大小 + mtime，排除 `@eaDir`/`#recycle`）：**46929 个文件**。
+- 首次扫描后 diff：removed=0，added=0；通过浏览器触发第二次扫描后再次 diff：removed=0，added=0。确认扫描对现有媒体文件**零创建/零修改/零删除**。
+
+### 20.4 搜索与图片
+
+- FTS5（Node SQLite 3.54）分词：CJK 逐字空格 + 拉丁词；查询 CJK 连续段转短语、英文前缀 `*`；`bm25(search_fts, 0,0,0,12,8,2,1,1)` 加权标题/原名。
+- 实测：`绝命毒师` → 片目「绝命毒师」+「绝命毒师电影：续命之徒」+ 相关剧集；`Breaking` 前缀命中；`007` 命中 007 系列；`爱情` 命中电影与剧集。
+- 局限：待整理/异常目录不进入 `items`/`search_fts`，因此不会被搜索或浏览（在「待整理」页查看）。
+- 图片：`image.php` 返回正确 Content-Type/Length；路径穿越（`/volume1/电影/../home/...`）与根外路径（`/etc/passwd`）均 404；未登录 401。
+
+### 20.5 验证记录
+
+- `npm run typecheck`、`npm run build` 通过；PHP 各 API `php -l` 无语法错误。
+- `npm run verify`：P1 接口检查全部通过（stats/movies/tv/详情/pending/facets/中文搜索/英文搜索/图片代理/越界 404/未登录 401/scan latest/data 防泄漏）；部署探测 29 通过 / 0 失败 / 1 警告（仅 PHP FTS5）。
+- 真实浏览器（Chromium）：仪表盘、电影/剧集海报墙（海报全部加载）、类型筛选（Action 388 部）、分页、详情页（fanart 背景/演职员/剧集列表/警告）、待整理页、搜索页（海报加载）、设置页（连接/探测）、点击「立即扫描」→ 进度条与百分比 → 完成后自动刷新，全程控制台 0 报错。
+- 部署脚本增强：清理远端 `assets/` 旧哈希文件，避免浏览器加载旧页面缓存。
+
+### 20.6 遗留与注意
+
+- 6 部剧的 `tvshow.nfo` 实际是 `<season>` 内容，属现有库数据问题；P3 整理流程中处理（扫描只读，不自动修改）。
+- 待整理页 P1 仅只读展示；整理/刮削/写回/撤销在 P3+ 实现。
+- 默认密码仍为 `mediamanager`，上线使用前请在设置页修改。
+
+
+---
+
+## 21. 人工管理：待整理/异常的定向修补（2026-12-18）
+
+### 21.1 范围与安全模型
+
+- 目标：在「待整理 / 异常」页对扫描识别出的问题项提供**用户显式触发**的人工处理：① 重命名影视目录与目录内文件/子目录；② 用 TMDB（zh-CN）元数据重建 NFO；③ 永久删除指定影视目录。
+- 边界：
+  - 自动扫描仍然**完全只读**，不因本功能改变任何文件；只有用户点击弹窗中的执行按钮才会写入。
+  - 只操作 `pending_items` 中仍存在的条目；所有路径由 `pending_items.id` 推导（不信任前端传入路径），经 `realpath` 校验必须严格位于配置的媒体根内，拒绝符号链接与根外路径。
+  - 重命名新名称统一校验：非空、无首尾空白、非 `.`/`..`、不含路径分隔符/控制字符/`<>:"|?*`、非前导点、UTF-8 ≤ 255 字节；目标冲突检测大小写不敏感；两阶段临时名改名支持仅大小写变更与互换，失败回滚。
+  - `rebuild_nfo`：覆盖前把旧 NFO 备份到 `data/backups/<opId>/<YYYYMMDD-HHMMSS>-<原文件名>`；写临时文件后原子替换；写后回读并用 `validateNfoXml` 校验（电影 `<movie>` 根、剧集 `<tvshow>` 根）。电影目标为视频同名 `.nfo`（若不存在且目录顶层仅 1 个 `.nfo` 则复用该文件）；剧集目标为现有 `tvshow.nfo`（大小写不敏感）或新建。
+  - `delete_dir`：**永久删除、无备份、不可撤销**；仅允许顶层目录（父目录 `realpath` 必须等于对应媒体根）、`guessed_type` 为 movie/tv、实际为目录、`items`/`episodes` 中无任何索引命中（`countIndexedDir`），且请求的 `confirm` 必须严格等于目录 basename；UI 要求用户手工输入目录名后才启用「永久删除目录」按钮，并明示不会进入备份、不可撤销。
+- 并发控制：
+  - 写操作（POST：rename / rebuild_nfo / delete_dir）前 PHP 检查 `scan.lock`（存在且 mtime < 2h 视为扫描进行中），命中返回 409 `scan_running`；随后对 `data/manage.lock` 做非阻塞 `flock`，失败返回 409 `manage_busy`，保证人工写操作串行。只读动作（inspect / tmdb_search）不受锁限制。
+  - `manage.lock` 文件会常驻数据目录，这是 `flock` 锁文件的正常行为（锁本身随进程/请求结束释放）。
+- 审计：三个写动作都会写入 `operations`（type 为 `manual-rename` / `manual-rebuild-nfo` / `manual-delete`，item_id 如 `pending:<id>`）与 `operation_steps`（rename / write / delete，含最终 src/dst 路径与 backup_path）；NFO 覆盖同时写入 `backups` 表。成功后同步更新/删除 `pending_items` 对应行（重命名更新 `source_path`；删除移除该行），后续重扫重建 `pending_items`。
+
+### 21.2 引擎与 PHP API
+
+- 引擎子命令：`node engine.bundle.mjs manage`（stdin JSON 配置），动作：
+  - `inspect`（只读）：返回待整理项、目录条目（文件/子目录、大小、是否视频/图片/NFO）、文件总数/总大小、重命名建议（目录名与视频/同名 NFO）、`canRebuildNfo` 等。`kind`（`dir` / `file` / `missing`）由 PHP `library.php pending` 对每行附加：目录存在为 dir、文件存在为 file、路径不存在为 missing。
+  - `tmdb_search`（只读）：按 `id` 的 guessed_type 调 TMDB 搜索电影/剧集，返回候选（id、标题、原名、年份、评分、简介、海报路径等）。
+  - `rename`（POST）：`renames:[{from,to}]` 相对目录路径（`""` 表示目录本身），先校验冲突，再两阶段改名；审计记录每步 rename；返回的 `renamed` 与 `operation_steps.dst` 均通过 `remapDst` 映射为改名后的最终路径；失败回滚临时名。
+  - `rebuild_nfo`（POST）：按 `tmdbId` 拉取 TMDB 详情（电影 `getMovie` / 剧集 `getTv`），用 `buildMovieNfo` / `buildTvShowNfo` 生成规范 XML（含 `lockdata`、评分、演职员、类型、`uniqueid` 等），校验 → 备份 → 原子写 → 回读校验；返回 `operationId`、`nfoPath`、`backupPath`、`tmdb` 摘要。
+  - `delete_dir`（POST）：校验条件后先写审计（operation + delete step），再 `fs.rm(recursive)`，删除 `pending_items` 行。
+- PHP `public/api/manage.php`：GET `inspect&id=` / `tmdb_search&id=&q=&year=`（只读）；POST `rename` / `rebuild_nfo` / `delete_dir`（需登录 + `X-CSRF-Token` + 写锁）。引擎业务错误统一 HTTP 200 + `{ok:false, code, error}` JSON（如 `not_found`、`invalid_name`、`conflict`、`confirmation_mismatch`、`indexed_dir`、`not_allowed` 等中文消息）；协议级错误 401/403/405/400/409。
+- NAS Web Station 行为：会对部分 4xx（403/400/405/409 等）返回 Synology HTML 错误页而非 PHP JSON，但 HTTP 状态码保留，拦截语义不受影响。前端 `api.ts` 的 `parseResponse` 对非 JSON 4xx 按状态码给出可读中文提示（400/403/404/405/409/429 等）；`verify-deploy.mjs` 对 403/400 仅断言状态码并接受 HTML 错误页。
+- 跨平台修正：本地 Windows PHP 测试发现 `proc_open` 字符串命令在 cmd.exe 下解析引号/正斜杠异常，`bootstrap.php engine_exec` 已按平台分支（Windows 传参数数组，POSIX 保持 `escapeshellarg` 字符串）；`json_out` 增加 `JSON_INVALID_UTF8_SUBSTITUTE`。
+
+### 21.3 前端交互
+
+- 待整理页每行根据 `kind` 显示操作按钮：`dir` 显示「重命名目录/文件」「重建 NFO」（movie/tv 且目录存在时）、「删除目录」（仅顶层且 movie/tv）；`missing` 不显示操作按钮，提示「路径不存在（重新扫描后清除）」。
+- 弹窗（`src/ManageDialogs.tsx`）：
+  - 重命名：打开时调用 inspect，展示目录名与目录内文件/子目录的可编辑名称、文件大小；「按规范填充建议」一键填入片名/年份/分辨率建议；单项「还原」；「应用重命名」提交改动项。
+  - 重建 NFO：打开时自动用标题/年份调用 TMDB 搜索，列出候选（标题、原名、年份、评分、简介），选择候选后点「用此重建 NFO」；成功后提示并关闭。
+  - 删除目录：显示危险提示、路径、文件/子目录计数与总大小、需手工输入目录名精确匹配才能启用「永久删除目录」。
+- 成功后的刷新链路：`PendingPage` 将被处理条目的 id 放入 `handledIds` 立即隐藏该行，显示「已处理的条目等待重新扫描」；`App` 顶层显示通知条「已……；稍后自动重新扫描以更新分类」，约 5 秒后（弹窗打开期间推迟到关闭后 4 秒）自动调用 `scan.php?action=start`；轮询扫描进度条，完成后 `refreshKey` 自增触发待整理/仪表盘/列表重新拉取；`PendingPage` 在列表数据更新后清除 `handledIds`（修复了重扫完成仍显示「等待重新扫描」的问题），重扫后的真实分类生效。若扫描已在运行，`start` 返回 `already:true, jobId` 继续复用轮询。
+
+### 21.4 实测结果（真实 NAS，2026-12-18）
+
+- 真实 NAS 人工操作（均可审计，未改动任何已整理规范条目）：
+  - **重命名电影** `/volume1/电影/时空陪审团` → `/volume1/电影/时空陪审团 (2003)`：目录、视频 `s控p审t.2003.BD1080p.国英双语.中英双字.mp4` → `时空陪审团 (2003) 1080p.mp4`、NFO → `时空陪审团 (2003) 1080p.nfo` 共 3 步 (`op_mxsg2cxw_4a2592`，均为最终路径)，`pending_items.source_path` 同步更新；重扫后目录被识别为已整理电影（`mv_d2d17aa83b54eb89`，年份 2003，1080p）；TMDB 搜索 `Runaway Jury` 命中 11329。与既有《失控陪审团 (2003)》同 tmdbid，目前各自为已整理条目（多版本询问属 P3）。
+  - **重建剧集 NFO**：6 部原 `tvshow.nfo` 根为 `<season>` 的剧集全部通过 UI/接口重建：`68威士忌 (2020)`（TMDB 88947，原先重建过两次，两次备份均存在）、`Catch-22 (2019)`（82744）、`Shining Girls (2022)`（106388）、`如果还有明天 (2010)`（32406）、`投行风云 (2020)`（90812）、`柏林之犬 (2018)`（76652）。新文件均为 `<tvshow>` 根、中文标题 + 原名（如 `The Big C`、`Dogs of Berlin`）；每份旧 NFO 均备份到 `data/backups/<opId>/20261218-1146xx-tvshow.nfo` 且 `backups` 表记录存在；扫描后这 6 部及其约 106 集全部进入索引并转为已整理（剧集数 312→318、集数 10167→10273）。
+  - **删除目录**：在媒体根新建空目录 `/volume1/电影/__mm_manage_delete_test__` → 扫描识别为异常 → UI 输入错误名称时按钮禁用、输入正确目录名后启用 → 永久删除，SMB 复核目录不存在；生成 `manual-delete`（`op_mxsg9rgj_388e8b`）与 delete step，`pending_items` 行移除。另用临时空目录 `__mm_ui_verify__` 走查 UI 全链路：删除后通知条 + 自动重扫 + 列表自动刷新（修复后最终显示「没有待整理或异常项」，控制台 0 报错）。
+  - **陈旧异常清理**：原先 3 条 `kind=missing` 异常（`傻瓜入狱记`、`投奔怒海`、`逃出亚卡拉` 的旧路径）在重扫后自动清除；重扫前后端 inspect 对 missing 项可正常只读返回，写操作按不存在的路径拒绝。
+  - 最终统计（`scan_20261218_115556_8847f0`）：电影 2179 全部 ok（缺图 0）；剧集 318 部 / 10273 集全部 ok（缺图 0）；待整理 0 / 异常 0；类型 25；FTS 文档 12770。
+- 接口/集成验证：
+  - 本地 PHP 7.4 + Node 26 临时环境集成测试覆盖：登录/CSRF/未登录 401/缺 CSRF 403/GET 写操作 405、pending kind、inspect 合法/无效 id、非法重命名名（斜杠/反斜杠/前导点/路径穿越）拒绝、电影重命名、空目录错误确认拒绝与正确确认删除、重复删除失败、TMDB 电影/剧集搜索、电影 NFO 重建与二次重建备份、TV 重建 `<tvshow>` NFO 与旧内容备份、嵌套目录/文件/根目录同时改名后 DB step/返回路径均为最终路径、`scan.lock` 期间写操作 409 `scan_running`、审计三表记录完整。
+  - NAS 上实测扫描进行中 POST `manage.php` 返回 HTTP 409（Synology HTML 错误页），前端 fallback 文案可读。
+  - 真实 Chromium 浏览器走查：待整理页列表、重命名弹窗（建议填充/还原/应用）、重建 NFO 弹窗（TMDB 搜索候选/提交）、删除弹窗（确认禁用/启用/删除）、通知条、自动重扫进度与列表刷新，全程控制台 0 报错。
+  - `npm run verify`：探测 29 通过 / 0 失败 / 1 警告（仅 PHP FTS5）；整体 31 通过 / 0 失败（manage 接口安全检查全部 PASS；当前无存在的待整理路径时样本 inspect 记为跳过 PASS）。
+
+### 21.5 遗留与注意
+
+- 人工重命名建议只自动补「片名 (年份) + 分辨率」，不猜测音轨编码（如 AAC/AC3）；完整命名规范（含音轨后缀、字幕随行、杂项保留、多版本询问）仍由 P3 整理流水线完成。
+- 删除目录永久且无备份，不可撤销；仅在用户输入目录名强确认后执行，且受「顶层、无索引命中、对应媒体根」限制。
+- `rebuild_nfo` 只重建 NFO 本体；图片/主题曲补全属于 P2/P5。重建 NFO 后若其他缺图等条件不满足，条目可能仍为待整理/异常，需要进一步处理。
+- 当前待整理/异常为 0；后续用户复制新原始文件进共享后，由后台扫描只读发现，再在待整理页人工/自动整理。
+
+
+---
+
+## 22. 排序语义：加入时间与更新时间（2026-12-18）
+
+### 22.1 定义
+
+- **加入时间**（`sort=added`）：电影/剧集**文件夹的创建时间**，即该影视被放入 NAS 共享时的时间（与 Windows 资源管理器/ SMB 显示的“创建时间”一致）；不是应用首次扫描入库的时间，也不会因重命名、编辑 NFO、重扫而改变。
+- **更新时间**（`sort=updated`）：该影视**文件夹内视频文件的最近变动时间**，取文件夹内所有视频文件的创建（birthtime）、元数据变更/重命名（ctime）、内容修改（mtime）三者最大值中的最新者；NFO/图片变动不参与。
+- 二者不再使用原先的索引字段 `items.created_at` / `items.updated_at`（仍保留为内部扫描入库/写入时间）。
+- 电影与电视剧浏览列表（`sort`/`order` 未指定时）**默认按加入时间降序**排列，方便优先查看新放入 NAS 的影视；接口与前端 URL 默认值保持一致（`sort=added`、`order=desc` 省略于 URL）。
+
+### 22.2 实现
+
+- 数据库迁移 3（`item-folder-video-times`）：`items` 增加 `folder_created_at TEXT`、`video_updated_at TEXT` 及索引；旧数据在下次扫描时回填。
+- 扫描器（只读）：
+  - 视频更新时间：对电影目录顶层视频、剧集季目录/根目录视频逐个 `fs.stat`，取 `max(birthtimeMs, ctimeMs, mtimeMs)` 的最大值。
+  - 文件夹创建时间：`fs.stat` 的 `birthtimeMs` 可用时（如 Windows/支持 statx 的 Linux）直接使用。
+  - NAS 特例：NAS 内核 4.4.302（ext4）不支持 `statx`，Node/Python 的 birthtime 退回 ctime（且应用写 NFO/重命名会更新 ctime），无法反映真实创建时间。扫描开始时在 NAS 本机用只读 `/usr/local/bin/smbclient -N //127.0.0.1/<共享名>` 分批（250 个/批）执行 `allinfo`，解析 `create_time:` 获取与 SMB 客户端一致的文件夹创建时间（秒级）；smbclient 不可用或某批结果数不匹配时该批退回 `fs.stat`。新增扫描阶段「读取文件夹创建时间」，整库扫描耗时增加约 6–10 秒（实测 71s → 78s）。
+- `library.php`：排序映射改为 `added => COALESCE(i.folder_created_at, i.created_at)`、`updated => COALESCE(i.video_updated_at, i.updated_at)`；仪表盘“最近添加”同步按 `folder_created_at` 排序；列表/详情返回两个新字段。前端排序下拉保留原标签并增加 title 提示说明含义。
+
+### 22.3 实测结果（NAS）
+
+- 全库 2497 条（2179 电影 + 318 剧集）均已填充，无 NULL；文件夹创建年份分布 2020:650、2021:121、2022:196、2023:373、2024:389、2025:420、2026:348（按真实放入时间分散，而非扫描当天）。
+- 抽样与 SMB 创建时间一致：`失控陪审团 (2003)` 2025-06-13T03:49:14Z；`时空陪审团 (2003)` 2026-01-16T02:14:42Z（人工重命名后仍保持原创建时间）；`柏林之犬 (2018)` 2022-07-04T12:34:49Z；`68威士忌 (2020)` 2020-12-12T07:02:07Z。
+- 视频更新时间捕获了人工重命名：`时空陪审团 (2003)` 视频于 2026-12-18T03:44:24Z 被重命名，`video_updated_at` 为 2026-12-18T03:44:24Z，电影“更新时间降序”排第一；剧集 `柏林之犬 (2018)` 为 2024-07-28T04:29:24Z。
+- 接口验证：`library.php?action=movies&sort=added&order=desc` 首位为 2026-12-14 放入的 `敦煌`；`sort=updated&order=desc` 首位为刚重命名的 `失控陪审团 (2003)`；`tv&sort=added&order=desc` 首位为 2026-12-01 放入的 `蓝色星球2`；`tv&sort=updated&order=desc` 首位为 `万神殿`。扫描仍只读（仅新增 stat 与只读 SMB allinfo 查询），库计数保持 2179 / 318 / 10273、pending 0。
+
+---
+
+## 23. 剧集详情页：季列表与分集浏览（2026-12-18）
+
+### 23.1 交互
+
+- 剧集详情页的「季与剧集」面板先展示**季列表卡片**（每季海报 + 第 N 季/特别篇 + 集数），默认不展开任何分集，并提示“点击季海报查看该季分集海报、名称与剧情介绍”。
+- 点击某一季卡片：卡片高亮，下方展开该季分集列表（分集剧照 16:9、SxxExx 集号、名称、原始标题、完整剧情介绍、日期/时长/评分/分辨率/状态）；再次点击该季或点击「收起」可关闭；切换季直接更新下方列表，切换条目路由时自动重置。
+- 展开季同时显示该季目录信息：季目录完整路径、文件数、视频集数与视频总大小、目录总大小，以及可展开的季目录文件列表（文件名 + 大小，默认折叠）。
+- 分集剧照来自 `episodes.image_path`，匹配季目录内与视频同名的 `<视频基名>.<jpg|jpeg|png|webp>` 或 `<视频基名>-thumb.<jpg|jpeg|png|webp>`（如 `蓝色星球2 - S01E01 - 同一片大海-thumb.jpg`）；缺失或加载失败时显示带集号的占位框。某季没有专属季海报或加载失败时显示空占位「暂无季海报」，不回退到剧集海报，便于发现缺图并补刮削。
+
+### 23.2 实现
+
+- `engine/scan.ts`：
+  - 解析剧集目录时为每个季目录匹配季海报（剧集根目录 `seasonNN-poster.<ext>`、`season-specials-poster.<ext>`（第 0 季）；兼容季目录内 `poster.<ext>` / `seasonNN-poster.<ext>`），写入 `extra.seasons[].poster_path`。
+  - `findEpisodeImage` 支持视频同名图片与 `-thumb` 后缀图片（不区分大小写，兼容 jpg/jpeg/png/webp），消除原先只匹配 `.jpg`/`.png` 导致的 `-thumb.jpg` 遗漏。
+  - 每个季目录额外记录 `file_count`、`video_size`、`total_size`、`files: [{name, size}]` 到 `extra.seasons[]`（该字段随重扫更新）；扫描仍严格只读。
+- `src/types.ts`：`SeasonInfo` 增加 `poster_path`、`file_count`、`video_size`、`total_size`、`files`。
+- `src/pages.tsx` / `src/styles.css`：详情页季卡片网格 + 选中态 + 季目录信息卡 + 季目录文件列表 + 分集详情行；新增剧照失败占位、季海报空占位与移动端适配；搜索页原分集列表样式不受影响。
+
+### 23.3 实测（NAS）
+
+- 重扫 `scan_20261218_125904_ae9d86`（约 82s）后：全库 879 个季目录均找到 `seasonNN-poster.jpg`；分集剧照 `image_path` 10223 / 10273（同名 7333 + `-thumb.jpg` 2890，原先遗漏的 2890 条已补齐；仅 50 集无剧照，如《商道》部分集）。
+- 浏览器实测《蓝色星球2》（1 季 / 7 集）：初始仅显示季海报卡片（`season01-poster.jpg`）；点击第 1 季后显示季目录 `/volume1/电视剧/蓝色星球2 (2017)/Season 1`、文件 22 个、视频 7 集 / 10.7 GB、目录共 10.7 GB，文件列表 22 项（含 `-thumb.jpg`、mp4、nfo 及大小）；7 集全部分集剧照（`-thumb.jpg`）加载成功，名称/原文名/剧情/日期均正常，控制台 0 报错。
+- 浏览器实测《犯罪心理》（13 季 / 297 集）：初始只显示 13 张季海报卡片；点击第 1 季展开 22 集并加载 22 张分集剧照，均正常。
+- `npm run build` 通过；`npm run verify` 探测 29 通过 / 0 失败 / 1 警告（既有 PHP FTS5），整体 31 通过 / 0 失败；库计数保持 2179 电影 / 318 剧集 / 10273 集、待整理与异常 0。
+
+---
+
+## 24. 详情页文件信息交互：目录树、NFO 查看与主题曲播放（2026-12-18）
+
+### 24.1 交互
+
+- 文件信息区的目录、NFO、主题曲路径均为**普通只读文本**（不做链接、无链接色），每行最右侧放置操作按钮；「目录」「NFO」两行按钮显示「详情」，主题曲行按钮仅显示图标。
+- **不显示「大小」行**：电影文件信息区不再显示「大小」（文件大小统一在目录「详情」模态框的总大小中查看）；目录 / 视频 / NFO / 主题曲各行保持不变。
+- **目录**（如 `/volume1/电视剧/蓝色星球2 (2017)`）：行最右「详情」按钮弹出「目录内文件」模态框，显示完整目录树——子目录与文件按“目录在前、自然排序”排列，每项显示名称与大小；目录行显示所含文件数与子目录数（如 `23 文件 · 1 目录`），可点击折叠/展开；模态框顶部显示目录路径、总文件数、总目录数与总大小，内容区可滚动；Esc、点击遮罩或右上角关闭。详情页不再内联显示「目录内文件」折叠列表，避免与模态框重复。
+- **NFO**（如 `/volume1/电视剧/蓝色星球2 (2017)/tvshow.nfo`）：行最右「详情」按钮弹出「NFO 文件内容」模态框，只读展示完整 NFO 文本（`pre-wrap`、保留缩进、可滚动），顶部显示文件路径与大小。
+- **主题曲**（如 `/volume1/电视剧/蓝色星球2 (2017)/theme.mp3`）：行最右按钮只显示图标，不显示“播放/停止”文字——空闲为「▶」、播放中切换为「■」；各操作按钮固定同宽（44 px），与目录/NFO 的「详情」按钮一致。点击「▶」开始播放，「■」停止并复位；播放结束自动恢复「▶」；不显示下方播放器/进度条/额外占位；切换条目或离开页面时自动停止。
+- **主题曲缺失时该行仍显示**：值为「暂无」（弱化色），不隐藏主题曲行，不显示播放按钮与音频元素。
+- 目录与 NFO 仅用于有对应路径的条目（电影/剧集均支持）；目录树只读，不修改任何文件。
+
+### 24.2 实现
+
+- `public/api/bootstrap.php`：`media_roots()`（读取设置中的电影/剧集根目录并 `realpath`）与 `media_path_allowed()`（真实路径必须位于允许的媒体根目录之下），供目录树、NFO 与主题曲接口做白名单校验。
+- `public/api/library.php`：
+  - `action=tree&id=`：按条目 `folder_path` 的 `realpath` 校验媒体根目录后递归读取目录树（跳过符号链接与点文件，最多 8 层），返回 `summary` 与嵌套 `tree`（目录节点含 `size/files/dirs/children`，文件节点含 `size`）。
+  - `action=nfo&id=`：按 `nfo_path` 的 `realpath` 校验目录与 `.nfo` 扩展名，限制 2 MiB，读取全文；非 UTF-8 内容尝试按 GB18030/Windows-1252 转为 UTF-8 后返回。
+  - 接口沿用 `require_auth()`；不存在或越界返回 `ok:false` / 404。
+- `public/api/theme.php`：登录后按条目 `theme_path` 的 `realpath` + 媒体根目录白名单读取音频，支持 `Range`（206 Partial Content）、`HEAD`、`Accept-Ranges`、`Content-Length` 与缓存头；扩展名映射 mp3/flac/m4a/aac/ogg/opus/wav。
+- `src/api.ts` / `src/types.ts`：`themeUrl(id)`、`DirTreeFile` / `DirTreeDir` / `TreeData` / `NfoData` 类型。
+- `src/pages.tsx` / `src/styles.css`：
+  - 通用 `DetailModal`、递归 `DirTreeNodeView` 目录树组件（仅模态框使用；原内联 `<details className="file-list">` 目录树与旧 `.path-link` / `.theme-player` 样式已移除）。
+  - `.kv-action` 行布局（flex，路径 `code` 占满剩余宽度、按钮固定最右）；`.kv-action .btn` 固定宽度 44 px 且左右内边距为 0，保证目录/NFO「详情」与主题曲图标按钮同宽。
+  - 移除文件信息区的 `大小` 行（不再渲染 `it.video_size`）。
+  - 目录与 NFO 使用「详情」按钮打开模态框；主题曲行**始终渲染**：有 `theme_path` 时显示路径 + 图标按钮（`▶` / `■`，`aria-label` 仍为“播放主题曲/停止主题曲”）+ 隐藏的 `<audio hidden>`（无 `controls`、不占页面高度），通过 `onPlay` / `onPause` / `onEnded` / `onError` 同步按钮状态；无 `theme_path` 时显示 `<span className="kv-empty">暂无</span>`，不渲染按钮与音频。
+
+### 24.3 实测（NAS）
+
+- 接口：`action=tree` 对《蓝色星球2》返回 28 个文件 / 2 个目录 / 10.7 GB；对 338 文件、6 目录的《美国谍梦》与电影《敦煌》（4 文件 / 3.7 GB）均约 10–15 ms；未登录访问 `tree` 与 `theme.php` 返回 401；`theme.php` 的 `Range: bytes=0-1023` 返回 206 `audio/mpeg` 与 `Content-Range: bytes 0-1023/825906`。
+- 浏览器实测《蓝色星球2》：
+  - 文件信息区已无内联「目录内文件」折叠列表；目录、NFO、主题曲三行均为普通文本 + 最右按钮（按钮右缘与行右缘对齐），无链接样式；三个按钮宽度均为 44 px，主题曲按钮可见文本仅为「▶」/「■」，不含“播放/停止”文字（`aria-label` 保留“播放主题曲/停止主题曲”）。
+  - 目录「详情」弹出「目录内文件」模态框，显示 28 文件 / 2 目录 / 10.7 GB；`Season 1` 折叠后仅 6 行、展开 30 行；NFO「详情」弹出 3673 字符 / 4 KB 只读文本，`pre-wrap` 可滚动。
+  - 主题曲点击「▶」后按钮变为「■」，音频在隐藏 `<audio hidden>` 中播放（`hidden=true`、高度 0、无 controls、无下方播放器）；再次点击恢复「▶」并停止；播放到结尾后按钮自动恢复「▶」（`aria-pressed=false`）。
+- 浏览器实测电影《敦煌》（无主题曲）：文件信息区标签仅为「目录 / 视频 / NFO / 主题曲」，已无「大小」行；主题曲行保留并显示「暂无」，无按钮、无音频元素；目录「详情」模态框显示 4 个文件 / 0 目录 / 总大小 3.7 GB；NFO「详情」显示 13 KB / 11929 字符。
+- 控制台 0 报错；`npm run build` 通过；`npm run verify` 整体 31 通过 / 0 失败；库计数保持 2179 电影 / 318 剧集 / 10273 集、待整理与异常 0；无残留 `scan.lock`。
+
+---
+
+## 25. 详情页外部 ID 链接（2026-12-18）
+
+- 详情页头部 `.detail-ids` 中的 **TMDB** 与 **IMDb** 标识改为可点击外链，在新标签页打开对应详情页（`target="_blank" rel="noopener noreferrer"`）：
+  - 电影 TMDB：`https://www.themoviedb.org/movie/<tmdb_id>`；剧集 TMDB：`https://www.themoviedb.org/tv/<tmdb_id>`。
+  - IMDb：`https://www.imdb.com/title/<imdb_id>/`（缺少 `tt` 前缀时自动补全）。
+- TVDB 与“季 / 集”信息保持普通文本；TMDB / IMDb 链接为浅蓝色，悬停下划线，支持键盘焦点样式。
+- 实现：`src/pages.tsx` 的 `.detail-ids` 中对应 `<span>` 改为 `<a>`（ID 经 `trim` 与 `encodeURIComponent`）；`src/styles.css` 新增 `.detail-ids a` 样式。
+- 实测：电影《敦煌》TMDB → `https://www.themoviedb.org/movie/123617`，IMDb → `https://www.imdb.com/title/tt0095071/`；剧集《蓝色星球2》TMDB → `https://www.themoviedb.org/tv/74313`，IMDb → `https://www.imdb.com/title/tt6769208/`；TVDB 保持文本；控制台 0 报错；`npm run verify` 31 通过 / 0 失败。
+
+---
+
+## 26. 电影详情页媒体信息（2026-12-18）
+
+- 电影详情页「文件信息」面板顶部新增媒体信息条（对标 Jellyfin 媒体信息徽章），按图片样式横向展示 5 项：
+  1. **分辨率**：如 1080p + VIDEO 徽章；
+  2. **长宽比**：显示器图标内显示 1.78；
+  3. **视频编码**：如 H.264 + MPEG-4/AVC 徽章；
+  4. **音频编码**：声波弧形图标 + AAC；
+  5. **声道**：如 5.1 + AUDIO 徽章。
+- 仅电影显示该信息条；电视剧详情页不显示。原「文件信息」中的「音频」行已由媒体信息条取代（不再单独显示）；目录 / 视频 / NFO / 主题曲行保持不变。
+- 数据来源：
+  - 后端 library.php?action=item 对电影条目只读解析其 NFO 中 <fileinfo><streamdetails> 的 <video>（codec / aspect / width / height / resolution）与 <audio>（codec / channels），返回 media_info（resolution / aspect / video_codec / audio_codec / channels）；路径沿用 realpath + 媒体根目录白名单、.nfo 扩展名与 2 MiB 上限；非 UTF-8 NFO 先转码。
+  - NFO 缺少 streamdetails 时回退数据库 items.resolution / video_codec / audio_codec；NFO 中缺少 aspect 时用 width/height 计算并保留两位小数；resolution 为纯数字时补 p；缺失项不渲染对应徽章。
+  - engine/nfo.ts 新增 extractFileInfo / injectFileInfo，engine/manage.ts 在人工重建 NFO 时保留旧 NFO 的 <fileinfo> 块，避免流信息丢失。
+- 前端 src/types.ts 新增 MediaInfo 与 ItemDetail.media_info；src/pages.tsx 增加编解码映射（H.264/H.265/AV1/VP9/MPEG-4/MPEG-2/VC-1/WMV/ProRes 等；AAC/AC-3/E-AC-3/DTS/TrueHD/FLAC/MP3/Opus/Vorbis/PCM 等）与声道布局映射（2→2.0、6→5.1、8→7.1 等）；src/styles.css 新增 .media-info 系列样式，深色条带、斜体数值、浅灰徽章与显示器/声波图标。
+- 实测（NAS）：
+  - 《无爱可诉》（mv_4fdc2fdf32d3ed54）：API 返回 resolution=1080p, aspect=1.78, video_codec=h264, audio_codec=aac, channels=6；页面媒体信息条显示 1080p / VIDEO、1.78、H.264 / MPEG-4/AVC、AAC、5.1 / AUDIO；文件信息标签为 目录 / 视频 / NFO / 主题曲（无单独「音频」行）；无横向溢出。
+  - 《淘金记》（mv_29dfb311ccf8cb68）：显示 1080p / VIDEO、1.78、H.264 / MPEG-4/AVC、AC-3、2.0 / AUDIO。
+  - 《拿破仑》（mv_20ef687bc538c013，数据库无 resolution/audio_codec）：通过 NFO streamdetails 仍解析出 1080p / 1.78 / h264 / aac / 2 声道。
+  - 剧集《蓝色星球2》详情页不显示媒体信息条，目录 / NFO / 主题曲功能正常；浏览器控制台 0 报错；npm run build 通过；npm run verify 36 通过 / 0 失败；无残留 scan.lock。
+- 2026-12-18 调整：按用户要求媒体信息条整体缩小 20%（数值字号 22→17.6px、徽章 11→8.8px、图标 58×38→46.4×30.4 / 42×25→33.6×20、内边距与间距同步缩小）；实测《日本的首领：完结篇》信息条高度 74→59px，显示 1080p / 2.40 / H.264 MPEG-4/AVC / AAC / 1.0，无溢出、0 控制台报错。
+
+---
+
+## 27. 电影 / 剧集独立详情页（2026-12-18）
+
+- 原单一 DetailPage 拆分为两个独立详情页组件，内容与数据逻辑分离：
+  - 电影详情页 src/MovieDetailPage.tsx：只取条目数据（不加载剧集），包含电影头部（类型/评分/时长/分级/分辨率/音轨/状态、TMDB movie 外链、IMDb）、文件信息（电影媒体信息条 + 目录详情 / 视频 / NFO 详情 / 主题曲图标按钮）、制作信息、演职人员、目录树与 NFO 模态框；不包含季/集面板。
+  - 剧集详情页 src/TvDetailPage.tsx：加载条目与全部分集，包含剧集头部（按集时长、分级、状态、TMDB tv 外链、IMDb、TVDB、N 季 · M 集统计）、剧集文件（目录详情 / NFO 详情 / 主题曲图标按钮；无电影媒体信息条与视频路径行）、制作信息、演职人员、季与剧集（季海报/空占位、点击展开该季分集、季目录信息与季目录文件折叠列表、分集剧照/名称/剧情/元数据）；无电影媒体信息条。
+- 公共只读组件抽到 src/DetailShared.tsx：DetailModal、DirTreeNodeView、DirectoryTreeModal（打开时请求 tree）、NfoModal（打开时请求 nfo）、ThemeRow（主题曲行，文件缺失显示「暂无」）、ProductionInfoPanel、CastPanel；电影/剧集各自负责页面结构与状态。
+- 路由：
+  - 电影 #/movie/<id> → MovieDetailPage；剧集 #/tv/<id> → TvDetailPage（原有 #/tv 列表路由不受影响）。
+  - 兼容旧地址 #/item/<id>：按 id 前缀（tv_ / mv_）分发到对应独立详情页；列表卡片、搜索结果、剧集搜索条目均改为输出新路由。
+  - 顶部导航在 /movie/... 时高亮「电影」，/tv/... 时高亮「剧集」。
+- 实测（NAS）：
+  - #/movie/mv_4fdc2fdf32d3ed54：detail-page-movie，显示媒体信息条（1080p / 1.78 / H.264 MPEG-4/AVC / AAC / 5.1）、目录/视频/NFO/主题曲；无「季与剧集」面板；目录树与 NFO 模态框正常；导航高亮电影。
+  - #/tv/tv_61c3a474954a30bd：detail-page-tv，面板为 剧集文件/制作信息/演职人员/季与剧集；无电影媒体信息条；主题曲 ▶→■ 播放正常；点击第 1 季展开 7 集与季目录信息（22 文件 / 10.7 GB）；导航高亮剧集。
+  - 旧地址 #/item/tv_... 与 #/item/mv_... 分别渲染剧集/电影详情页；电影/剧集列表卡片链接为 #/movie/... 与 #/tv/...；搜索页（关键词「蓝色星球」：3 影视条目 + 21 剧集）条目/单集链接均指向 #/tv/...；控制台 0 报错；npm run build 通过；npm run verify 31 通过 / 0 失败。
+
+---
+
+## 28. 设置页「刮削和重命名」标签页（2026-12-18）
+
+- 设置页新增只读标签页「刮削和重命名」（位于「连接设置」之后、部署探测之前），展示当前生效的刮削与重命名规范：
+  - **电影刮削规则**：TMDB v3 API（zh-CN 中文优先）、片名 (年份) 目录识别与整理判定（待整理 / 已整理 / 缺图 / 忽略旧 NFO）、刮削字段清单、媒体信息从 NFO streamdetails 只读解析、Kodi movie NFO 写入（备份、原子写、XML 校验、保留 fileinfo）、图片命名与尺寸；附《无爱可诉 (2017)》样例。
+  - **剧集刮削规则**：TMDB v3 API（zh-CN，附 credits/external_ids/content_ratings）、tvshow.nfo 与季目录/分集文件名解析（S01E01 / 1x01 / 第x季第x集 / E01 / 多集连播）、整理判定、剧集与分集字段、Kodi tvshow / episodedetails NFO 写入、海报/背景/季海报/分集剧照/theme.mp3 规则；附《蓝色星球2 (2017)》样例。
+  - **文件重命名规则表**：按「电影 / 剧集 / 其他文件与约束」分组，逐项列出类型、命名规则、样例——电影目录、电影视频、电影 NFO、电影字幕、电影图片、重复影片多版本、主题曲；剧集目录、tvshow.nfo、季目录 Season N（不补零）、季海报、分集视频、分集 NFO、分集剧照（-thumb.jpg）、分集字幕、主题曲；发布组杂项/sample/广告/隐藏文件（如 Thumbs.db）整理时删除并保存到系统日志、其他非白名单文件不改、已符合规范文件扫描只读不改。
+  - 底部说明：人工重命名建议只填充片名 (年份) + 分辨率，不猜音轨编码；字幕只改名不改内容；人工写操作显式触发、路径白名单校验、覆盖前备份可撤销；删除目录为永久删除需强确认。
+- 实现：src/SettingsPage.tsx 新增 rules 标签与内容；src/styles.css 新增 .rule-banner / .rules-two-col / .rule-kv / .rule-example / .rule-table 等样式及 1000px 以下单列响应式。
+- 实测（NAS）：设置页标签依次为 连接设置 / 刮削和重命名 / 部署探测 / P0 最小链路；切到「刮削和重命名」显示 3 个面板（电影刮削规则、剧集刮削规则、文件重命名规则），重命名规则表 22 行（含 3 个分组行），两段样例正常，无横向溢出，控制台 0 报错。
+- 2026-12-18 修订：电影刮削图片仅刮削 poster.jpg / fanart.jpg / banner.jpg（有则刮削），电影不刮削 logo.png / disc.png / thumb.jpg / clearart.png；设置页「电影刮削规则」图片说明与「电影图片」重命名行已同步。
+
+### 28.1 规则修订（2026-12-18）
+
+- 整理时删除：发布组杂项、sample、广告文本与隐藏文件（如 Thumbs.db）；删除操作保存到系统日志（操作记录写入 operations / system log）。
+- 设置页规则表「发布组杂项 / sample / 广告 / 隐藏文件」行、非白名单文件行及底部说明已同步；其它非白名单文件仍保留不改。
+- 2026-12-18 调整：剧集详情页 TVDB 标识改为外链，新标签页打开 https://thetvdb.com/dereferrer/series/<tvdb_id>（沿用 .detail-ids a 样式，target=_blank rel=noopener noreferrer）；实测《蓝色星球2》TVDB 330942 → https://thetvdb.com/dereferrer/series/330942。
+
+---
+
+## 29. 演职人员详情页与 SQLite 关联（2026-12-18）
+
+- **SQLite 存储**（migration 4 people-credits，engine/db.ts）：
+  - people：id（有 TMDB ID 时 p_ + sha1(tmdb:<id>) 前 16 位，否则按规范化姓名生成）、name、tmdb_id、photo_url（NFO actor thumb）、创建/更新时间；索引 name / tmdb_id。
+  - item_people：item_id（外键 items，级联删除）、person_id（外键 people，级联删除）、role（actor / director / writer）、character（角色名）、position（同角色内顺序）、tmdb_id；主键 (item_id, person_id, role)，索引 person_id / item_id。
+  - 每次扫描在写入 items / genres 的同一事务内重建 item_people，并清理不再有引用的 people；扫描仍严格只读媒体文件。
+- **扫描解析**（engine/nfo-parse.ts / engine/scan.ts）：
+  - 解析 actor（name/role/tmdbid/thumb，thumb 兼容数组节点）；解析 director tmdbid 与 credits tmdbid（编剧）的 TMDB 属性，保留原 directors/writers 字符串数组兼容。
+  - 扫描电影 NFO 与 tvshow.nfo 生成 credits（按角色+姓名去重），无 tmdbid 的编导按同名已出现的 tmdbid 补全，避免同一人拆成多个 ID。
+- **后端 API**（public/api/library.php）：
+  - action=item 返回 credits（按 director → writer → actor 排序；含 person_id / name / role / character / tmdb_id / photo_url），供详情页渲染可点击人员。
+  - 新增 action=person&id=p_...：返回人物信息（name/tmdb_id/photo_url/关联电影数/关联剧集数）与 movies / tv 列表；每项含 id/type/title/year/rating/poster_path/episode_count/resolution 及 roles[{role,character}]（同一人同片多角色合并到一项），按年份倒序；未找到返回 ok:false / not_found。
+- **前端**：
+  - 新增 src/PersonDetailPage.tsx（路由 #/person/<id>）：人物头像（TMDB 头像加载失败回退首字母圆标）、姓名、关联电影/剧集数、TMDB 人物外链（https://www.themoviedb.org/person/<id>）、关联电影卡片区与关联剧集卡片区（海报/标题/年份/评分/集数或分辨率/角色徽章：导演·编剧·演员+角色名），点击卡片进入电影或剧集详情页。
+  - DetailShared.tsx：制作信息的导演/编剧与演职人员面板的演员姓名均改为指向 #/person/<person_id> 的链接（.person-link）；无 credits 时回退旧 extra 文本/演员数据。
+  - src/styles.css 新增 person-hero / person-avatar / credit-grid / credit-card / role-pill 等样式及移动端适配。
+- **实测（NAS，重扫 scan_20261218_141702_5cd9f4，约 98s，ok）**：
+  - SQLite：people 77,666 人（其中 43,324 人有头像 URL）；item_people 演员 104,122 条（2,487 个影视）、导演 2,320 条（2,179 部电影）、编剧 5,128 条（2,152 部）；电影/剧集计数保持 2179 / 318 / 10273，全部 ok、待整理与异常 0。
+  - 《无爱可诉》详情：导演 Андрей Звягинцев、编剧 Олег Негин / Андрей Звягинцев、演员 47 人均为可点击链接；点击导演进入人物页显示关联电影 2 部（《无爱可诉》导演+编剧、《回归》导演），点击卡片回到电影详情页。
+  - 《蓝色星球2》详情：演员 大卫·爱登堡 链接进入人物页，显示关联剧集 6 部（蓝色星球3 / Prehistoric Planet / 冰冻星球2 / 王朝 / 蓝色星球2 / 蓝色星球），含角色名徽章。
+  - 塞缪尔·杰克逊人物页同时显示关联电影与关联剧集两个分区；缺失人物返回 ok:false「未找到演职人员」；控制台 0 报错；npm run build 通过；npm run verify 31 通过 / 0 失败。
+
+### 29.1 演员头像本地缓存（2026-12-18）
+
+- 头像不再由浏览器直接请求 TMDB：首次打开人物页时由 NAS 后端从 people.photo_url 下载一次，保存到数据目录 avatars/<person_id>.<jpg|png|webp>（JPEG/PNG/WebP 魔数校验、100B~5MB、写临时文件后原子改名）；之后所有请求直接读取 NAS 本地文件。
+- 新增 public/api/avatar.php?id=<person_id>：需登录；校验 id 格式与头像文件真实路径位于 data/avatars 下；缓存文件不存在且 people.photo_url 非空时调用引擎子命令 person-avatar（engine/avatar.ts，engine/index.ts）下载一次；无头像返回 404。响应带 Content-Type、Content-Length、Cache-Control: private, max-age=2592000、ETag、Last-Modified，支持 If-None-Match → 304。
+- 前端 api.ts 新增 avatarUrl(id)；PersonDetailPage 的头像改为 src=api/avatar.php?id=<id>，仅在人物有 photo_url 时请求，加载失败回退首字母圆标；无头像的人物不发头像请求。
+- 实测：未登录 avatar.php 返回 401；《大卫·爱登堡》首次请求 200 image/jpeg 68844 bytes 约 2.8s（下载并写入 NAS 数据目录 avatars/p_ae78b147ec11b808.jpg），二次请求约 14ms 直接读本地文件，If-None-Match 返回 304；浏览器人物页头像通过 avatar.php 加载成功（naturalWidth 422），资源列表无 image.tmdb.org 请求；无头像导演页回退首字母且无 avatar 请求；控制台 0 报错。
+
+### 29.2 详情页演职人员头像（2026-12-18）
+
+- 电影/剧集详情页的「演职人员」列表在姓名旁显示演员头像（32px 圆形，姓名与角色名在右侧两行排列）；有 photo_url 的演员通过 api/avatar.php?id=<person_id> 加载本地缓存头像，无头像或加载失败时显示首字母圆标；头像加载中背后先显示首字母占位，加载完成后覆盖，避免空白圆圈。
+- avatar.php 首次下载改为 PHP cURL 直连（8s 连接 / 20s 总超时、最多 3 次跳转、100B~5MB、JPEG/PNG/WebP 魔数校验、临时文件 + 原子改名），失败时才回退 Node 引擎 person-avatar，避免详情页多位演员同时加载时为每张头像启动 Node 进程。
+- DetailShared.tsx CastPanel 增加 CastAvatar（cast-avatar-wrap + fallback + lazy img）；styles.css 调整 cast-grid 最小列宽 220px、行内布局、头像圆框样式。
+- 实测（NAS）：《无爱可诉》47 位演员中 35 位有头像、12 位无头像显示首字母；头像请求走 avatar.php（无 image.tmdb.org 直连），首屏可见的 Марьяна Спивак / 阿列克谢·罗津 / Матвей Новиков / Алексей Фатеев 等加载成功，新增头像文件写入 data/avatars/；《蓝色星球2》大卫·爱登堡头像加载成功；控制台 0 报错；npm run build 通过。
+
+### 29.3 演职人员详细资料刮削到本地（2026-12-18）
+
+- SQLite migration 5 people-details：people 表新增 biography（简介）、birthday、deathday、place_of_birth、gender、known_for_department、also_known_as（JSON 数组）、homepage、imdb_id、popularity、details_updated_at。重扫只更新 name/tmdb_id/photo_url/updated_at，其余已刮削详情保留。
+- 引擎新增子命令 person-scrape（engine/person.ts，engine/index.ts）：按 people.tmdb_id 调 TMDB /person/{id}?append_to_response=external_ids&language=zh-CN；无 tmdb_id 时用 /search/person 按姓名精确匹配；中文简介为空时回退 en-US 补全简介/生日/出生地/知名领域/别名等；写真 URL 变化时删除 data/avatars/<id>.* 旧缓存；结果写入 people 表并更新 details_updated_at。
+- 新增 public/api/person.php（POST + 登录 + CSRF，body {id}）：校验人物 ID 与 TMDB Key 配置，调用 engine_exec(person-scrape)，返回 ok/personId/tmdbId；业务失败返回 200 ok:false（no_tmdb_key / scrape_failed）。
+- library.php action=person 扩展返回 biography/birthday/deathday/place_of_birth/gender/known_for_department/also_known_as/homepage/imdb_id/popularity/details_updated_at；使用 SELECT * 兼容迁移前数据库。
+- 人物详情页新增「人物资料」面板：显示知名领域、出生/逝世日期、出生地、性别、别名、IMDb 外链（https://www.imdb.com/name/<imdb_id>/）、个人主页、刮削时间与简介（保留换行）；未刮削时显示说明，右上角按钮「从 TMDB 刮削」/「刷新详情」，调用 person.php 后重新加载；显示成功或失败提示。
+- 实测：POST person.php 对 大卫·爱登堡 (p_ae78b147ec11b808) 返回 ok，耗时 1.6s，写入 IMDb nm0041003、生日 1926-05-08、出生地 London, England, UK、知名领域 Acting、性别男、别名 10 个、中文简介 204 字；《安德烈·兹维亚金采夫》通过页面按钮从空状态刮削成功（知名领域导演、生日 1964-02-06、出生地 Novosibirsk、IMDb nm1168657、简介 710 字），提示「已从 TMDB 刮削人物详情并保存到本地」；缺 CSRF 返回 403，非法 ID 返回 ok:false「无效的人物 ID」；控制台 0 报错；npm run build 通过。
+- 2026-12-18 调整：首次打开演职人员详情页且 people.details_updated_at 为空时，前端自动调用一次 person.php 刮削人物详情（按钮显示「刮削中...」，提示「首次打开，正在从 TMDB 自动刮削人物详情...」）；成功后重新加载并显示「已从 TMDB 自动刮削人物详情并保存到本地」；已刮削人物不再自动请求，失败后不循环重试，仍可手动点击「从 TMDB 刮削」重试。实测 Марьяна Спивак 首次打开自动刮削成功（1985-03-23、Moscow、IMDb nm3539159、95 字简介），已刮削的大卫·爱登堡页面无 person.php 请求。
+- 2026-12-18 调整：人物详情页关联影视卡片中的角色徽章 .role-pill 允许自动换行（white-space: normal; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; text-align: left; line-height:1.45），长角色名（如 演员 · Macedonian Soldier at Zeus Statue (uncredited)）在卡片内多行显示，不再溢出卡片或影视信息框。
+
+---
+
+## 30. 访问权限调整：未登录可浏览，登录后管理（2026-12-18）
+
+- **公开只读（无需登录）**：
+  - 页面：仪表盘、电影列表、剧集列表、电影详情、剧集详情、演职人员详情、搜索页、登录页；未登录顶栏仅显示 仪表盘 / 电影 / 剧集 / 搜索 / 登录，隐藏 待整理、立即扫描、设置、退出。
+  - API：library.php 的 stats / movies / tv / item / facets / person / tree / nfo；search.php；image.php（仍限制媒体根目录）；theme.php（主题曲流式读取）；avatar.php（头像读写 data/avatars 内部缓存）；auth.php；health.php。
+- **仅登录用户（未登录返回 401）**：
+  - 页面：待整理（#/pending）、设置（#/settings）未登录时显示登录卡片；登录后留在原路由。
+  - API：library.php 的 pending 及其他非公开 action；scan.php（查看/启动扫描）；settings.php；probe.php；p0.php；manage.php（重命名/重建 NFO/删除目录/TMDB 搜索）；person.php（TMDB 刮削人物详情并写入 SQLite）。所有写操作仍需登录 + CSRF。
+- **前端行为**：App 不再对未登录用户直接显示登录墙；Shell 接受 authed 属性，未登录时不轮询 scan.php latest、不显示扫描进度与待整理入口；退出登录后若处于受保护路由回到首页；#/login 使用登录卡片，成功后跳转仪表盘；PersonDetailPage 接收 authed，未登录不自动刮削人物详情、不显示刮削按钮（已保存的本地详情仍只读展示，未刮削时提示「登录后可刮削人物详情」）。
+- **头像**：avatar.php 改为公开只读（首次访问仍由 PHP cURL 下载一次到 data/avatars 缓存，之后读本地文件，带 ETag/30 天 Cache-Control）；未登录浏览详情页时演职人员头像正常显示。
+- 实测：verify-deploy.mjs 更新为校验未登录公开接口 200 与受保护接口 401（npm run verify 34 通过 / 0 失败）；未登录 API 矩阵——stats/movies/tv/item/facets/person/tree/nfo/search/theme/avatar/image 均 200，pending/scan/settings/probe/p0/manage/person.php 与未知 action 均 401；浏览器未登录状态可浏览电影列表、电影详情（演职人员头像与人员链接正常）、剧集详情与季分集、已刮削人物详情（无刮削按钮、无 person.php 请求），未刮削人物显示登录提示；#/settings 与 #/pending 显示登录卡片；通过登录页登录后顶栏恢复待整理/立即扫描/设置/退出，设置页正常打开；控制台 0 报错。
+
+### 30.1 仪表盘扫描信息仅登录可见（2026-12-18）
+
+- 后端 bootstrap.php 新增 is_authenticated()；library.php action=stats 对未登录用户只返回 movies{total,size}、tv{shows,episodes,size}、recent、genres、lastScan:null，不返回 pending / pending_by_type / lastScan 数据以及 ok / missing_artwork / episodes_pending 等扫描结果字段。
+- 前端 HomePage 新增 authed 属性（App 传入）：未登录时仅显示「电影」「电视剧」2 个统计卡片（仅数量/集数/占用），隐藏「待整理 / 异常」卡片、「最近扫描」卡片和「最近一次扫描详情」面板，副标题改为「媒体库概览」；登录后恢复 4 张卡片与扫描详情面板。
+- 实测：未登录 stats 返回键仅 ok/initialized/movies/tv/recent/genres/lastScan（{total,size} 与 {shows,episodes,size}，lastScan=null）；未登录浏览器首页仅 2 个卡片与 类型/最近加入索引 面板，0 报错；登录后首页恢复 4 个卡片（待整理/异常 与 最近扫描）及最近一次扫描详情面板，0 报错；npm run verify 34 通过 / 0 失败。
+
+### 30.2 未刮削人物详情允许未登录自动刮削（2026-12-18）
+
+- person.php：读取 people.details_updated_at 判断人物资料是否已存在；为空时无需登录与 CSRF 即可调用 person-scrape（用于首次打开页面自动刮削）；已有详情时仍要求登录 + CSRF（刷新仅登录用户可操作）；未登录再次对已刮削人物调用返回 401，登录缺 CSRF 返回 403。
+- PersonDetailPage：自动刮削不再要求 authed（首次打开且 details_updated_at 为空即刮削）；按钮在「登录用户」或「详情尚未刮削」时显示（未刮削时游客也可手动重试，已刮削后游客隐藏「刷新详情」）；刮削提示与错误对游客同样显示。
+- 实测：未登录 POST person.php 刮削 丹尼尔·克雷格 成功（200，写入生日 1968-03-02 / 出生地 Chester / IMDb nm0185819 / 621 字简介），随后未登录再次调用返回 401；未登录调用已刮削 大卫·爱登堡 返回 401；登录缺 CSRF 返回 403，带 CSRF 刷新返回 200。游客浏览器打开未刮削人物「麦斯·米科尔森」自动完成刮削（简介 489 字，按钮消失，无报错），打开已刮削人物仅只读显示详情、无按钮/无 person.php 请求；控制台 0 报错。
+
+### 30.3 目录树与 NFO 详情仅登录可见（2026-12-18）
+
+- library.php 公开 action 收窄为 stats / movies / tv / item / facets / person；tree 与 nfo 未登录返回 401（需登录会话）。item 仍公开，详情页仍可浏览目录路径与 NFO 路径文本。
+- MovieDetailPage / TvDetailPage 新增 authed 属性（App 传入）：未登录时不渲染目录行与 NFO 行的「详情」按钮、不弹出目录内文件 / NFO 文件内容模态框；登录后按钮与模态框恢复。主题曲按钮等其他只读功能不受影响。
+- verify-deploy.mjs 未登录 401 检查补充 library.php?action=tree 与 action=nfo，npm run verify 36 通过 / 0 失败。
+- 实测：未登录 GET library.php?action=tree / action=nfo 均 401，action=item 仍 200；游客浏览电影《无爱可诉》与剧集《蓝色星球2》详情页：目录/NFO 行无「详情」按钮（按钮数 0）、无模态框、无报错；登录后电影详情显示 2 个「详情」按钮，目录模态框显示 4 个文件 / 0 目录 / 总大小 3.2 GB，NFO 模态框显示 15785 字符，无报错。
+
+---
+
+---
+
+---
+
+## 31. 电影视频文件不合规纳入待整理（2026-12-18）
+
+- 扫描电影时，对已索引但视频文件名不符合规范的条目除保留详情页警告外，同时写入 pending_items 纳入「待整理」：
+  - 文件名未包含分辨率后缀（如《敦煌》《拿破仑》等无分辨率/无音轨后缀的文件）、或目录内存在多个视频文件（violations 用「；」连接）；source_path=电影目录，guessed_type=movie，reason=违规原因 +「（不符合命名规范）」，confidence 0.7。
+  - 电影仍保留在电影库索引中；待整理页可重命名目录/文件、重建 NFO；因目录已索引，inspect 的 canDeleteDir=false，后端拒绝直接删除已索引影视目录。
+- 剧集分集视频不要求统一带分辨率后缀（分辨率后缀可选），因此分集不因缺少分辨率后缀写入待整理；分集缺失 NFO 等原有待整理规则不变。
+- 重扫 scan_20261218_154604_0bdadd（约 99s，ok）：movies.pending=15、tv.pending=0、pending=15、anomalies=0；库计数保持 2179 电影 / 318 剧集 / 10273 集、全部 ok。（RES_RE 扩展支持 240p 等任意三位/四位数字 p 分辨率后缀后，《T省的八四、八五年》240p AC3 文件名视为规范，不再进入待整理。）
+- 实测：待整理 API summary pending=16，type=movie 16 条（首条 T省的八四、八五年，reason「文件名未包含分辨率后缀（不符合命名规范）」），type=episode 0 条；电影待整理 inspect canRenameDir=true / canDeleteDir=false / entries 含视频/NFO/图片；待整理页筛选电影显示 16 行，控制台 0 报错；npm run verify 36 通过 / 0 失败。
+
+### 31.1 「按规范填充建议」自动补全分辨率与音频编码（2026-12-18）
+
+- 原因：原 RenameDialog 仅从旧文件名匹配分辨率/音频编码；当电影文件名为「片名 (年份).mp4」时旧文件名没有任何编码信息，建议结果与原文件名相同，看起来点击无反应。
+- 后端 manage.php?action=inspect 对电影目录新增 suggestion（engine/manage.ts buildMovieSuggestion）：标题+年份生成目录基名；唯一顶层视频为基准，分辨率/音频编码按顺序取：旧文件名解析（支持任意 300~9999p 正则，如 1080p / 240p）→ 同名或唯一 NFO 的 <fileinfo><streamdetails>（resolution 或 height 推导；音频 codec 映射 AAC/AC3/EAC3/DTS/TrueHD/FLAC/Opus/MP3/Vorbis/PCM）→ ffmpeg probeMedia 探测；返回 suggestedDirName / suggestedNames（视频、同名 NFO、同基名字幕同步改名）/ suggestedResolution / suggestedAudioCodec / suggestionError。
+- 前端 RenameDialog.applySuggestion 使用后端 suggestedNames 填充视频、NFO 与同基名字幕输入框；无可用建议时显示明确错误；建议与原名称一致时提示「当前名称已符合规范，无需修改」。
+- engine/scan.ts RES_RE 从固定档位扩展为 (d{3,4}p)，240p 等分辨率后缀可被识别；重扫 scan_20261218_154604_0bdadd 后待整理电影 15 部（《T省的八四、八五年》240p AC3 已合规移除）。
+- 实测：《偷窥狂 (1960)》inspect 返回 suggestedNames { 偷窥狂 (1960).mp4 → 偷窥狂 (1960) 1080p AAC.mp4, 偷窥狂 (1960).nfo → 偷窥狂 (1960) 1080p AAC.nfo }（NFO resolution=1080 + audio=aac）；点击「按规范填充建议」后输入框变为新名称、显示原名称、页脚「共 2 项改动」、应用按钮启用（未实际应用）；《敦煌 (1988)》同样建议 1080p AAC；控制台 0 报错；npm run verify 36 通过 / 0 失败。
+
+---
+
+## 32. 人工整理后仅定向刷新当前影视（2026-12-18）
+
+- 原行为：待整理页每次重命名/重建 NFO/删除后，App.handleManaged 延迟数秒自动触发 scan.php?action=start 全库扫描（约 98s）；扫描期间管理写操作被 409 scan_running 拒绝，无法连续整理下一项。
+- 现行为：不再自动触发全库扫描。manage.php 在 rename / rebuild_nfo 成功返回前（持有 manage.lock 时）调用引擎 refresh 子命令，仅重新解析受影响的那一部影视并更新 SQLite 中该影视相关数据。
+- 引擎 refresh（engine/scan.ts refreshPaths，engine/index.ts refresh 命令）：
+  - 根据 target 路径（电影目录/视频/NFO、剧集目录/季目录/单集文件）归类到所属电影目录或顶层剧集目录；单集文件刷新时仅重扫该剧集一部。
+  - 复用 scanMovieDir / scanShowDir 对该目录做只读解析；createdHint 优先保留数据库已有 folder_created_at，其次本机只读 smbclient create_time，再退回 stat。
+  - 单事务更新：items/episodes（剧集先删旧 episodes 再插入本次结果）、item_people/people、item_genres/genres、search_fts；按目录删除并重建受影响范围的 pending_items（电影按 source_path=目录；剧集按目录及前缀）；rename 传入 previousPath/oldPaths 以清理目录改名的旧索引。
+- manage.php：rename 使用 result.sourcePath 作为刷新目标并传 previousPath 为 oldPaths；rebuild_nfo 使用 result.nfoPath（文件路径归类到影视目录）；delete_dir 无需刷新（已删 pending 行且拒绝删除已索引目录）。响应中附带 refresh 字段。
+- 前端：App.handleManaged 改为 setNotice(message + 已刷新当前影视索引，可继续处理下一项) 并递增 refreshKey 让待整理列表重载，不再 scheduleRescan 全库扫描；handleDialogActive 仅保留空实现。删除 rescanTimer/rescanDirty/manageActive/scheduleRescan。
+- 实测：
+  - 本地临时夹具（Node 26 + esbuild bundle refreshPaths）：电影缺少分辨率 → 索引 + 待整理；改名加 1080p AAC 后定向刷新文件路径 → item.resolution=1080p/audio=AAC/pending 清除；单集文件路径刷新 → 剧集 item + 单集入库且不产生待整理；无效 NFO → 待整理 NFO 无法解析，重建有效 NFO 后刷新 nfo 文件 → item 入库、pending 清除；people/genres/FTS 同步更新。
+  - NAS：refresh 电影目录约 936ms、refresh 剧集季目录约 1032ms（蓝色星球2：7 集、1 季、季文件 22、credits 1 均保持正确）；《偷窥狂》《敦煌》已通过新流程重命名为 1080p AAC 且索引即时更新，待整理剩余 13 部（均为未处理电影）；连续 refresh 电影 / 剧集不产生 scan.lock，不阻塞下一次人工操作。
+  - 浏览器侧：待整理页操作完成后提示「…；已刷新当前影视索引，可继续处理下一项。」，列表按 refreshKey 重载；npm run build 通过；npm run verify 36 通过 / 0 失败。
+
+---
+
+## 33. 重命名窗口删除白名单之外文件（2026-12-18）
+
+- 白名单定义（engine/manage.ts isWhitelistedFile）：视频扩展名（mkv/mp4/avi/ts/m2ts/mov/wmv/flv/webm/rmvb/rm）、NFO/XML 元数据、图片（jpg/jpeg/png/webp/gif/bmp）、字幕（srt/ass/ssa/sub/vtt）、主题曲 theme.mp3/flac/m4a/aac/ogg/opus/wav；其余文件（如 Thumbs.db、desktop.ini、*.torrent、*.txt、*.url 等）视为白名单之外，允许在待整理重命名窗口中删除。隐藏文件（点文件）与 @eaDir 等跳过项仍不会列出。
+- 后端：manage.php POST rename 支持 deletes 数组（相对路径）；engine/manage.ts handleRename 校验每个删除路径：必须是待整理项目录内的普通文件（非符号链接）、不含 .. 等非法片段、不属于跳过名、不能与重命名同一文件、必须在白名单之外（否则 protected_file）；先执行重命名再执行删除；每删一个文件写入 operation_steps（action=delete，src=最终绝对路径）与 operations（仅删除时 type=manual-delete-files，混合时为 manual-rename）；返回 deleted 数组。manage.php 会在操作成功后调用 refresh 定向刷新当前影视并重建待整理记录。
+- inspect：每个 entries 项新增 deletable 布尔值（文件且非白名单才为 true），前端仅对 deletable 的文件显示「删除」按钮。
+- 前端 RenameDialog：点击「删除」将行标记为待删除（输入框禁用、红色样式、提示「白名单之外的文件，将被永久删除（不可恢复）」），按钮变为「取消删除」；底部显示改动数及永久删除数量，提交按钮变为「删除所选文件」或「应用重命名并删除」；提交前弹出确认框列出被删文件名，确认后发送 deletes；结果通知区分「已重命名 N 项」和「已删除 N 个白名单外文件」。
+- 实测：本地夹具（bundle manageCommand）验证 inspect deletable 标记正确（video/nfo/poster=false，Thumbs.db/desktop.ini/notes.txt=true）；删除 poster.jpg / 视频返回 protected_file；../evil.txt 返回 bad_path；不存在返回 not_found；删除 Thumbs.db + notes.txt 成功，白名单文件保留，operations type=manual-delete-files、steps 两条 delete。NAS 浏览器实测待整理《家弑服务 (2025)》：inspect 列出 2 个 .torrent 文件可删、其余 6 个白名单文件无删除按钮；点击「删除」行进入待删除态，底部显示「共 1 项改动 · 将永久删除 1 个白名单外文件（不可恢复）」，按钮变「删除所选文件」，点「取消删除」恢复未修改状态；未实际删除真实文件；API 传视频文件名返回 protected_file；控制台 0 报错；设置页规则表非白名单行同步说明。
+
+### 33.1 设置页显示文件白名单规则（2026-12-18）
+
+- 在「刮削和重命名」标签页的「文件重命名规则」下方新增「文件白名单规则」面板（规则表 + 判定说明 + 后端 protected_file 说明）：
+  - 白名单内（受保护，不可在重命名窗口删除）：视频扩展名、.nfo/.xml、图片扩展名（明确包含 movieset-*.jpg / movieset-poster.jpg / seasonNN-poster / -thumb.jpg 等全部图片）、字幕扩展名、theme.* 主题曲音频。
+  - 白名单之外（可指定删除，确认后永久删除并写入操作日志）：其他扩展名文件（Thumbs.db、desktop.ini、*.torrent、*.txt、*.url、*.db 等）。
+  - 不列出的项：点文件与 @eaDir / #recycle 等跳过目录；判定说明：按扩展名（主题曲按 theme.* 名称）而非文件名语义，故 movieset-fanart.jpg 在白名单内。
+- 实测：设置页 4 个面板（电影刮削规则、剧集刮削规则、文件重命名规则、文件白名单规则），白名单表正常显示全部类别与说明，无横向溢出，控制台 0 报错；npm run build / deploy 通过。
+- 2026-12-18 调整：设置页标签「刮削和重命名」改名为「规则」，页面副标题改为「连接配置、规则、部署探测与 P0 最小链路验证」；标签内 4 个面板（电影刮削规则 / 剧集刮削规则 / 文件重命名规则 / 文件白名单规则）内容不变。
+
+---
+
+## 34. 设置页「日志」标签页（2026-12-18）
+
+- 设置页标签顺序：连接设置 / 规则 / 日志 / 部署探测 / P0 最小链路；新增「日志」面板展示与查询各类操作日志（仅登录用户）。
+- 后端新增 public/api/logs.php（GET，require_auth）：读取 operations + operation_steps，按步骤输出日志条目，字段含 id / operation_id / operation_type(_label) / operation_status / undone_at / item_id / action / action_label / category / src / dst / backup_path / step_status / created_at。
+  - 分类映射：mkdir（新建目录）、move（移动文件）、无备份的 write（新建文件）→ 添加；rename（重命名）、带备份的 write（修改文件）→ 修改；delete（删除）→ 删除；其他 action 按关键字兜底归类。
+  - 查询参数：category=add|modify|delete、action=rename|write|delete|mkdir|move、q（路径 / 操作 ID / 对象 ID / 类型 / action 模糊匹配）、page、pageSize（默认 50，最大 200）；返回 total / page / pages / counts{all,add,modify,delete} / items，按 step id 倒序。未登录返回 401。
+- 前端 SettingsPage 新增 LogsTab：类别筛选按钮（全部 / 添加 / 修改 / 删除 + 各自条数）、关键词搜索框、操作类型下拉（全部 / 重命名 / 写入·新建文件 / 删除 / 新建目录 / 移动文件）、查询 / 重置、刷新按钮；日志表格列：时间、类别（添加绿 / 修改蓝 / 删除红徽章）、操作与所属操作类型、对象与操作 ID、路径详情（重命名显示旧路径划线 → 新路径；写入/删除显示路径；有备份显示备份路径）、状态（成功 / 失败 / 已撤销）；底部分页（Pagination）。
+- 附带优化：probe.php 在 require_auth 后调用 session_write_close()，避免耗时较长的部署探测持有 PHP 会话锁而阻塞日志等其他接口（原设置页一打开即触发 probe，导致日志请求等待）。
+- 实测：未登录 logs.php 返回 401；登录后默认 total=60（全部 60 / 添加 12 / 修改 43 / 删除 5，2 页）；category=add 返回 mkdir/move/新建文件（如 P0 整理生成 poster/fanart）；category=modify 返回重命名与修改文件；category=delete 返回 5 条删除（如 四百击/Thumbs.db、家弑服务 torrent）；action=rename 33 条；q=Thumbs.db 返回 1 条。浏览器：设置页标签出现「日志」，点击后约即时加载 50 行（第 1 / 2 页），类别按钮显示计数；切换「删除」显示 5 行且仅删除红色徽章；同时选择「重命名」显示空状态「暂无符合条件的操作日志」；控制台 0 报错；verify-deploy.mjs 增加 logs.php 未登录 401 检查，npm run verify 37 通过 / 0 失败。
+- 2026-12-18 调整：设置页「连接设置」标签改名为「基本」，连接配置面板内容不变；标签顺序为 基本 / 规则 / 日志 / 部署探测 / P0 最小链路。
+
+### 35.1 基本页修改访问密码（2026-12-18）
+
+- 设置页「基本」标签（原连接设置）新增「新密码（访问密码）」与「确认新密码」字段：留空保持不变；前端校验新密码至少 6 位且两次输入一致；保存时随 settings.php POST 提交 new_password，后端使用 password_hash(PASSWORD_DEFAULT) 写入 data/settings.php 的 password_hash（真实设置文件在站点根之外），成功后清空密码输入框并提示「已保存，新密码已生效」。
+- meta 行提示「访问密码：默认密码 mediamanager，请在上方修改」。
+- 实测：基本页显示 5 个字段（TMDB API Key / Jellyfin URL / Jellyfin API Key / 新密码 / 确认新密码）；输入不一致时前端提示「保存失败：两次输入的新密码不一致」且未发起保存；控制台 0 报错。
+- 2026-12-18 调整：设置「基本」页将访问密码从「连接设置」卡片移出，在其前新增独立卡片「安全访问」（新密码 / 确认新密码 / 修改密码按钮，默认密码提示与独立保存状态）；「连接设置」卡片仅保留 TMDB / Jellyfin 配置。
+
+---
+
+---
+
+## 36. 电影扫描与剧集扫描分离（已回退，2026-12-18）
+
+- 曾将扫描拆分为「扫描电影」「扫描剧集」两个按钮/任务范围（scope=movie/tv/all），但实测电影扫描约 44s、剧集扫描约 61s，与全库 98s 相比单次总耗时未明显改善，按用户要求已回退。
+- 当前行为（恢复全库扫描）：顶栏单一「立即扫描」按钮，scan.php 不接收/返回 scope，jobs 仅使用 type=scan 且 payload_json 为 NULL；engine/scan.ts runScan 一次性解析电影与剧集目录并全量重建 items/episodes/item_people/item_genres/pending_items/search_fts。
+- 前端仪表盘恢复显示 电影目录 / 剧集 / 索引 三块与完整扫描摘要；类型定义移除 scope 字段。
+- 回退验证：scan_20261218_165921_2e80d5 全库扫描约 98 秒（99s 含轮询，durationMs 97522），movies 2179（待整理 2 / 异常 0）、tv 318 部 / 10273 集、genres 25、fts 12770；浏览器顶栏仅「立即扫描」，仪表盘最近扫描详情显示 电影目录 / 剧集 / 索引 三块；控制台 0 报错；npm run verify 37 通过 / 0 失败。
+
+---
+
+## 38. 待整理数量提醒与自动重建 NFO（2026-12-18）
+
+- 顶栏「待整理」提醒：library.php 新增登录保护 action=pending_count（返回 pending / anomaly / total）；Shell 在 authed + refreshKey + route.path 变化时刷新数量；登录后导航「待整理」显示 nav-badge 数量提醒（>0 时显示，0 时隐藏）。
+- 移除待整理页手工「重建 NFO」按钮：PendingRow 只保留 重命名目录/文件（或重命名文件）与 删除目录；PendingPage 移除 rebuild 对话框分支与 RebuildNfoDialog 引用（ManageDialogs 中 RebuildNfoDialog 代码保留未使用），页面说明改为「重命名后缺少有效 NFO 时自动刮削重建 NFO」。
+- 自动重建 NFO（engine/manage.ts handleRename）：重命名/删除成功后，若该项为目录且 guessed_type 为 movie / tv，检测目录：电影按主视频同名 NFO（缺失或 XML 无法解析）、剧集按 tvshow.nfo（缺失或无法解析）判断需要重建；需要时自动调用 handleRebuildNfo（TMDB 搜索标题+年份首个匹配 / 构建 NFO / 校验 / 原子写 / 备份 / 独立 operations 审计）；TMDB 失败或未配置 Key 不影响重命名结果，仅在结果 nfoRebuild 中返回错误；已有有效 NFO 不重建。
+- RenameDialog 成功提示增加「已自动重建 NFO」或「自动重建 NFO 失败：原因」；manage.php 之后仍调用 refresh 定向刷新当前影视索引。
+- 实测：本地夹具（mock TMDB fetch）——电影缺 NFO 重命名目录后自动生成「Auto Test (2020) 1080p AAC.nfo」且内容正确；已有有效 NFO 的电影不触发重建；剧集缺 tvshow.nfo 重命名后自动生成 tvshow.nfo。NAS：未登录 pending_count 返回 401、登录返回 {pending:2, anomaly:0, total:2}；浏览器待整理页导航显示「待整理 2」badge，两条待整理行按钮仅为「重命名目录/文件」「删除目录」（无重建 NFO）；控制台 0 报错；npm run verify 37 通过 / 0 失败。
+
+---
+
+## 39. 待整理「刮削电影 / 刮削剧集」并自动重命名（2026-12-18）
+
+- 待整理列表：每个电影/剧集目录行新增主按钮「刮削电影」或「刮削剧集」（按 guessed_type），与「重命名目录/文件」「删除目录」并列。
+- 刮削对话框（ScrapeDialog）：
+  - 自动以条目标题（目录名/片名）发起 TMDB 搜索；可手动输入目录名、片名或 IMDb ID（tt...）重新搜索（tmdb_search 支持 /find/{imdb_id}?external_source=imdb_id，命中返回 100% 匹配）。
+  - 左侧结果表显示 名称（含原名）/ 年份 / TMDB ID / 匹配度（按标题/原名相似度 + 年份计算并降序）；右侧预览选中结果的 TMDB 海报（image.tmdb.org w185，加载失败隐藏）、标题(年份)、原名、TMDB ID、评分、简介。
+  - 确认按钮「刮削并重命名」调用 manage.php POST action=scrape_rename {id, tmdbId}；成功后提示「已刮削并重命名：片名 (年份)」以及 NFO 写入、下载图片数量；之后 App 自动刷新待整理列表与索引（manage.php 复用 refresh 定向刷新）。
+- 后端 handleScrapeRename（engine/manage.ts）：
+  - 电影：按所选 TMDB 电影详情的 title（中文优先，清理非法字符）+ release_date 年份生成「片名 (年份)」目录名；主视频按「片名 (年份) 分辨率 音频编码.ext」重命名（分辨率/音频来自旧文件名、旧 NFO streamdetails 或 ffmpeg probeMedia）；同名旧 NFO 重命名为新基名（随后覆盖为所选元数据）；同基名字幕同步改名；复用 handleRename 完成原子重命名、冲突校验、pending source_path 更新与操作审计；强制以选定 TMDB ID 重建 NFO（含备份与校验）。
+  - 剧集：按所选 TMDB 剧集详情生成「剧名 (年份)」目录名；季目录统一为 Season N；分集视频按「剧名 - S01E01 - 集名 - [分辨率].ext」重命名（集名来自 TMDB getTvSeason 对应季/集的中文名，失败回退同名 NFO/旧文件名；分辨率可选）；同名 NFO、-thumb 剧照、同基名字幕跟随改名；强制以选定 TMDB ID 重建 tvshow.nfo。
+  - 图片下载：poster.jpg（poster w500）、fanart.jpg（backdrop original）；剧集额外下载 seasonNN-poster.jpg / season-specials-poster.jpg；覆盖前备份到 data/backups/<opId>/ 并记录 manual-scrape-images 操作步骤；单张失败不阻断刮削。
+- TMDB 客户端（engine/tmdb.ts）新增 findByImdb、getTvSeason 及 seasons / TmdbTvSeasonDetails 类型；TmdbCandidate 新增 score。
+- 实测：
+  - 本地夹具（mock TMDB fetch）：IMDb 搜索 tt1234567 返回候选 score=100；电影「投奔怒海」刮削 tmdbId=900 后目录变为「怒海 (1982)」、视频「怒海 (1982) 1080p AAC.mp4」、同名 NFO 含选中标题/原名、poster.jpg/fanart.jpg 下载、pending source_path 更新；剧集「测试剧」刮削 tmdbId=901 后目录「测试剧 (2021)」、season 1→Season 1、分集视频/NFO/剧照改名为「测试剧 - S01E01 - 新集名 - 1080p.*」、tvshow.nfo 与 poster/fanart/season01-poster 生成。
+  - NAS API：搜索「投奔怒海」返回 1 条 100%（TMDB 72445）；搜索 IMDb「tt0111161」返回 肖申克的救赎 (1994) id=278 100%。
+  - 浏览器待整理页：两行按钮为「刮削电影 / 重命名目录/文件 / 删除目录」；点击《投奔怒海》打开「刮削电影」对话框，自动搜索显示「投奔怒海 | 1982 | 72445 | 100%」，右侧预览标题《投奔怒海 (1982)》、TMDB 72445、★ 7.6 与中文简介，底部提示按该元数据刮削并自动重命名，确认按钮可用；控制台 0 报错；npm run verify 37 通过 / 0 失败。（未对真实媒体执行写操作。）
+
+---
+
+## 40. 剧集刮削三种情况分别处理（2026-12-18）
+
+- 待整理列表：剧集目录行与单集待整理行（missing NFO 的分集）均显示「刮削剧集」按钮；对话框按待整理类型自动以剧名/目录名/IMDb ID 搜索 TMDB 剧集（tmdb_search 对 guessed_type=episode 使用 show_hint 作为默认关键词并走 tv 搜索）。
+- 后端 handleScrapeRename 对剧集分为三种情况，自动识别并最小化 TMDB 请求/文件操作：
+  1. **全新剧集**（待整理项为剧集目录）：getTv 1 次 + 仅对本地存在的季调用 getTvSeason；重命名目录为「剧名 (年份)」、季目录为 Season N、分集为「剧名 - S01E01 - 集名 - [分辨率].ext」（同名 NFO/剧照/字幕跟随）；写 tvshow.nfo 与所有分集 NFO（buildEpisodeNfo）；下载 poster/fanart/季海报及缺失的分集剧照。
+  2. **已有剧集新增季**（待整理项为 episode 文件，且同季无已有 state=ok 的其他分集）：识别时只读现有 tvshow.nfo/DB 剧集信息（校验所选 TMDB ID 与现有剧集一致），不调用 getTv；仅调用 1 次 getTvSeason（新季）获取该季分集元数据与季海报；只处理该新季目录：必要时季目录改为 Season N，重命名该季分集视频及同名 NFO/剧照/字幕，写入该季分集 NFO，下载缺失剧照与该季海报；不修改已有季、已有分集与 tvshow.nfo。
+  3. **已有季中新增集**（待整理项为 episode 文件，且同季存在 state=ok 的已有分集）：不调用 getTv / getTvSeason；仅调用 1 次 getTvEpisode（该季该集）获取单集元数据；只重命名当前新增分集视频及同名 NFO/剧照/字幕，写该书集 NFO，缺失剧照时下载该集剧照；不触碰该季其他分集、季海报与 tvshow.nfo。
+- 公共辅助：createScrapeWriter 以 manual-scrape-tv 操作记录分集 NFO 写入与图片下载（覆盖前备份、写审计）；logs.php 操作类型标签新增「刮削下载图片」「刮削剧集分集 NFO/图片」；manage.php 对 scrape_rename 使用返回的 sourcePath（单集情况为所属剧集目录）调用 refresh 定向刷新整部剧集并重建 episodes/pending。
+- 实测（本地夹具 + mock TMDB，全部通过）：
+  - Case1 全新剧集《新剧》：刮削后目录「新剧名 (2022)」、Season 1 分集重命名为「新剧名 - S01E01 - 新剧首集 - 1080p.mp4」，生成 tvshow.nfo、分集 NFO、poster/fanart/season01-poster 与分集 -thumb；refresh 后 pending 清零、分集 state=ok。
+  - Case2 已有剧集新增季：仅在 season 2 目录放入新集并加入待整理；刮削调用 API 仅 /tv/903/season/2 + 2 张图片，未调用 getTv 或已有季；season 2→Season 2，分集视频/NFO/剧照改为「老剧 - S02E01 - 新季首集 - 1080p.*」，下载 season02-poster 与该集剧照；已有 Season 1 文件与 tvshow.nfo 字节级不变；refresh 后待整理清空、episodes 包含 S01E01(ok) 与 S02E01(ok)。
+  - Case3 已有季中新增集：新增 S01E02 待整理；刮削调用 API 仅 /tv/903/season/1/episode/2 + 1 张剧照；仅新增分集改名为「老剧 - S01E02 - 季中新集 - 1080p.mp4」并生成 NFO/剧照；S01E01、S02E01 均未变动；refresh 后待整理清空、三集全部 state=ok。
+  - 浏览器待整理页正常，刮削按钮与对话框沿用 §39；控制台 0 报错；npm run build 通过；npm run verify 37 通过 / 0 失败。
+- 2026-12-18 调整：待整理行操作区重新布局——「刮削电影/剧集」与「重命名目录/文件（或重命名文件）」统一为 btn primary small 样式并放在左侧一组；「删除目录」单独放在右侧 danger-outline 组，与正向整理操作视觉区分；类型/剧名/置信度移到标题右侧的 pending-meta 行，移除原 pending-side 列；移动端保持左右分组布局。
+- 2026-12-18 微调：待整理行左侧「刮削电影/剧集」与「重命名目录/文件」按钮改用原重命名按钮的描边样式（btn small，非全色 primary），右侧「删除目录」保持 danger-outline 红色描边。
+- 2026-12-18 调整：刮削电影对话框副标题通过 inspect 查找顶层主视频（与扫描一致的字典序首个视频），显示视频文件全路径（如 /volume1/电影/投奔怒海/xxx.mp4）便于对照；剧集/单集仍显示原路径（单集本身即视频全路径）。刮削对话框左右两栏改为等宽均分（grid-template-columns: repeat(2, minmax(0,1fr))，align-items: stretch），结果列表与预览框宽度平均分布。
+- 2026-12-18 修复：新刮削电影 NFO 之前缺少 <fileinfo><streamdetails>，导致详情页媒体信息条只显示分辨率/音频编码。现 probeMedia（engine/media.ts）扩展解析长宽比（优先 DAR/SAR，回退宽高比）与声道（channels / mono / stereo / 5.1 / 7.1 等），MediaInfo 增加 aspect/channels；buildMovieNfo 新增可选 media 参数并写入 fileinfo streamdetails（codec/aspect/width/height/resolution/durationinseconds + audio codec/channels）；handleRebuildNfo（手工重建 / 重命名自动重建 / 刮削强制重建）与 P0 均传入 probeMedia 结果，且若新 XML 已有 fileinfo 不再注入旧 fileinfo 防止重复。已为之前刮削的《投奔怒海 (1982)》补齐 NFO fileinfo（备份至 data/backups/manual-fileinfo/），API media_info 返回 1080p / 1.85 / h264 / aac / 2；浏览器电影详情媒体信息条显示 1080p VIDEO、1.85、H.264 MPEG-4/AVC、AAC、2.0 AUDIO。
+- 2026-12-18 调整：刮削对话框 modal-body 高度增加 50%（.scrape-modal-body min-height min(715px, 78vh)，原约 476px）；左右框体随布局 flex 拉伸填满高度，底部操作栏贴底，结果列表与预览框可用高度同步增大。
+- 2026-12-18 调整：顶栏导航「仪表盘」改名为「主页」，主页标题同步改为「主页」，404 返回链接改为「返回主页」。
+- 2026-12-18 调整：顶栏导航名称为「主页」，但主页页面内 h1 标题保持原名「仪表盘」。
+- 2026-12-18 新增：电影/剧集列表筛选搜索框提供联想预列表。library.php 新增公开 action=suggest（type=movie|tv、q、limit 默认 8 上限 20，按片名/原名/目录 LIKE 匹配，排序：精确片名 > 片名前缀 > 片名包含 > 原名前缀 > 其他，再按评分/年份/片名）；前端 LibraryPage 输入 160ms 防抖请求，下拉展示海报缩略图、片名（高亮匹配）、年份、原名、目录名与分辨率徽章；支持鼠标点击跳转详情、↑↓ 选择、Enter 打开选中项（无选中时回车仍按关键词筛选列表）、Esc 关闭、点击外部关闭。
+- 2026-12-18 新增：浅色模式（所有用户可用）。顶栏右侧新增主题切换按钮（深色时显示「☀ 浅色」、浅色时显示「☾ 深色」，未登录同样可见），选择保存在 localStorage 的 mm_theme，并在 index.html 头部内联脚本提前应用 data-theme 避免刷新闪烁；支持跨标签页 storage 同步。styles.css 所有规则中的颜色字面量统一改为 --c-* CSS 变量（:root 为深色原值，:root[data-theme="light"] 覆盖为浅色映射：浅灰蓝页面底 #f3f5f8、白色面板、#d0d7de 边框、#1f2328 文字、#0969da 主色，状态色与半透明遮罩/边框同步调整；详情页顶部渐变遮罩在浅色模式改为白色渐变，电影媒体信息条保持深色装饰条）。
+- 2026-12-18 新增：应用 favicon（public/favicon.png 256x256 透明 PNG，index.html 引入 /favicon.png 并同时作为 apple-touch-icon）。图标采用用户提供的叠层媒体卡片+播放三角图形，保留原图配色（亮蓝渐变底、浅白卡片、蓝色播放三角），仅自动裁去原图白边并透明化圆角外部。
+- 2026-12-18 新增：类型中文化与映射。engine/genres.ts 定义标准映射（Drama→剧情、Science Fiction→科幻、War & Politics→战争与政治等 37 条别名）；数据库 migration 6 新建 genre_map(original_name PRIMARY KEY, name, updated_at) 保存原类型→中文名映射并写入默认值，归并旧库英文类型到已有中文类型（剧情 1807、犯罪 567、惊悚 549、喜剧 499、悬疑 255 等，共 21 个中文类型，无英文类型残留），同步补全 search_fts 中文类型词元；扫描（engine/scan.ts）读取 NFO 类型时经 genre_map 规范化为中文并写入 FTS；NFO 生成（buildMovieNfo/buildTvShowNfo）通过 translateGenres 写入中文规范类型（handleRebuildNfo 加载 DB 映射，P0 用内置映射），刮削/重建 NFO 不再写入英文类型。现有 2499 个影视 NFO 已一次性迁移：仅替换 genre 标签为中文规范类型并去重（备份 \\192.168.1.37\home\mediamanager-data\backups\nfo-genre-zh-20261218_185550，2491 个文件），记录操作 op_genrezh_20261218_185550_be2c（type=nfo-genre-zh，日志标签「旧 NFO 类型中文化」），并更新 items.nfo_hash/nfo_mtime；校验全部 NFO 无英文 genre 标签。Web 类型筛选、详情页标签与搜索均以中文类型展示/检索。
+- 2026-12-18 微调：顶栏主题切换按钮移动到「立即扫描」右侧（登录后顺序：搜索 / 立即扫描 / 主题切换 / 设置 / 退出；未登录仍位于登录按钮左侧）。
+- 2026-12-18 调整：详情页目录文件列表（dir-tree）文件行不再使用「·」圆点，统一改用按扩展名区分的文件类型 SVG 图标：视频（mp4/mkv/avi 等，蓝色胶片播放）、字幕（srt/ass/vtt 等，黄色字幕框）、NFO/XML（绿色文档）、图片（jpg/png/webp 等，浅蓝图片）、音频（mp3/flac/theme 等，珊瑚色音符）、其他（灰色文档）；目录行改用展开/收起文件夹 SVG 图标（琥珀色），保留点击折叠。图标颜色复用 --c-* 变量，浅色/深色主题均适配。
+- 2026-12-18 调整：待整理「重命名目录与文件」弹窗的目录内文件/子目录条目列表同步使用同一套文件类型 SVG 图标（DetailShared 导出 FileTypeIcon / FolderTypeIcon 供 ManageDialogs 复用），替换原文字「目录/文件/其他」徽章；行首图标列宽改为 22px，目录用文件夹图标、文件按扩展名区分视频/字幕/NFO/图片/音频/其他。
+- 2026-12-18 调整：电影列表页也显示「重置视图」按钮（原条件仅 type==tv，导致电影页缺失）；电影/剧集两页均指向各自基础路由（#/movies、#/tv）清空筛选/排序/分页回到默认视图，按钮 title 说明为「清除筛选、排序与分页，回到默认视图」。
+- 2026-12-18 调整：按用户要求删除电影/剧集列表页的「重置视图」按钮（两页均不再显示；筛选表单内的「清除筛选」保留）。
+- 2026-12-18 新增：管理员详情页重选刮削与选择封面/同人画。电影/剧集详情页顶部（返回链接右侧）登录用户显示「重选刮削」「选择封面」「选择同人画」按钮；未登录隐藏。
+  - 重选刮削（ItemRescrapeDialog）：自动以当前标题/年份调用 manage.php?action=tmdb_search&itemId=... 搜索 TMDB（支持片名/剧名/IMDb ID，优先选中当前 TMDB ID），选择新目标后 POST action=item_rescrape {itemId, tmdbId}；后端 handleItemRescrape 重新获取 TMDB 详情，写电影同名 NFO 或 tvshow.nfo（保留 fileinfo，覆盖前备份，旧的注入/校验），下载 poster.jpg、fanart.jpg，剧集额外下载 seasonNN-poster.jpg / season-specials-poster.jpg，记录 manual-rescrape-item 操作及每步写入/备份；不修改目录名与视频文件名；manage.php 返回后复用 refresh 定向刷新该目录，元数据、中文类型、演职人员、TMDB ID 与图片路径同步更新，前端显示提示并刷新页面图片缓存版本。
+  - 选择封面/同人画（ItemImageDialog）：GET manage.php?action=image_candidates&itemId=...&kind=poster|fanart 从 TMDB /movie|tv/{id}/images（include_image_language=zh,en,null）获取图片候选，中文优先、再按评分/宽度排序；同时列出条目目录内本地 JPG/JPEG 图片（当前 poster.jpg/fanart.jpg 标记当前且不可重复选择）。选择后 POST action=item_set_image {itemId, kind, tmdbPath|localName}：TMDB 图片下载为 poster.jpg（w500）或 fanart.jpg（original）；本地图片原子复制（校验路径在目录内、JPG/JPEG、路径越界拒绝）；覆盖前备份，记录 manual-set-image 操作，refresh 定向刷新图片路径。
+  - 前端图片弹窗采用图片网格（封面 2:3、同人画 16:9），修复 .poster 全局样式与网格类名冲突（kind-poster/kind-fanart）；详情页 Poster/背景图/季海报带版本参数避免浏览器缓存旧图。
+  - 验证：本地夹具 + mock TMDB fetch 单测通过（tmdb_search itemId、中文海报优先排序、本地/TMDB 换图备份与审计、重选刮削 NFO/图片/备份/操作日志、拒绝同图与越界）；线上只读 API 实测《投奔怒海》海报候选 23 张/同人画 18 张、未登录 401；浏览器电影《纸老虎》与剧集 1883 按钮/重选刮削/封面/同人画弹窗正常加载，控制台 0 报错；npm run verify 37 通过 / 0 失败。（未对真实媒体执行写操作。）
+- 2026-12-18 扩展：季海报与分集缩略图也支持管理员刮削/更换。TMDB 客户端新增 getTvSeasonImages / getTvEpisodeImages；image_candidates 与 item_set_image 支持 kind=season_poster（参数 season）与 kind=episode_image（参数 episodeId），分别读取 TMDB /tv/{id}/season/{s}/images（posters）与 /tv/{id}/season/{s}/episode/{e}/images（stills，w780），同时列出本地 JPG/JPEG 候选（季海报在剧集根目录、分集缩略图在季目录）；季海报目标为 seasonNN-poster.jpg / season-specials-poster.jpg，分集缩略图优先复用 episodes.image_path 对应文件，否则写入「视频基名-thumb.jpg」；覆盖前备份、记录 manual-set-image 操作与日志、refresh 定向刷新整个剧集目录。前端季卡片右上角「换季海报」、分集缩略图右下角「换缩略图」覆盖按钮（登录用户可见）；选择弹窗复用 ItemImageDialog（季海报 2:3、缩略图 16:9 网格，当前图片标记并禁用）；详情页季海报与分集缩略图 URL 带版本参数刷新缓存；修复当前图比较大小写。验证：本地 mock TMDB 单测通过（季海报中文优先排序/替换备份、分集本地与 TMDB 缩略图替换、当前图识别与同图拒绝、操作审计）；线上只读 API 实测 1883 第 1 季季海报候选 10 张、S01E01 剧照 1 张；浏览器季海报/缩略图单选弹窗与「当前」禁用正常，控制台 0 报错；npm run verify 37 通过 / 0 失败。
+- 2026-12-19 季目录文件改为弹窗：季目录文件（N）不再展开内联列表，改为与「剧集文件」目录行一致的「详情」按钮（btn small，44px），点击打开同款「目录内文件」弹出窗口并可展开季目录树；library.php tree 新增可选 dir 参数（需登录，仅允许条目目录内真实子目录，越界/绝对路径拒绝），返回 folder_path 为季目录路径；DirectoryTreeModal 支持 dir 参数，TvDetailPage 增加 seasonTree 状态。验证：线上 蓝色星球2 第 1 季树接口返回 Season 1（23 文件、1 目录，@eaDir 等），越界 dir 返回 bad_dir，未登录 401；浏览器点击「详情」弹窗标题/副标题/文件树正常，按钮尺寸 44×25 与剧集文件详情一致，控制台 0 报错。
+- 2026-12-19 目录内文件弹窗支持删除白名单外文件：DirectoryTreeModal（电影目录、剧集目录、季目录）对有删除权限的文件行显示「删除」按钮（btn small danger-outline），多选后底部显示改动统计与「删除所选文件」，确认后 POST manage.php action=item_delete_files {itemId, dir?, deletes:[相对路径]}；新增 engine/manage.ts handleItemDeleteFiles + resolveDeleteTargetDir/validateFileDeleteRel，沿用 isWhitelistedFile 白名单（视频/图片/字幕/NFO/XML/theme.* 受保护），仅允许条目目录或指定季目录内普通文件，拒绝隐藏/跳过项（@eaDir 等）、符号链接、目录、越界路径与同图式重复；永久删除写 manual-delete-files 审计（每个删除步骤记入 operation_steps），成功后定向 refresh 当前影视并刷新详情；前端白名单判定与后端一致且仅登录管理员可见；设置页白名单说明同步。验证：本地夹具单测覆盖电影目录/剧集根目录/季目录删除成功、白名单/隐藏/跳过/越界/目录/不存在等拒绝、审计操作与步骤；线上只读验证 UI（《蓝色星球2》季目录、无爱可诉电影目录）删除按钮仅出现在 Thumbs.db、确认弹窗取消不发请求、控制台 0 报错；npm run verify 37 通过。
+- 2026-12-19 图片更换弹窗支持本地上传：广播覆盖电影封面/同人画、剧集封面/同人画、季海报、分集缩略图（ItemImageDialog 共用）。前端新增 apiUpload（multipart + X-CSRF-Token）；选择本地图片后浏览器校验并在必要时用 canvas 转为 JPG（最长边 2400px、目标 ≤1.8MB，合格 JPG 原图直接保留），显示预览卡片并可选中后应用；支持 JPG/PNG/WebP/BMP/GIF。PHP manage.php 识别 multipart/form-data，校验上传错误/大小（≤20MB）并暂存 data/tmp/upload_*.jpg，经 cfg.uploadPath/uploadName 传给 engine handleItemSetImage，执行后无论成功失败都清理临时文件（同时清理 24h 前残留）；仅 action=item_set_image 允许上传，仍需登录+CSRF。engine handleItemSetImage 扩展三选一来源（tmdbPath/localName/uploadPath），校验临时文件普通文件、≤20MB、JPEG 魔数 FF D8 FF，复用原有目标路径/白名单校验/覆盖前备份/manual-set-image 审计/refresh。验证：本地 engine 夹具单测通过（4 种 kind 上传替换+备份+审计、非 JPG/超限/多来源/越界等拒绝）；本地 PHP 7.4 内置服务器+真实 manage.php+engine bundle 集成测试通过（multipart 含 season/episodeId、movie poster/season poster/episode thumb、备份、审计、临时文件清理、JSON 旧路径回归、bad_image/bad_upload 拒绝）；线上浏览器 mock fetch 验证《蓝色星球2》封面/季海报/分集缩略图与《无爱可诉》封面弹窗上传区正常、PNG 转 JPG 预览/提交 multipart 字段/CSRF 正确、0 控制台报错（不写真实媒体）；线上仅用无效非图片字节验证 NAS PHP 上传链路返回 bad_image 且无 CSRF 403，未修改真实媒体；npm run verify 37 通过。
+- 2026-12-19 设置新增「类型」管理标签页（中文类型管理可视化）：新增公开受保护接口 genres.php（需登录，POST 需 CSRF）调用 engine genres 命令（engine/genreManage.ts）：list 返回内置+数据库合并后的映射（source: builtin/overridden/custom、defaultName、updatedAt）、库内中文类型及电影/剧集计数、统计；save 新增/修改映射（原类型名不区分大小写判重，校验空值/长度/控制字符/中文名禁 / \\ < >，写入 genre_map.updated_at）；delete 仅允许删除自定义映射（内置映射保护 builtin_protected）；reset 恢复内置默认。前端 src/GenresTab.tsx 在设置标签「基本 / 规则 / 类型 / 日志 / 部署探测 / P0 最小链路」中新增「类型」页：顶部统计卡片（映射总数/内置/已修改/自定义/库内中文类型）、新增/编辑映射表单（原类型名编辑时只读，中文名 datalist 建议）、映射关系卡片按中文类型分组（显示库内部/剧计数、原类型 → 中文类型箭头、内置/已修改/自定义徽章、默认值与更新时间、编辑/恢复默认/删除按钮、新增映射到此中文类型），支持搜索中文类型或原类型名及「仅看已修改/自定义」筛选。验证：本地 engine 单测（list/save/override/custom/duplicate/bad_text/reset/delete/builtin_protected/not_found/loadGenreMap 生效）通过；本地 PHP 7.4 集成测试通过（401/CSRF 403/GET 405/list/save/delete/reset）；线上只读 GET 返回 37 映射、21 库内类型；浏览器实测标签页渲染/搜索/编辑表单/恢复默认/删除/新增/筛选流程（CRUD 用 mock fetch 避免修改生产映射）控制台 0 报错；npm run verify 37 通过。
+
+---
+
+## 41. 系列电影（TMDB 合集）与缺失标记（2026-12-19）
+
+- 定位：系列电影不是具体视频文件，而是按 TMDB 合集对现有电影库做归类；顶部导航新增公开只读「系列电影」（位于「剧集」与「待整理」之间），包含列表页 `#/collections` 与详情页 `#/collection/<tmdbId>`；电影详情页显示「所属系列」入口及缺失数。
+- 数据来源：`engine/tmdb.ts` 补 `TmdbMovieDetails.belongs_to_collection` 类型与 `getCollection(id)`（`/collection/{id}?language=zh-CN`，含系列名/简介/海报/背景图/全部 parts）。
+- 数据表（`engine/db.ts` migration 7 `movie-collections`）：
+  - `collections(tmdb_id PK, name, overview, poster_path, fanart_path, part_count, updated_at, synced_at)`
+  - `collection_parts(collection_id, tmdb_movie_id, title, original_title, release_date, year, overview, poster_path, sort_order, PK(collection_id, tmdb_movie_id))` + `idx_collection_parts_movie`
+  - `movie_collection_sync(tmdb_movie_id PK, collection_id, status[ok|no_collection|error], error, checked_at)`
+  - 不改 `items` 表结构，也不使用/改写 `items.set_id`；入库/缺失实时按 `items.type='movie'` 的 `tmdb_id` 与 `collection_parts.tmdb_movie_id` 匹配得出。
+- 同步引擎 `engine/collections.ts` + `engine/index.ts` 的 `collections` 命令（后台任务，仿扫描机制）：
+  1. 读取库内每部有有效数字 `tmdb_id` 的电影，调用 `getMovie` 读取 `belongs_to_collection`；缺失/非法 `tmdb_id` 计为「未关联 TMDB」不参与归类。默认 7 天内已成功检查的电影跳过，`force` 全量刷新；失败项记录 `status='error'` 且保留旧 `collection_id`，下次重试不中断其余电影。
+  2. 对库内电影归属的合集（至少一部库内电影）去重调用 `getCollection`；默认 7 天内已同步的合集跳过；失败保留旧数据。
+  3. 下载并本地缓存系列海报（w500）、背景图（w780）、各条目海报（w342）到 `data/collections/<系列ID>/poster|fanart|part-<tmdbId>.<jpg|png|webp>`：魔数 + 大小校验、临时文件原子写入；失败保留旧图或回退占位。浏览器不直连 image.tmdb.org。
+  4. 事务写入合集与全部 parts（先 upsert 合集再写 parts，避免外键失败）；清理不再被库内电影引用的空合集数据库行与缓存目录，清理已不在电影库中的 TMDB 同步记录。
+  5. 维护 `collections.lock`（engine 结束时仅删除内容匹配自己 jobId 的锁）、`jobs(type='collections')` 进度（阶段/进度/总数/result_json）与 `data/logs/collections-<jobId>.log`；启动时 PHP 生成 `data/collections-config-<jobId>.json` 并含 TMDB Key，engine 读取后立即删除配置。
+- 接口 `public/api/collections.php`：
+  - 公开只读：`action=list`（q 按系列名搜索、filter=missing|complete、stats、last_sync_at、synced）、`action=detail&id=`（collection 统计 + parts 按 release_date 升序、缺失条目 `missing/unreleased`、已入库关联 `item_id/item_count/item_resolution/item_watched`；缺失项海报用缓存图，已入库优先用库内电影海报）。
+  - 仅登录：`GET action=sync_status`（jobs(type='collections') 最新/指定任务；锁存在时优先按锁中 jobId 查询，避免启动瞬间返回上一次完成任务；返回 running）、`POST action=sync`（body `{force}`，需 CSRF）：校验引擎 bundle、TMDB Key（`no_tmdb_key`）、已有同步锁（返回 `already:true` 与 jobId）、扫描锁（`scan_running` 409），通过后 nohup 启动后台 Node 引擎。
+  - 未建表（部署后尚未首次同步）时 list 返回 `synced:false` 与空 stats，不报错。
+  - `public/api/image.php` 仅额外允许读取 `data/collections/` 下文件名匹配 `^(poster|fanart|part-\d+)\.(jpg|jpeg|png|webp)$` 的缓存图片（realpath 前缀校验 + 扩展名白名单）；其他 data 目录文件仍 404。
+  - `public/api/library.php?action=item` 电影详情附带 `item.collection = {id,name,total_parts,missing_parts}|null`（表缺失时降级 null）。
+- 前端 `src/CollectionsPage.tsx` + `src/App.tsx` 路由/导航 + `src/MovieDetailPage.tsx` 系列入口 + `src/types.ts` + `src/styles.css`：
+  - 列表页：不显示全量同步任务面板、同步/全量刷新按钮、进度或上次/最后同步信息（日常数据随电影刮削自动更新）；统计卡（系列总数、有缺失系列、缺失影片含未上映数、已归类电影）；提示未关联 TMDB 电影数；全部/有缺失/已完整标签计数 + 按系列名搜索 + 清除筛选（q/filter 同步到 URL）；系列卡片显示海报、缺失 N 部/已完整徽章、库内 X / 共 Y 部、年份范围；未同步空态提示；按缺失数降序再按名称排序（未过滤统计始终基于全库）。
+  - 详情页：复用详情页 hero 样式展示背景图/海报/系列名/简介/TMDB 外链/统计（共、库内、缺失、未上映、同步时间）；全部影片网格按上映日期排序：已入库卡片用库内海报 + 绿色「已入库」徽章并链接电影详情（多个版本显示 N 个版本），缺失卡片灰化虚线海报 + 黄色「缺失」徽章（未上映额外左上角「未上映」徽章）；缺失中有未上映时显示提示。
+  - 权限：列表/详情/图片公开只读；日常更新随电影刮削自动完成；后台保留的 sync/sync_status 维护接口仍需登录+CSRF，但界面不提供入口。
+- 电影削刮后自动刷新系列（2026-12-19 调整）：
+  - 系列页移除「TMDB 系列同步」面板、同步 / 全量刷新按钮、进度与上次同步摘要，页头也不再显示最后同步时间；日常不再需要用户手动全量同步（后台 `collections` 命令与 `collections.php` 的 `sync`/`sync_status` 保留作维护/重建手段，界面不暴露入口）。
+  - `public/api/manage.php` 在 `scrape_rename`（待整理刮削）或 `item_rescrape`（详情页重选刮削）成功且结果类型为 movie（`result.mediaType` 或 `result.tmdb.mediaType === 'movie'`）时，给随后的 `refresh` 引擎配置附加 `collectionRefresh: true`、`tmdbKey`、`language: 'zh-CN'`；剧集刮削不触发。
+  - `engine/scan.ts` 的 `refreshPaths` 在 items 索引事务提交（已写入新 `tmdb_id`）后调用 `engine/collections.ts` 的 `refreshMovieCollection(db, cfg, tmdbId)`：`getMovie` 读取 `belongs_to_collection` -> 有合集时 `getCollection` 拉取该系列全部条目 -> 复用 `data/collections/<系列ID>/` 已存在的海报/背景图/条目图，只补下载缺失图片 -> 事务 upsert `collections` / `collection_parts` 并写 `movie_collection_sync` -> 删除不再属于库内电影的同步记录，剪除不再被任何库内电影引用的旧合集及缓存目录；无合集时写 `no_collection`。结果附在 refresh 返回的 `collections` 数组中；失败只记录错误，不影响电影刮削与索引刷新。
+  - 电影重选刮削更换 TMDB ID 时：新归属系列被创建或刷新；旧 TMDB ID 的同步记录成为孤立记录被清理；旧合集若仍有其他库内电影则保留（该片自动计为缺失），若已无库内电影则连同缓存目录剪除。
+  - 电影目录删除后的系列清理（2026-12-19 补充）：新增 `pruneCollectionsByLibrary(db, dataDir, keepTmdbIds?)`：按 `items(type='movie')` 的有效 `tmdb_id` 计算活跃系列（movie_collection_sync 有效记录 + collection_parts 与 items.tmdb_id 命中双来源），删除不再属于库内电影的孤立同步记录；若某系列下已没有任何库内电影，则删除 `collections` 行（级联删除 `collection_parts`）并删除 `data/collections/<系列ID>` 缓存目录；只写 app.db 与 data/collections，不触碰媒体目录。接入：全量扫描 `runScan` 事务提交后（已删除目录对应 items 被移除后）、定向刷新 `refreshPaths` 提交后（改名/换 TMDB ID/删条目后）、`manage.ts handleDeleteDir` 删除目录后（防御性，当前已索引目录本不允许 delete_dir）；`refreshMovieCollection` 也复用该助手。系列中仍有其他库内电影时保留系列，被删电影对应 part 自动算作缺失（列表/详情实时计算），同步记录与缺失数随之更新。
+  - 系列列表/详情接口与页面其余逻辑不变（统计、标签、搜索、缺失/未上映/已入库徽章、电影详情所属系列回链）。
+- 安全/不变量：不修改任何视频、字幕、NFO、海报等媒体目录文件；只写 app.db、data/collections/、data/logs/ 与 jobs 表；不写入 NFO 的 set 标签。
+- 验证（2026-12-19）：
+  - 本地 Node 夹具 + mock TMDB fetch 单测通过：8 部电影夹具（重复 tmdb_id、无 tmdb_id、非法 tmdb_id、单部 404 失败）首次同步（2 个系列、6 条 parts、缺失 3 含未上映 1、图片成功/404 回退、job done、锁清理、集合与 parts 落库）；增量同步（跳过 4 部成功电影与 2 个合集、只重试失败电影、0 合集 API 调用）；force 同步（电影离开合集后剪除合集会与缓存目录、缺失数更新）；无 TMDB Key 返回 ok:false。
+  - 本地 PHP 7.4 内置服务器集成测试通过：公开 list 统计/搜索/filter/排序、detail 缺失/未上映/已入库/多字段、bad_id 400、不存在 404、列表 POST 405；image.php 可读缓存图、拒绝 data/collections 中非白名单文件名、媒体图回归；library.php item.collection 字段；sync_status/sync 未登录 401、缺 CSRF 403、无 Key no_tmdb_key、扫描锁 409、已有同步锁 already、GET sync 405、未知 action 400。
+  - 线上部署与真实同步（2026-12-19）：首次全量同步耗时 954s（约 15.9 分钟），检查 2180 部有 TMDB ID 的电影（1 部失败：电影《梅格雷的亡者》tmdb_id=1549027 在 TMDB 返回 HTTP 404，需重新刮削，不属系列同步逻辑错误），发现并同步 227 个系列（771 条 parts、1188 张图片全部下载成功、图片失败 0）；结果：库内系列 227 个，完整 70 / 有缺失 157，缺失影片 332 部（其中未上映 12 部），已归类电影 439 部，电影库共 2181 部、未归类 1742 部。再次点击同步仅重试该 1 部失败电影（6.4s），跳过 2179 部成功电影与 227 个系列，统计不变，证明增量缓存生效。
+  - 线上只读 API 与浏览器实测（缓存破坏后最新构建）：导航「系列电影」、统计卡（227 / 157 / 332 含未上映 12 / 439，电影库 2181）、227 张系列卡片按缺失数降序；标签「有缺失」157、「已完整」70、搜索 007 命中 1 个、清除筛选恢复 227；系列详情《耶稣受难记（系列）》共 3 部（库内 1、缺失 2 且均标未上映，缺失/未上映双徽章、已入库绿徽章、缺失海报来自 data/collections 缓存）；点击已入库卡片进入电影《耶稣受难记》详情，显示「所属系列：耶稣受难记（系列） 共 3 部 · 缺 2」并可返回系列详情；完整系列 Handover Trilogy 3/3 显示「已完整」；控制台 0 报错、浏览器 0 次直连 image.tmdb.org；缺失项缓存图与系列背景图经 image.php 返回 200 image/jpeg。
+  - 自动刷新单测（2026-12-19）：本地 Node 夹具 + mock TMDB 验证 refreshPaths(collectionRefresh) 刮削新电影 101 加入系列 600（新建系列、下载 5 张图、parts 与同步记录落库、电影目录文件未增加）；再次刷新复用缓存图片 0 下载；重选刮削为无合集 103 清理孤立同步记录并保留仍被 m2/102 引用的系列（缺失 2→3）；最后成员离开后系列 600 与缓存目录被剪除；电影 TMDB 404 时 refresh 仍成功且 collections 记录 ok:false；合集详情 500 与无 TMDB Key 返回 ok:false 不影响已有数据。
+  - 本地 PHP 假引擎接线测试：manage.php 对 item_rescrape（电影）/ scrape_rename（电影）的 refresh 配置带 collectionRefresh=true、tmdbKey、language=zh-CN；剧集刮削不带 collectionRefresh。
+  - 目录删除后系列清理单测（2026-12-19）：本地夹具 + `runScan` 两部电影（tmdb 101/102）均属系列 600（parts 101/102/999，缺失 1）；删除 101 目录后重新扫描 -> items 移除 101、孤立同步记录删除、系列 600 保留、缺失变为 2、缓存保留；再删除 102 目录后重新扫描 -> `collections` / `collection_parts` / `movie_collection_sync` 清零，`data/collections/600` 删除；无同步记录但 items.tmdb_id 命中 part 时 prune 不误删；`refreshMovieCollection` 自动刷新回归通过；`npm run verify` 37 项通过 / 0 失败。
+  - 界面调整后线上浏览器（最新构建）实测：系列页无 .collection-sync-panel、无同步系列/全量刷新按钮、无最后/上次同步文字；统计 227 / 157 / 332（未上映 12）/ 439、卡片 227、有缺失标签 157、搜索 007 命中、详情《耶稣受难记（系列）》2 缺失含未上映双徽章；控制台 0 报错。
+  - `npm run verify`：37 项通过 / 0 失败。
+
+---
+
+## 42. 设置新增「数据库」标签页（2026-12-19）
+
+- 前端：新增 `src/DatabaseTab.tsx`，在设置标签「基本 / 规则 / 类型 / 数据库 / 日志 / 部署探测 / P0 最小链路」中新增「数据库」页（位于「类型」与「日志」之间）；设置页副标题同步加入「数据库」。页面包含三张卡片：
+  - **基本信息**：数据库结构版本（`schema_migrations` 最新版本 + 名称，如 v7 · movie-collections）、SQLite 版本、全部迁移版本标签（悬停显示应用时间）、`app.db` 路径、主文件大小（格式化 + 字节数，附带 WAL 日志大小）；右上角「刷新」按钮重新拉取；数据库文件不存在时提示先扫描。
+  - **数据表**：显示表总数与总行数；按业务重要顺序展示表（items、episodes、genres、item_genres、people、item_people、pending_items、operations、operation_steps、backups、jobs、collections、collection_parts、movie_collection_sync、genre_map、search_fts、schema_migrations，未知表排在后面）；每张表为可折叠 `<details>`，摘要显示表名、中文说明、行数、字段数；展开后表格列：字段 / 类型 / 约束（主键、NOT NULL、默认值）/ 中文说明；前端内置各表与字段的中文说明映射（覆盖当前全部表字段，未知项回退「—」）；支持搜索框按表名、字段名、类型或中文说明过滤。
+  - **备份**：说明文字 +「立即备份并下载」主按钮（备份中禁用）；创建成功后显示 notice（文件名与大小），自动触发浏览器下载（隐藏 anchor 设置 download 属性），并刷新备份列表与信息；下方展示 `data/backups/db` 中已有备份的表格（文件名、大小、备份时间、下载按钮）；显示备份目录路径；错误（如无数据库文件、引擎失败）显示 error-text。
+- 接口 `public/api/database.php`（全部 action 需登录，顶部 `require_auth()`）：
+  - `GET action=info`：返回 `ok/initialized/exists/path/size/wal_size/total_size/sqlite_version/schema_version/schema_name/migrations/tables/backups/backup_dir`。表列表来自 `sqlite_master`（排除 `sqlite_*` 与 `search_fts_*` 内部影子表，保留 `search_fts` 虚拟表），每表返回 `name/row_count/columns[{name,type,notnull,default,pk}]`；备份列表扫描 `backups/db/app-*.db`（按 mtime 倒序，限制文件名正则）。
+  - **FTS5 兼容回退**：线上 PHP PDO SQLite 未编译 fts5 模块（PRAGMA table_info(search_fts) / SELECT COUNT(*) FROM search_fts 会报 `no such module: fts5`），因此逐表 try/catch：列信息失败时用 `db_parse_virtual_columns()` 解析 `CREATE VIRTUAL TABLE ... USING fts5(...)` 的列定义（跳过 `tokenize=`/`prefix=` 等表级选项；search_fts 另有固定 8 列兜底），行数失败时回退统计 `search_fts_content` 影子表；其余表不受影响。
+  - `POST action=backup`：需 CSRF；校验引擎 bundle 后调用 `engine_exec(['db-backup'], {dataDir})`；成功返回 `{ok, backup:{name,size,created_at}, download_url:'api/database.php?action=download&name=...'}`，失败返回 `backup_failed`。
+  - `GET/HEAD action=download&name=...`：文件名严格匹配 `^app-\d{8}-\d{6}(?:-[0-9a-f]{4,8})?\.db$`（不合法 400），realpath 必须位于 `data/backups/db` 内且为文件（否则 404），流式输出（1MB 分块，`set_time_limit(0)`，清理输出缓冲）：`Content-Type: application/octet-stream`、`Content-Disposition: attachment; filename="..."`、`Content-Length`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`。
+  - 其他方法/未知 action 返回 405/400。
+- 备份引擎：新增 `engine/database.ts`（`dbBackupCommand`）与 `engine/index.ts` 的 `db-backup` 命令：对 `app.db` 执行 `VACUUM INTO 'data/backups/db/app-YYYYMMDD-HHMMSS.db'`（重名追加随机后缀；单引号转义；读取包含 WAL 已提交数据的一致快照并生成紧凑数据库），生成后校验非空与 `SQLite format 3\0` 文件头，失败清理半成品文件；返回 `{ok,name,file,size,createdAt}`。只写 `data/backups/db`，不触碰媒体目录。
+- 验证（2026-12-19）：
+  - 本地 PHP 7.4 内置服务器 + 真实 engine bundle 集成测试通过：未登录 info/backup/download 均 401；登录后 info 返回 schema v7、7 条迁移、SQLite 版本、路径/大小、17 张表（含 search_fts，不含 search_fts_* 影子表）、items 43 列与 tmdb_id/id 主键信息；POST info 405、GET backup 405、缺 CSRF 403、未知 action 400；POST backup 成功创建 `app-*.db` 并返回 download_url，备份文件可被 node:sqlite 打开且包含夹具电影/系列数据；info 备份列表更新；download 200、octet-stream、attachment、字节数与 Content-Length 一致、文件头为 SQLite format 3；非法文件名/traversal 400、不存在备份 404。
+  - 线上浏览器（最新构建，缓存破坏）实测：设置标签为 基本/规则/类型/数据库/日志/部署探测/P0 最小链路；三张卡片 基本信息 / 数据表 / 备份；基本信息显示 v7 · movie-collections、SQLite 3.40.0、迁移 v1~v7、路径 /volume1/homes/wp1998/mediamanager-data/app.db、大小 112 MB（117,014,528 字节）；数据表 17 张 / 226,527 行，items 展开 43 字段及中文说明/约束正确，search_fts 回退显示 8 字段 / 12,772 行；搜索 tmdb 命中 7 张表；点击「立即备份并下载」创建 app-20261219-142707.db（95 MB），显示 notice、捕获下载地址正确、列表出现新备份、按钮恢复；控制台 0 报错。线上下载接口实测 200 application/octet-stream、attachment filename、Content-Length 99,311,616、文件头 SQLite format 3。
+  - `npm run verify`：37 项通过 / 0 失败。
+- 2026-12-19 移除设置「P0 最小链路」标签页：SettingsPage 标签调整为 基本 / 规则 / 类型 / 数据库 / 日志 / 部署探测，副标题改为「连接配置、规则、类型、数据库、日志与部署探测」；前端移除 P0 标签按钮、P0 面板、runP0 状态与 P0Report/P0Step 类型；后端 p0.php 与 engine p0 命令保留但界面不再暴露入口。浏览器实测标签无 P0/最小链路文字、数据库页 3 卡片 17 表正常、控制台 0 报错；npm run verify 37 通过 / 0 失败。
+
+---
+
+## 43. 电影 / 电视剧详情页删除功能（2026-12-19）
+
+- 前端：
+  - `MovieDetailPage.tsx` / `TvDetailPage.tsx` 管理员操作区（detail-nav 右侧）新增 `btn small danger-outline` 按钮「删除电影」/「删除电视剧」，仅登录可见。
+  - `ManageDialogs.tsx` 新增 `ItemDeleteDialog`：打开时 GET `manage.php?action=item_delete_info&itemId=` 读取条目目录、文件/子目录数量与总大小、是否包含视频、数据库关联数量（电影：类型/演职员/所属系列；电视剧：分集/类型/演职员）、`canDelete` 与拒绝原因；红色 danger-box 明确提示「永久删除整个电影/电视剧目录及其全部文件，不会进入备份，不可撤销」并说明同时删除的数据库关联（系列若已无其他库内电影也会清理）；要求输入目录名（`expectedConfirm`，即目录 basename）后「永久删除电影/电视剧」按钮才可用；提交 POST `manage.php` `{action:'item_delete', itemId, confirm}`，成功后关闭弹窗并导航回电影/电视剧列表；失败在弹窗内显示错误；取消/关闭不发送写请求。
+- 接口与引擎：
+  - `public/api/manage.php`：GET actions 增加 `item_delete_info`（需 itemId）；POST actions 增加 `item_delete`（作为 item action 需 itemId，沿用登录 + CSRF + 扫描冲突检查 + manage.lock 串行化，不触发 refresh）。
+  - `engine/manage.ts` 新增 `resolveItemDeleteTarget`、`handleItemDeleteInfo`、`handleItemDelete`：
+    - 校验：item 存在且类型为 movie/tv；`folder_path` 经 `realpath` 位于配置的媒体根目录内，且根类型与条目类型一致（电影在电影根、电视剧在剧集根）；`lstat(rawDir)` 必须是非符号链接目录；目录必须位于对应媒体根目录的顶层（`path.dirname(realDir) === root.root`）；目录内不能包含其他已索引条目（items 按 folder_path / video_path 前缀统计，`id <> 当前条目`）；`confirm` 必须严格等于目录 basename，否则 `confirm_mismatch`。
+    - 文件删除：`fs.rm(dir, {recursive:true, force:false, maxRetries:2})` 永久删除整个条目目录（视频、NFO、字幕、图片、主题曲及目录内其他文件）。
+    - 数据库清理（`BEGIN IMMEDIATE` 单事务）：删除 `episodes`（show_id）、`item_people`、`item_genres`、`search_fts`（doc_id 或 parent_id 为条目 id，覆盖剧集自身与分集文档）、`pending_items`（目录及其子路径）、`items` 行；清理不再被任何条目引用的孤立 `people` 与 `genres`；提交后调用 `pruneCollectionsByLibrary` 清理孤立 `movie_collection_sync`，若该电影所属系列已无任何库内电影则删除系列与 `data/collections/<id>` 缓存，系列仍有其他影片时保留（被删影片自动计为缺失）。
+    - 审计：先创建 `operations(type='manual-delete-item', item_id=条目id)` 与步骤 `action='delete', src=目录`；文件删除或数据库清理失败标记 operation failed 并返回错误（文件删除失败时数据库不动）；成功置 done 并返回 `itemId/itemType/title/deletedPath/dirName/episodesDeleted/prunedCollections/operationId`。
+    - `public/api/logs.php` 操作类型标签新增 `manual-delete-item => 人工删除影视条目`（步骤动作 delete 归类为「删除」）。
+- 安全边界：所有接口需登录，写操作需 CSRF；删除永久且不备份媒体文件（弹窗明确警示），必须输入完整目录名强确认；仅允许媒体根目录顶层、不含其他索引条目的单个条目目录；不会跟随/删除符号链接目标；测试均使用本地夹具或线上只读取消流程，未删除任何真实媒体。
+- 验证（2026-12-19）：
+  - 本地 Node 夹具单测（电影 + 电视剧 + 安全场景）通过：电影信息统计（文件/子目录/大小/类型/演职员/系列）与电视剧（分集/演职员/类型）正确；错误确认名拒绝且不删除；删除电影后整个目录消失、items/item_people/item_genres/search_fts/pending_items 关联清除、孤立人物/类型删除而共享人物/类型保留、仅剩该片的系列 500 与缓存目录剪除而其他系列 600 保留、审计 operation manual-delete-item done + step delete；删除电视剧后目录、条目、全部分集、搜索索引、孤立人物/类型、相关待整理清除，`episodesDeleted=2`；嵌套子目录 `not_top_level`、目录含其他索引条目 `contains_other_items`、不存在条目 `not_found` 均正确拒绝且不删除文件/数据。
+  - 本地 PHP 7.4 + 真实 engine bundle 集成测试通过：未登录 info/delete 401；缺少 itemId 400；GET item_delete 405；info 字段与统计正确；缺 CSRF 403；错误确认名返回 `confirm_mismatch` 且目录仍在；电影删除成功（目录与系列缓存删除、m2 保留、孤立人物/类型删除、空系列剪除、FTS 清理、operation manual-delete-item done）；电视剧删除成功（目录/分集/搜索索引清除、`episodesDeleted=1`）；`logs.php` 返回「人工删除影视条目」标签。
+  - 线上浏览器只读验证（缓存破坏最新构建）：电影《007：大战皇家赌场》详情管理员按钮含「删除电影」，弹窗显示目录、11 个文件 2.2 GB、3 个类型关联、81 条演职员关联、所属系列《007（系列）》提示，输入错误名称按钮禁用、输入完整目录名按钮可用、点击取消关闭；电视剧《1883》详情管理员按钮含「删除电视剧」，弹窗显示 40 个文件 / 1 个子目录 10.1 GB、10 条分集、2 个类型关联、8 条演职员关联，初始按钮禁用、取消关闭；控制台 0 报错。未执行真实删除。
+  - `npm run verify`：37 项通过 / 0 失败。
+- 2026-12-19 仪表盘移除「类型」列表面板：HomePage 删除类型 chip 列表 section（不再在仪表盘展示各类型数量快捷入口）；后端 stats.genres 字段保留兼容；浏览器实测仪表盘仅剩「最近一次扫描详情」「最近加入索引」两个面板、无类型列表、控制台 0 报错；npm run verify 37 通过 / 0 失败。
+
+---
+
+## 44. 电视剧单集视频信息与重新刮削单集（2026-12-19）
+
+- 单集卡片视频信息：
+  - 前端 TvDetailPage 分集卡片（detail-episode-row）新增视频信息条（复用导出的 `MovieMediaInfoBar`，展示分辨率 / 宽高比 / 视频编码 / 音频编码 / 声道），放在单集元信息下方；新增管理员按钮「重新刮削单集」（位于单集标题行右侧）。
+  - 数据来源：`library.php?action=item` 返回的每个 episode 增加 `media_info`（先取 episodes.resolution / audio_codec 回退，再合并 `episode_media` 缓存表字段）；管理员选中某季后前端对缺少完整字段（resolution/aspect/video_codec/audio_codec/channels）的分集自动调用受保护 GET `library.php?action=episode_media&itemId=&ids=ep1,ep2`（每次最多 60 个，未登录 401；游客只显示 DB/NFO 回退信息）。
+  - migration 8 `episode-media-cache`：新增 `episode_media(episode_id PK, show_id, video_path, video_size, video_mtime, media_json, probed_at)` + show_id 索引；以 video_path/size/mtime 校验缓存，视频变化自动重新探测。
+  - 新增 `engine/episodeMedia.ts` 与 `engine/index.ts` 的 `episode-media` 命令：校验电视剧条目与分集归属，调用 `probeMedia(videoPath)`（`/usr/bin/ffmpeg -i`，只读）解析流信息并归一化（分辨率小写、宽高比、视频/音频编码小写、声道 ≤0 视为未知 null）；仅在 ffmpeg 成功或解析到流字段时写缓存，失败/仅文件名回退不缓存；单个分集失败返回 `media[id]=null` + errors，不影响其他分集。
+- 重新刮削单集：
+  - 接口：`manage.php` GET `episode_candidates`（itemId，需登录）、POST `item_episode_rescrape`（itemId/episodeId/tmdbSeason/tmdbEpisode，需登录 + CSRF；作为 item action 不触发 refresh 之外的额外写；成功后自动调用 refresh 定向刷新当前电视剧目录）。
+  - 引擎 `manage.ts` `handleEpisodeCandidates`：读取当前电视剧 tmdb_id（缺失返回 `no_tmdb_id`），`getTv` 获取季列表，按并发 3 拉取各季 `getTvSeason`，合并按季/集排序的全部单集（season/episode/name/original_name/air_date/overview/runtime/rating/votes），单季失败写入 warnings，全部失败报错 `tmdb_failed`。
+  - 引擎 `manage.ts` `handleItemEpisodeRescrape`：校验电视剧与分集归属、目标季/集（季≥0、集≥1）、TMDB Key、剧集 TMDB ID；`getTvEpisode(tmdbId, targetSeason, targetEpisode)` 获取所选单集元数据；**保持本地视频文件与本地 SxxEyy 编号不变**，仅使用所选单集标题/原名/简介/播出日期/评分/票数/时长/剧照与 TMDB 单集 ID 重建 NFO；`buildEpisodeNfo` 扩展支持 `tmdbId`（写入 `<tmdbid>` + `<uniqueid type="tmdb">`）、`watched`/`playCount`，覆盖前保留旧 NFO 的 `<fileinfo>`（`injectFileInfo` 支持 episodedetails）与旧 watched/playcount；NFO 写入前校验 XML、写后复核；覆盖旧 NFO 与缩略图前备份到 `data/backups/<opId>/` 并写 `backups` / `operation_steps`；缩略图下载 w780 到现有缩略图目标（无剧照则不改图，下载失败记录 failed 不阻断 NFO）；审计操作类型 `manual-rescrape-episode`（item_id=episodeId），`logs.php` 标签「重新刮削单集」。
+  - 前端 `EpisodeRescrapeDialog`（ManageDialogs.tsx）：标题「选择剧集」，副标题显示剧名与当前单集；左侧搜索框 + 列表（季 / 集 / 播出时间 / 标题，默认选中与当前单集 SxxEyy 匹配项，高亮选中），右侧显示所选单集标题、原名、播出日期、时长、评分与剧情简介；底部提示「将使用 SxxEyy 元数据覆盖当前单集 SxxEyy」，取消 / 确定重新刮削；支持搜索标题、原名、日期、`S03E01` / `3x01` 等；提交成功后关闭弹窗、显示 notice 并 reload 当前详情（重置分集媒体探测缓存，必要时重新探测）。
+  - 样式：新增 `.detail-episode-rescrape` / `.detail-episode-media` / `.episode-picker-*`（宽弹窗、左右两栏、粘性表头、移动端单列）；DatabaseTab 增加 episode_media 表与字段中文说明（数据表 18 张）。
+- 验证（2026-12-19）：
+  - 本地 Node 夹具 + mock TMDB 单测通过：`episode_candidates` 返回 2 季 3 集按季/集排序；`item_episode_rescrape` 以 S02E01 元数据覆盖本地 S01E01（标题/原名/简介/播出日期/时长/评分/TMDB ID 5555 写入，本地 season/episode 与视频文件不变，旧 watched=true/playcount=2 与 fileinfo h264/aac/2ch 保留，缩略图替换为所选单集剧照，NFO 与缩略图备份 2 条，审计 manual-rescrape-episode done，步骤 2 条）；refreshPaths 后 episodes 数据库行同步为新元数据且 state=ok；错误路径 bad_episode_target / not_found / unsupported_type / no_tmdb_key 正确；`episodeMediaCommand` 文件名回退（1080p/aac、720p）、缺失分集 null+error、手动写入完整缓存后复用返回 1.78/h264/aac/2ch。
+  - 本地 PHP 7.4 + 真实 engine bundle 集成测试通过：公开 item 返回分集 media_info 回退且隐藏内部字段；游客 episode_media 401；管理员探测返回 media 与 errors；写入缓存后 item 合并完整字段；缺少 itemId 400、超过 60 个 400。
+  - 本地 PHP 假引擎接线测试通过：episode_candidates 未登录 401、缺 itemId 400、参数 itemId/tmdbKey/language 透传；item_episode_rescrape 未登录 401、缺 CSRF 403、GET 405、tmdbSeason/tmdbEpisode 数值透传、refresh targets 为 sourcePath 且不附带 collectionRefresh。
+  - 线上 API 与浏览器实测：电视剧《乔治和曼迪的头婚生活》（tmdb 243875，53 集）S03E01 首次 `episode_media` 200（约 0.5s）返回 1080p / 1.78 / h264 / aac（该文件声道解析为 0 归一为 null；抽查《1883》《1923》《24小时》首集声道均为 2），再次 item 请求 media_info 已含缓存完整字段；`episode_candidates` 200（约 2s）返回 55 集无 warnings；浏览器选第 3 季后 S03E01 卡片显示「重新刮削单集」按钮与视频信息条（1080p / 1.78 / H.264 MPEG-4/AVC / AAC），点击打开「选择剧集」弹窗：55 行、默认高亮 S03E01、右侧显示该集简介与 2026-10-08 · 19 分钟 · ★ 7.8 (6)、搜索 S03E02 命中 1 行、取消关闭，控制台 0 报错；未对真实单集提交写操作。
+  - `npm run verify`：37 项通过 / 0 失败。
+- 2026-12-19 单集视频信息改为纯文字：TvDetailPage 移除分集卡片内的 MovieMediaInfoBar 图标条与 .detail-episode-media 容器，改为在 .detail-episode-meta 评分之后按顺序直接显示文字：分辨率、宽高比、视频编码、音频编码、声道（如 1080p / 1.78 / H.264 / AAC / 2.0 声道），不显示任何图标/SVG；无有效值时对应项不显示；导出 MovieDetailPage 的 aspectLabel / videoCodecInfo / audioCodecInfo / channelLayout 复用格式化（电影详情页媒体信息条保持不变）。浏览器实测《乔治和曼迪的头婚生活》S03E01 元信息为「2026-10-08 | 19 分钟 | ★ 7.6 | 1080p | 1.78 | H.264 | AAC」、无 .media-info / SVG；《1883》S01E01 为「2021-12-19 | ★ 7.8 | 1080p | 1.78 | H.264 | AAC | 2.0 声道」；控制台 0 报错；npm run verify 37 通过 / 0 失败。
+
+---
+
+## 45. 主题曲仅电视剧 + 缺失时手动刮削下载（2026-12-19）
+
+- 电影不再有主题曲：
+  - `MovieDetailPage.tsx` 移除 `ThemeRow`（电影详情「文件信息」不再显示「主题曲」行）。
+  - `engine/scan.ts` 电影扫描不再识别 `theme.*`，电影条目 `theme_path` 恒为 null；电视剧扫描识别 `theme.(mp3|flac|m4a|aac|ogg|opus|wav)`（优先 `theme.mp3`，其余按名称排序）。
+  - `public/api/theme.php` 查询限制 `type = 'tv'`，电影 id 一律 404。
+  - 设置「规则」页移除电影主题曲规则，剧集规则/图片主题曲说明更新为仅电视剧支持；DatabaseTab `theme_path` 说明改为「仅电视剧」。
+- 电视剧缺失主题曲时的右侧入口：
+  - `DetailShared.tsx` `ThemeRow` 扩展 `authed` / `onDownload` 属性：有主题曲时保持原样（路径 + ▶/■ 播放按钮）；无主题曲时显示「暂无」，登录管理员在同行右侧看到「手动刮削下载」按钮（`.theme-download-btn` 覆盖 `.kv-action .btn` 的 44px 宽度限制）；游客仅显示「暂无」。
+  - TvDetailPage 持有 `themeDialogOpen` 状态并渲染 `ThemeDownloadDialog`，保存成功后关闭弹窗、显示 notice 并 reload 当前剧集（扫描刷新后 theme_path 更新，可立即试听）。
+- 手动刮削下载弹窗 `ThemeDownloadDialog`（ManageDialogs.tsx）：
+  - 标题「手动刮削主题曲」+ 剧名；模式切换「链接下载」（默认，http/https 音频链接输入框）与「本地上传」（文件选择，accept .mp3/.flac/.m4a/.aac/.ogg/.opus/.wav,audio/*）；提示支持格式与 50MB 限制、保存为剧集目录 `theme.<格式>`、已有主题曲先备份；提交按钮在输入/文件为空时禁用；错误显示在弹窗内。
+  - 链接模式 POST JSON `manage.php {action:'item_set_theme', itemId, url}`；上传模式 multipart `apiUpload` 传 action/itemId/file。
+- 接口与引擎：
+  - `public/api/manage.php`：POST actions 增加 `item_set_theme`（作为 item action，需登录+CSRF+扫描冲突/manage.lock）；字段透传 `url`；multipart 上传扩展到 `item_set_theme`（`uploadKind=theme`，允许 50MB，临时文件 `data/tmp/upload_<hex>.<原扩展名或bin>`，异步清理 24h 前 upload_*，engine 执行后统一 unlink；图片上传逻辑保持 20MB/原行为）；成功后自动 refresh 当前剧集目录并返回 `refresh`。
+  - `engine/manage.ts` `handleItemSetTheme`：仅允许 `row.type === 'tv'`（电影返回 `unsupported_type`）；URL 或 uploadPath 二选一（`bad_source`）；URL 仅允许 http/https（`bad_url`），拒绝 localhost / 回环 / 私有网段 / 链路本地等内网地址，30s 超时，限制 50MB，下载失败 `download_failed`；上传限制 50MB（`upload_too_large`）；按音频魔数识别 MP3（ID3 / MPEG sync）、FLAC、M4A（ftyp）、AAC（ADTS）、OGG/OPUS（OggS，含 OpusHead 或 .opus 提示）、WAV（RIFF/WAVE），无魔数时按扩展名回退，否则 `bad_audio`；保存到剧集目录 `theme.<ext>`（`writeFileAtomic`）；覆盖前备份目录内所有已有 `theme.*` 到 `data/backups/<opId>/` 并写 `backups`；写入成功后删除其他扩展名的旧 theme 文件（写 delete 步骤）；审计操作类型 `manual-set-theme`，`logs.php` 标签「手动刮削主题曲」；返回 `themePath/themeName/source/backupPath/operationId/sourcePath`。
+- 验证（2026-12-19）：
+  - 本地 Node 夹具单测通过：电影 `item_set_theme` 拒绝 `unsupported_type`；URL 下载 MP3 保存 `theme.mp3` 并写审计；上传 FLAC 替换时备份旧 `theme.mp3`、删除旧扩展名、写 write/delete 步骤；ftp/localhost/内网 IP 拒绝 `bad_url`，非音频 `bad_audio`，来源冲突/缺失 `bad_source` 且不破坏已有主题曲；refreshPaths 后电视剧扫描识别 `theme.flac` 写入 theme_path，电影目录中遗留 `theme.mp3` 被忽略为 null，目录仅保留新 theme.flac。
+  - 本地 PHP 7.4 + 真实 engine bundle 集成测试通过：未登录 401；`theme.php` 对电影（即使有 theme_path）与无主题曲电视剧 404；JSON URL 参数透传到引擎（ftp 返回 bad_url）；电影返回 unsupported_type；multipart 缺 CSRF 403；multipart 上传 MP3 成功返回 themeName=theme.mp3/source=upload 且 refresh.ok；文件写入剧集目录、临时 upload_* 清理、refresh 后新条目 theme_path 正确、`theme.php?id=新条目` 返回 200 audio/mpeg 且字节一致；logs 返回「手动刮削主题曲」。
+  - 线上浏览器（最新构建）实测：电影《007：大战皇家赌场》详情无「主题曲」行；有主题曲的《蓝色星球2》显示路径 + ▶ 播放按钮、无手动下载按钮；无主题曲的《蓝色星球3》显示「暂无」且右侧对齐「手动刮削下载」按钮；点击打开「手动刮削主题曲」弹窗，链接下载/本地上传切换、URL 输入框占位、上传文件 accept、提交按钮初始禁用、取消关闭均正常；控制台 0 报错；未提交真实下载/上传。`npm run verify` 37 项通过 / 0 失败。
+- 2026-12-19 主题曲缺失按钮文字简化为「下载」：ThemeRow 右侧按钮由「手动刮削下载」改为「下载」（弹窗标题/功能不变）；浏览器实测《蓝色星球3》主题曲行显示「暂无 | 下载」、按钮右对齐、点击仍打开「手动刮削主题曲」弹窗，0 控制台报错；verify 37。
+- 2026-12-19 单集按钮文字简化为「削刮单集」：TvDetailPage 分集标题行按钮由「重新刮削单集」改为「削刮单集」（弹窗「选择剧集」与功能不变）；浏览器实测按钮文字为「削刮单集」、点击仍打开选择剧集弹窗，0 控制台报错；verify 37。
