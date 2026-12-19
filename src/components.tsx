@@ -44,13 +44,13 @@ export function episodeCode(season: number | null, episode: number | null): stri
   return 'S' + s + 'E' + e;
 }
 
-export function Poster({ path, title, className, version }: { path?: string | null; title: string; className?: string; version?: string | number | null }) {
+export function Poster({ path, title, className, version, width = 320 }: { path?: string | null; title: string; className?: string; version?: string | number | null; width?: number | string }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setFailed(false);
   }, [path]);
   if (path && !failed) {
-    const src = imageUrl(path) + (version != null && version !== '' ? '&v=' + encodeURIComponent(String(version)) : '');
+    const src = imageUrl(path, width) + (version != null && version !== '' ? '&v=' + encodeURIComponent(String(version)) : '');
     return (
       <img
         className={'poster ' + (className || '')}

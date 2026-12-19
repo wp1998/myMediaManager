@@ -275,7 +275,7 @@ export function CollectionDetailPage({ id, refreshKey }: { id: string; refreshKe
   if (!c) return null;
   const parts = data?.parts || [];
   const years = yearRange(c);
-  const heroStyle = c.fanart_path ? { backgroundImage: 'url("' + imageUrl(c.fanart_path) + '")' } : undefined;
+  const heroStyle = c.fanart_path ? { backgroundImage: 'url("' + imageUrl(c.fanart_path, 1600) + '")' } : undefined;
 
   return (
     <div className="page detail-page detail-page-movie">
@@ -286,7 +286,7 @@ export function CollectionDetailPage({ id, refreshKey }: { id: string; refreshKe
       <div className="detail-hero" style={heroStyle}>
         <div className="detail-hero-shade" />
         <div className="detail-hero-inner">
-          <Poster path={c.poster_path} title={c.name} className="detail-poster" />
+          <Poster path={c.poster_path} title={c.name} className="detail-poster" width={400} />
           <div className="detail-info">
             <div className="detail-type">
               <span className="chip">系列电影</span>

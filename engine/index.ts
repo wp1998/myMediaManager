@@ -12,6 +12,7 @@ import { collectionSyncCommand } from './collections';
 import type { CollectionSyncConfig } from './collections';
 import { dbBackupCommand } from './database';
 import { episodeMediaCommand } from './episodeMedia';
+import { imageResizeCommand } from './imageResize';
 import type { ManageConfig } from './manage';
 import { personAvatarCommand } from './avatar';
 import { personScrapeCommand } from './person';
@@ -133,6 +134,19 @@ async function main(): Promise<void> {
       if (!result.ok) process.exitCode = 1;
     } catch (e) {
       process.stdout.write(JSON.stringify({ ok: false, action: 'episode-media', error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'image-resize') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}') as { dataDir?: string; sourcePath?: string; targetWidth?: number | string; cacheKey?: string; ffmpegBin?: string };
+      const result = await imageResizeCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, action: 'image-resize', error: errMsg(e) }));
       process.exitCode = 1;
     }
     return;

@@ -141,7 +141,7 @@ export function MovieDetailPage({ id, refreshKey, authed }: { id: string; refres
   const extra = it.extra || {};
   const warnings = extra.warnings || [];
   const rating = formatRating(it.rating);
-  const heroStyle = it.fanart_path ? { backgroundImage: 'url("' + imageUrl(it.fanart_path) + (imgVer ? '&v=' + imgVer : '') + '")' } : undefined;
+  const heroStyle = it.fanart_path ? { backgroundImage: 'url("' + imageUrl(it.fanart_path, 1600) + (imgVer ? '&v=' + imgVer : '') + '")' } : undefined;
   const backHref = '#/movies';
   const handleManaged = (message: string): void => {
     setPageNotice(message);
@@ -173,7 +173,7 @@ export function MovieDetailPage({ id, refreshKey, authed }: { id: string; refres
       <div className="detail-hero" style={heroStyle}>
         <div className="detail-hero-shade" />
         <div className="detail-hero-inner">
-          <Poster path={it.poster_path} title={it.title} className="detail-poster" version={imgVer} />
+          <Poster path={it.poster_path} title={it.title} className="detail-poster" version={imgVer} width={400} />
           <div className="detail-info">
             <div className="detail-type">
               <span className="chip">电影</span>

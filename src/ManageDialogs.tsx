@@ -1712,7 +1712,7 @@ export function ItemImageDialog({
                       disabled={busy || isCurrent}
                       title={isCurrent ? '当前图片' : '使用本地图片 ' + l.name}
                     >
-                      <img src={imageUrl(l.path)} alt={l.name} loading="lazy" />
+                      <img src={imageUrl(l.path, 240)} alt={l.name} loading="lazy" />
                       <span className="image-pick-meta">
                         <span className="image-pick-name">{l.name}</span>
                         {isCurrent ? <span className="image-pick-badge">当前</span> : <span>{formatSize(l.size)}</span>}

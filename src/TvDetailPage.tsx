@@ -30,7 +30,7 @@ function SeasonPoster({ path, title, version }: { path?: string | null; title: s
       </div>
     );
   }
-  return <img className="poster" src={imageUrl(path) + (version ? '&v=' + version : '')} alt={title + ' 海报'} loading="lazy" onError={() => setFailed(true)} />;
+  return <img className="poster" src={imageUrl(path, 320) + (version ? '&v=' + version : '')} alt={title + ' 海报'} loading="lazy" onError={() => setFailed(true)} />;
 }
 
 function EpisodeImage({ path, title, code, version }: { path?: string | null; title: string; code: string; version?: number }) {
@@ -46,7 +46,7 @@ function EpisodeImage({ path, title, code, version }: { path?: string | null; ti
       </div>
     );
   }
-  return <img className="detail-episode-still" src={imageUrl(path) + (version ? '&v=' + version : '')} alt={title} loading="lazy" onError={() => setFailed(true)} />;
+  return <img className="detail-episode-still" src={imageUrl(path, 400) + (version ? '&v=' + version : '')} alt={title} loading="lazy" onError={() => setFailed(true)} />;
 }
 
 type TvImageDialogState = {
@@ -155,7 +155,7 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
   const extra = it.extra || {};
   const warnings = extra.warnings || [];
   const rating = formatRating(it.rating);
-  const heroStyle = it.fanart_path ? { backgroundImage: 'url("' + imageUrl(it.fanart_path) + (imgVer ? '&v=' + imgVer : '') + '")' } : undefined;
+  const heroStyle = it.fanart_path ? { backgroundImage: 'url("' + imageUrl(it.fanart_path, 1600) + (imgVer ? '&v=' + imgVer : '') + '")' } : undefined;
   const backHref = '#/tv';
   const handleManaged = (message: string): void => {
     setPageNotice(message);
@@ -193,7 +193,7 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
       <div className="detail-hero" style={heroStyle}>
         <div className="detail-hero-shade" />
         <div className="detail-hero-inner">
-          <Poster path={it.poster_path} title={it.title} className="detail-poster" version={imgVer} />
+          <Poster path={it.poster_path} title={it.title} className="detail-poster" version={imgVer} width={400} />
           <div className="detail-info">
             <div className="detail-type">
               <span className="chip">电视剧</span>

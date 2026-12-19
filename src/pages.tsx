@@ -404,7 +404,7 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
                       setSuggestActive(-1);
                     }}
                   >
-                    <Poster path={s.poster_path} title={s.title} className="suggest-poster" />
+                    <Poster path={s.poster_path} title={s.title} className="suggest-poster" width={120} />
                     <span className="suggest-main">
                       <span className="suggest-title">
                         {highlightMatch(s.title, suggestQuery)}

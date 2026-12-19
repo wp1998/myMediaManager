@@ -58,7 +58,7 @@ function CreditCard({ item }: { item: PersonCreditItem }) {
   const rating = formatRating(item.rating);
   return (
     <a className="credit-card" href={'#/' + (item.type === 'tv' ? 'tv/' : 'movie/') + item.id} title={item.title}>
-      <Poster path={item.poster_path} title={item.title} className="credit-poster" />
+      <Poster path={item.poster_path} title={item.title} className="credit-poster" width={160} />
       <div className="credit-card-body">
         <div className="credit-card-title">{item.title}</div>
         <div className="credit-card-sub">
