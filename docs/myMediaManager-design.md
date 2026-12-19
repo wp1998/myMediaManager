@@ -1224,7 +1224,7 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
   - `DetailShared ProductionInfoPanel` 支持 `mediaType` / `productionCompanies` / `networks`：电影显示「制作公司」，电视剧分别显示「制作公司」与「播放平台」，替换原混合「制片公司」。电影详情只显示制作公司、不渲染播放平台。
   - DatabaseTab `items` 字段说明补充 `production_companies`、`networks`。
 - 分类筛选：
-  - LibraryPage 移除「全部状态」下拉、state 读取/写 URL/清除逻辑（后端 `state` 参数保留兼容）；新增原生下拉框：电影库「全部制作公司」（aria-label 制作公司），电视剧库「全部公司 / 平台」（aria-label 公司 / 平台）；选项显示 名称 (数量)，按数量降序、名称升序。
+  - LibraryPage 移除「全部状态」下拉、state 读取/写 URL/清除逻辑（后端 `state` 参数保留兼容）；新增可搜索组合框 `OrgFilterCombobox`：电影库「全部制作公司」（aria-label 制作公司），电视剧库「全部公司 / 平台」（aria-label 公司 / 平台）；触发按钮显示当前选项/占位并带清除 × 与下拉箭头，点击弹出自动聚焦的搜索框与列表（实时按名称大小写不敏感过滤全部选项），选项显示 名称 + 数量（按数量降序、名称升序），当前项带 ✓；未输入关键词时仅渲染前 400 项并在底部提示可搜索全部，输入关键词可命中所有选项；支持 ↑↓/Home/End/Enter/Esc/Tab 键盘操作、点击外部关闭、清除后回到全部；选择后写入 URL `org`，与搜索/类型/年份/排序/分页组合。
   - `library.php?action=facets` 新增 `orgs`：电影统计 `production_companies`；电视剧合并 `production_companies` 与 `networks` 并按条目去重（一部剧同时命中公司/平台只计一次）；旧库列缺失时回退 `extra_json.studios`。
   - `library.php?action=movies|tv` 新增 `org` 参数：以 JSON 编码后的精确元素 LIKE 匹配（ESCAPE 转义）；电影仅匹配 `production_companies`，电视剧匹配 `production_companies OR networks`；与搜索、类型、年份、排序、分页组合；URL 参数 `org`、页面副标题显示当前筛选，清除筛选重置。
 - 线上回填与数据结果（2026-12-19）：
@@ -1234,6 +1234,6 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
 - 验证（2026-12-19）：
   - 本地 Node 夹具 + mock TMDB：migration 9 电影回填与电视剧留空；电影扫描写制作公司；电视剧重扫保留已有分离字段；refreshPaths(companyData) 写新剧；rebuild_nfo / item_rescrape 电影与电视剧写入并返回字段；companies-backfill 分批游标、电影回填、电视剧跳过已填/写入、失败条目记录并留空，循环至 done。
   - 本地 PHP 7.4 集成：item 返回两个数组；facets orgs 合并去重与排序；movies?org 精确匹配（部分名称不命中）、tv?org 公司/平台合并匹配、组合筛选；companies.php 401/403/405/400、CSRF 与参数透传。
-  - 线上浏览器（最新构建）：电影《007：大战皇家赌场》制作信息仅有「制作公司」（Metro-Goldwyn-Mayer / Columbia Pictures / EON Productions / Casino Royale Productions），无「播放平台」；电视剧《老友记》显示「制作公司」与「播放平台 NBC」；电影/电视剧筛选栏均无「全部状态」，电影筛选为 类型/年份/制作公司/排序（3367 项），选 Warner Bros. Pictures 后 URL `#/movies?org=Warner+Bros.+Pictures`、共 121 部、清除筛选恢复 2179；电视剧筛选为 类型/年份/公司 / 平台/排序（738 项），选 Netflix 共 44 部、选 HBO 共 55 部（合并去重），控制台 0 报错。
+  - 线上浏览器（最新构建）：电影《007：大战皇家赌场》制作信息仅有「制作公司」（Metro-Goldwyn-Mayer / Columbia Pictures / EON Productions / Casino Royale Productions），无「播放平台」；电视剧《老友记》显示「制作公司」与「播放平台 NBC」；电影/电视剧筛选栏均无「全部状态」，筛选栏为 类型/年份/公司组合框/排序；电影组合框初始显示 3366 个选项（前 400 项：Warner Bros. Pictures 121、Paramount Pictures 78…），输入关键词实时过滤（如 Warner Bros. Pictures 匹配 1 项、A24 匹配 1 项），Enter/鼠标选择后 URL `#/movies?org=...`、共 121/11 部，× 或列表「全部制作公司」清除恢复 2179；电视剧组合框共 737 个选项（前 400 项：HBO 55、Netflix 44、Apple TV 25…），键盘 ↑↓ + Enter 选 Netflix 共 44 部、直接访问 `#/tv?org=HBO` 共 55 部（合并去重），无匹配关键词显示空提示，Esc/点击外部关闭并恢复焦点，选中项带 ✓，控制台 0 报错。
   - `npm run verify`：37 项通过 / 0 失败。
 

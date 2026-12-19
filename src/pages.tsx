@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import type { FormEvent } from 'react';
 import { apiGet, useFetch } from './api';
 import { DeleteDialog, RenameDialog, ScrapeDialog } from './ManageDialogs';
@@ -219,6 +219,206 @@ function highlightMatch(text: string, query: string) {
 
 const DEFAULT_SORT = 'added';
 const defaultOrderFor = (sort: string): 'asc' | 'desc' => (sort === 'title' ? 'asc' : 'desc');
+
+const ORG_OPTION_LIMIT = 400;
+
+function OrgFilterCombobox({
+  type,
+  value,
+  options,
+  onSelect,
+}: {
+  type: 'movie' | 'tv';
+  value: string;
+  options: Array<{ name: string; count: number }>;
+  onSelect: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(-1);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const listId = 'org-combo-list-' + type;
+  const labelAll = type === 'movie' ? '全部制作公司' : '全部公司 / 平台';
+  const kindLabel = type === 'movie' ? '制作公司' : '公司 / 平台';
+  const trimmedQuery = query.trim();
+  const lowerQuery = trimmedQuery.toLowerCase();
+
+  const filtered = useMemo(() => {
+    if (!lowerQuery) return options;
+    return options.filter((o) => o.name.toLowerCase().includes(lowerQuery));
+  }, [options, lowerQuery]);
+
+  const entries = useMemo(() => {
+    const list = filtered.slice(0, ORG_OPTION_LIMIT).map((o) => ({ name: o.name, label: o.name, count: o.count as number | null }));
+    if (!lowerQuery) list.unshift({ name: '', label: labelAll, count: null });
+    return list;
+  }, [filtered, lowerQuery, labelAll]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setQuery('');
+        setActive(-1);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  const closeCombo = (refocus = false): void => {
+    setOpen(false);
+    setQuery('');
+    setActive(-1);
+    if (refocus) window.setTimeout(() => triggerRef.current?.focus(), 0);
+  };
+
+  const openCombo = (): void => {
+    setQuery('');
+    const idx = entries.findIndex((e) => e.name === value);
+    setActive(idx >= 0 ? idx : 0);
+    setOpen(true);
+  };
+
+  const choose = (name: string): void => {
+    closeCombo(true);
+    if (name !== value) onSelect(name);
+  };
+
+  return (
+    <div className="org-combo" ref={wrapRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className={'input select org-combo-trigger' + (open ? ' open' : '') + (value ? ' has-value' : '')}
+        onClick={() => (open ? closeCombo() : openCombo())}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            if (!open) openCombo();
+          } else if (e.key === 'Escape' && open) {
+            e.preventDefault();
+            closeCombo();
+          }
+        }}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={kindLabel}
+        title={value || labelAll}
+      >
+        <span className="org-combo-value">{value || labelAll}</span>
+        <span className="org-combo-caret" aria-hidden="true">▾</span>
+      </button>
+      {value ? (
+        <button
+          type="button"
+          className="org-combo-clear"
+          aria-label={'清除' + kindLabel + '筛选'}
+          title="清除筛选"
+          onClick={(e) => {
+            e.stopPropagation();
+            closeCombo();
+            if (value) onSelect('');
+          }}
+        >
+          ×
+        </button>
+      ) : null}
+      {open ? (
+        <div className="org-combo-pop">
+          <input
+            ref={inputRef}
+            className="input org-combo-search"
+            type="text"
+            autoComplete="off"
+            placeholder={type === 'movie' ? '搜索制作公司…' : '搜索公司 / 平台…'}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActive(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (entries.length > 0) setActive((i) => (i < 0 || i >= entries.length - 1 ? 0 : i + 1));
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (entries.length > 0) setActive((i) => (i <= 0 || i >= entries.length ? entries.length - 1 : i - 1));
+              } else if (e.key === 'Home') {
+                e.preventDefault();
+                setActive(0);
+              } else if (e.key === 'End') {
+                e.preventDefault();
+                setActive(entries.length > 0 ? entries.length - 1 : -1);
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (active >= 0 && active < entries.length) choose(entries[active].name);
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                closeCombo(true);
+              } else if (e.key === 'Tab') {
+                closeCombo();
+              }
+            }}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={active >= 0 && active < entries.length ? listId + '-opt-' + active : undefined}
+            aria-label={type === 'movie' ? '搜索制作公司' : '搜索公司 / 平台'}
+          />
+          <div className="org-combo-list" id={listId} role="listbox" aria-label={kindLabel}>
+            {entries.length === 0 ? (
+              <div className="org-combo-empty">没有匹配的{kindLabel}，请换个关键词试试</div>
+            ) : (
+              entries.map((e, idx) => {
+                const selected = e.name === value;
+                return (
+                  <button
+                    key={e.name || '__all'}
+                    id={listId + '-opt-' + idx}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    className={'org-combo-option' + (idx === active ? ' active' : '') + (selected ? ' selected' : '')}
+                    onMouseEnter={() => setActive(idx)}
+                    onMouseDown={(ev) => ev.preventDefault()}
+                    onClick={() => choose(e.name)}
+                  >
+                    <span className="org-combo-option-name">
+                      {trimmedQuery ? highlightMatch(e.label, trimmedQuery) : e.label}
+                    </span>
+                    {e.count !== null ? <span className="org-combo-option-count">{e.count}</span> : null}
+                    {selected ? <span className="org-combo-check" aria-hidden="true">✓</span> : null}
+                  </button>
+                );
+              })
+            )}
+          </div>
+          <div className="org-combo-foot">
+            {lowerQuery
+              ? filtered.length > ORG_OPTION_LIMIT
+                ? '匹配 ' + filtered.length + ' 项，仅显示前 ' + ORG_OPTION_LIMIT + ' 项，请输入更精确的关键词'
+                : '匹配 ' + filtered.length + ' 项'
+              : options.length > ORG_OPTION_LIMIT
+                ? '共 ' + options.length + ' 个选项，已显示数量最多的前 ' + ORG_OPTION_LIMIT + ' 项，输入关键词可搜索全部'
+                : '共 ' + options.length + ' 个选项'}
+            {' · '}↑↓ 选择 · Enter 确认 · Esc 关闭
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv'; route: Route; refreshKey: number }) {
   const base = type === 'movie' ? '/movies' : '/tv';
@@ -444,19 +644,12 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
               </option>
             ))}
           </select>
-          <select
-            className="input select filter-org-select"
+          <OrgFilterCombobox
+            type={type}
             value={org}
-            onChange={(e) => go({ org: e.target.value })}
-            aria-label={type === 'movie' ? '制作公司' : '公司 / 平台'}
-          >
-            <option value="">{type === 'movie' ? '全部制作公司' : '全部公司 / 平台'}</option>
-            {(facets.data?.orgs || []).map((o) => (
-              <option key={o.name} value={o.name}>
-                {o.name} ({o.count})
-              </option>
-            ))}
-          </select>
+            options={facets.data?.orgs || []}
+            onSelect={(v) => go({ org: v })}
+          />
           <select
             className="input select"
             value={sort}
