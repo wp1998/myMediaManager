@@ -109,7 +109,7 @@ if ($requestedW > 0) {
             $cacheDir = data_dir() . '/cache/images';
             if (!is_dir($cacheDir)) @mkdir($cacheDir, 0775, true);
             if (is_dir($cacheDir) && is_writable($cacheDir)) {
-                $hash = sha1($norm . '|' . $mtime . '|' . $size . '|' . $targetW . '|v1');
+                $hash = sha1($norm . '|' . $mtime . '|' . $size . '|' . $targetW . '|v2');
                 $webpFile = $cacheDir . '/' . $hash . '.webp';
                 $jpgFile = $cacheDir . '/' . $hash . '.jpg';
                 $serveFile = '';

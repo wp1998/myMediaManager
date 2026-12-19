@@ -106,7 +106,7 @@ export async function apiPostRaw<T>(file: string, body?: unknown, params?: Recor
 
 export function imageUrl(path?: string | null, width?: number | string | null): string {
   if (!path) return '';
-  return BASE + 'image.php?path=' + encodeURIComponent(path) + (width ? '&w=' + encodeURIComponent(String(width)) : '');
+  return BASE + 'image.php?path=' + encodeURIComponent(path) + (width ? '&w=' + encodeURIComponent(String(width)) : '') + '&iv=2';
 }
 
 export function themeUrl(id: string): string {
