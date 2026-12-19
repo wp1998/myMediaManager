@@ -1996,6 +1996,7 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
   gap: 14px;
   flex: 1 1 auto;
   min-height: 0;
+  align-items: start;
 }
 .episode-picker-left { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
 .episode-picker-search { flex: 0 0 auto; }
@@ -2004,8 +2005,10 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
   border-radius: 8px;
   background: var(--c-10-15-22-0_35);
   overflow-y: auto;
-  max-height: 420px;
-  min-height: 220px;
+  height: 440px;
+  max-height: none;
+  min-height: 0;
+  flex: 0 0 auto;
 }
 .episode-picker-head,
 .episode-picker-row {
@@ -2055,7 +2058,9 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
   background: var(--panel-2);
   padding: 12px 14px;
   overflow-y: auto;
-  max-height: 460px;
+  height: 440px;
+  max-height: none;
+  box-sizing: border-box;
 }
 .episode-picker-preview-title { font-size: 14px; font-weight: 650; color: var(--c-eaf2fb); line-height: 1.5; word-break: break-word; }
 .episode-picker-preview-meta { margin-top: 6px; font-size: 12px; color: var(--muted); }
@@ -2063,8 +2068,8 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
 
 @media (max-width: 760px) {
   .episode-picker-layout { grid-template-columns: 1fr; }
-  .episode-picker-list { max-height: 260px; }
-  .episode-picker-right { max-height: 220px; }
+  .episode-picker-list,
+  .episode-picker-right { height: 260px; max-height: none; }
 }
 
 /* ---------- Scrape dialog ---------- */
