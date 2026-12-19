@@ -74,9 +74,27 @@ require_csrf();
 $body = request_json();
 if (isset($body['action']) && is_string($body['action']) && trim($body['action']) === 'clear_cache') {
     $cleared = web_cache_clear();
-    json_out(['ok' => true, 'cleared' => $cleared, 'cache' => web_cache_stats()]);
+    $settings = load_settings();
+    json_out(['ok' => true, 'cleared' => $cleared, 'cache' => web_cache_stats(), 'site' => site_payload($settings)]);
 }
 $settings = load_settings();
+
+if (array_key_exists('site_title', $body) && is_string($body['site_title'])) {
+    $title = trim($body['site_title']);
+    if ($title === '') $title = 'myMediaManager';
+    if (mb_strlen($title) > 80) json_error('网站标题不能超过 80 个字符', 200, 'bad_title');
+    $settings['site_title'] = $title;
+}
+if (array_key_exists('site_description', $body) && is_string($body['site_description'])) {
+    $desc = trim($body['site_description']);
+    if (mb_strlen($desc) > 300) json_error('网站介绍不能超过 300 个字符', 200, 'bad_description');
+    $settings['site_description'] = $desc;
+}
+if (array_key_exists('site_footer', $body) && is_string($body['site_footer'])) {
+    $footer = trim($body['site_footer']);
+    if (mb_strlen($footer) > 300) json_error('底部说明不能超过 300 个字符', 200, 'bad_footer');
+    $settings['site_footer'] = $footer;
+}
 
 if (array_key_exists('tmdb_key', $body) && is_string($body['tmdb_key'])) {
     $settings['tmdb_key'] = trim($body['tmdb_key']);
@@ -114,4 +132,4 @@ if (isset($body['new_password']) && is_string($body['new_password']) && $body['n
 if (!save_settings($settings)) {
     json_error('保存设置失败：数据目录不可写', 200, 'save_failed');
 }
-json_out(['ok' => true, 'settings' => masked_settings($settings)]);
+json_out(['ok' => true, 'settings' => masked_settings($settings), 'site' => site_payload($settings)]);

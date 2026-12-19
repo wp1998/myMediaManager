@@ -8,7 +8,7 @@ import { PersonDetailPage } from './PersonDetailPage';
 import { CollectionDetailPage, CollectionsPage } from './CollectionsPage';
 import SettingsPage from './SettingsPage';
 import { navigate, useRoute } from './router';
-import type { Job } from './types';
+import type { Job, SiteInfo } from './types';
 
 function NavLink({ href, label, active, badge }: { href: string; label: string; active: boolean; badge?: number }) {
   return (
@@ -19,7 +19,7 @@ function NavLink({ href, label, active, badge }: { href: string; label: string; 
   );
 }
 
-function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
+function LoginPage({ onLoggedIn, siteTitle }: { onLoggedIn: () => void; siteTitle?: string }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,7 +46,7 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
   return (
     <div className="center-page">
       <form className="login-card" onSubmit={submit}>
-        <div className="brand">myMediaManager</div>
+        <div className="brand">{siteTitle || 'myMediaManager'}</div>
         <div className="subtitle">NAS 媒体库管理 · 请登录</div>
         <label className="field-label" htmlFor="pw">访问密码</label>
         <input
@@ -86,10 +86,12 @@ function Shell({
   authed,
   onLoggedIn,
   onLogout,
+  site,
 }: {
   authed: boolean;
   onLoggedIn: () => void;
   onLogout: () => void;
+  site: SiteInfo;
 }) {
   const route = useRoute();
   const [scanJob, setScanJob] = useState<Job | null>(null);
@@ -322,14 +324,14 @@ function Shell({
     page = authed ? (
       <PendingPage route={route} refreshKey={refreshKey} onManaged={handleManaged} onDialogActive={handleDialogActive} />
     ) : (
-      <LoginPage onLoggedIn={onLoggedIn} />
+      <LoginPage onLoggedIn={onLoggedIn} siteTitle={site.title} />
     );
   } else if (route.path === '/search') {
     page = <SearchPage route={route} refreshKey={refreshKey} />;
   } else if (route.path === '/settings') {
-    page = authed ? <SettingsPage /> : <LoginPage onLoggedIn={onLoggedIn} />;
+    page = authed ? <SettingsPage /> : <LoginPage onLoggedIn={onLoggedIn} siteTitle={site.title} />;
   } else if (route.path === '/login') {
-    page = authed ? <HomePage refreshKey={refreshKey} authed={authed} /> : <LoginPage onLoggedIn={() => { onLoggedIn(); navigate('/'); }} />;
+    page = authed ? <HomePage refreshKey={refreshKey} authed={authed} /> : <LoginPage onLoggedIn={() => { onLoggedIn(); navigate('/'); }} siteTitle={site.title} />;
   } else {
     page = (
       <div className="page">
@@ -346,7 +348,12 @@ function Shell({
     <div className="app">
       <header className="topbar">
         <div className="topbar-left">
-          <a className="brand" href="#/">myMediaManager</a>
+          <div className="brand-block">
+            <a className="brand" href="#/">{site.title || 'myMediaManager'}</a>
+            {site.description ? (
+              <span className="brand-desc" title={site.description}>{site.description}</span>
+            ) : null}
+          </div>
           <nav className="nav">
             <NavLink href="#/" label="主页" active={route.path === '/'} />
             <NavLink href="#/movies" label="电影" active={route.path === '/movies' || route.path.startsWith('/movie/') || (route.path.startsWith('/item/mv_'))} />
@@ -442,12 +449,14 @@ function Shell({
         ) : null}
         {page}
       </main>
+      {site.footer ? <footer className="site-footer">{site.footer}</footer> : null}
     </div>
   );
 }
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null);
+  const [site, setSite] = useState<SiteInfo>({ title: 'myMediaManager', description: '', footer: '' });
 
   useEffect(() => {
     let alive = true;
@@ -458,13 +467,28 @@ export default function App() {
       .catch(() => {
         if (alive) setAuthed(false);
       });
+    apiGet<{ ok: boolean; site?: SiteInfo }>('site.php')
+      .then((r) => {
+        if (alive && r.site) setSite(r.site);
+      })
+      .catch(() => undefined);
+    const onSiteUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<SiteInfo>).detail;
+      if (detail && typeof detail.title === 'string') setSite(detail);
+    };
     const onUnauthorized = () => setAuthed(false);
     window.addEventListener('mm-unauthorized', onUnauthorized);
+    window.addEventListener('mm-site-updated', onSiteUpdated);
     return () => {
       alive = false;
       window.removeEventListener('mm-unauthorized', onUnauthorized);
+      window.removeEventListener('mm-site-updated', onSiteUpdated);
     };
   }, []);
+
+  useEffect(() => {
+    document.title = site.title || 'myMediaManager';
+  }, [site.title]);
 
   const doLogout = useCallback(async () => {
     await logout();
@@ -474,5 +498,5 @@ export default function App() {
   if (authed === null) {
     return <div className="center-page">正在检查登录状态...</div>;
   }
-  return <Shell authed={authed} onLoggedIn={() => setAuthed(true)} onLogout={() => void doLogout()} />;
+  return <Shell authed={authed} onLoggedIn={() => setAuthed(true)} onLogout={() => void doLogout()} site={site} />;
 }

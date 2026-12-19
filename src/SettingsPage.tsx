@@ -4,7 +4,7 @@ import { apiGet, apiPost, useFetch } from './api';
 import { ErrorBox, Loading, Pagination, formatSize } from './components';
 import { GenresTab } from './GenresTab';
 import { DatabaseTab } from './DatabaseTab';
-import type { CacheInfo, Check, CheckStatus, LogCategory, LogEntry, LogsData, ProbeData, SettingsInfo, SettingsResponse } from './types';
+import type { CacheInfo, Check, CheckStatus, LogCategory, LogEntry, LogsData, ProbeData, SettingsInfo, SettingsResponse, SiteInfo } from './types';
 
 const GROUP_LABELS: Record<string, string> = {
   php: 'PHP 环境',
@@ -46,12 +46,41 @@ export default function SettingsPage() {
   const [cacheBusy, setCacheBusy] = useState(false);
   const [cacheMessage, setCacheMessage] = useState('');
   const [cacheError, setCacheError] = useState('');
+  const [siteTitle, setSiteTitle] = useState('myMediaManager');
+  const [siteDescription, setSiteDescription] = useState('');
+  const [siteFooter, setSiteFooter] = useState('');
+  const [siteSaving, setSiteSaving] = useState(false);
+  const [siteMessage, setSiteMessage] = useState('');
 
   useEffect(() => {
     if (settings) {
       setJellyfinUrl(settings.jellyfin_url || 'http://192.168.1.37:8096');
+      setSiteTitle(settings.site_title ?? 'myMediaManager');
+      setSiteDescription(settings.site_description ?? '');
+      setSiteFooter(settings.site_footer ?? '');
     }
   }, [settings]);
+
+  async function saveSiteInfo(e: FormEvent) {
+    e.preventDefault();
+    if (siteSaving) return;
+    setSiteSaving(true);
+    setSiteMessage('保存中...');
+    try {
+      const r = await apiPost<{ ok: boolean; settings: SettingsInfo; site?: SiteInfo }>('settings.php', {
+        site_title: siteTitle.trim(),
+        site_description: siteDescription.trim(),
+        site_footer: siteFooter.trim(),
+      });
+      setSiteMessage('网站信息已保存');
+      if (r.site) window.dispatchEvent(new CustomEvent<SiteInfo>('mm-site-updated', { detail: r.site }));
+      settingsQuery.reload();
+    } catch (err) {
+      setSiteMessage('保存失败：' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setSiteSaving(false);
+    }
+  }
 
   async function saveSettings(e: FormEvent) {
     e.preventDefault();
@@ -156,6 +185,55 @@ export default function SettingsPage() {
 
       {tab === 'connection' ? (
         <>
+        <section className="panel">
+          <div className="panel-head"><h2>网站信息</h2><span className="hint">显示在网站顶部与页脚</span></div>
+          <form onSubmit={saveSiteInfo} className="settings-grid">
+            <div className="field site-field-full">
+              <label className="field-label" htmlFor="site-title">网站标题</label>
+              <input
+                id="site-title"
+                className="input"
+                value={siteTitle}
+                onChange={(e) => setSiteTitle(e.target.value)}
+                placeholder="myMediaManager"
+                maxLength={80}
+                disabled={siteSaving}
+              />
+            </div>
+            <div className="field site-field-full">
+              <label className="field-label" htmlFor="site-description">网站介绍</label>
+              <textarea
+                id="site-description"
+                className="input site-textarea"
+                rows={2}
+                value={siteDescription}
+                onChange={(e) => setSiteDescription(e.target.value)}
+                placeholder="显示在网站标题下方（可留空）"
+                maxLength={300}
+                disabled={siteSaving}
+              />
+            </div>
+            <div className="field site-field-full">
+              <label className="field-label" htmlFor="site-footer">底部说明</label>
+              <textarea
+                id="site-footer"
+                className="input site-textarea"
+                rows={2}
+                value={siteFooter}
+                onChange={(e) => setSiteFooter(e.target.value)}
+                placeholder="显示在页面最底部（可留空）"
+                maxLength={300}
+                disabled={siteSaving}
+              />
+            </div>
+            <div className="field actions">
+              <button className="btn primary" type="submit" disabled={siteSaving}>
+                {siteSaving ? '保存中...' : '保存网站信息'}
+              </button>
+              {siteMessage ? <span className="hint">{siteMessage}</span> : null}
+            </div>
+          </form>
+        </section>
         <section className="panel">
           <div className="panel-head"><h2>安全访问</h2><span className="hint">默认密码 mediamanager，请尽快修改</span></div>
           <form onSubmit={savePassword} className="settings-grid">

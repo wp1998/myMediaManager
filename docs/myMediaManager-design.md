@@ -1182,3 +1182,26 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
   - 线上浏览器（最新构建）实测：「基本」标签页面板顺序为 安全访问 / 连接设置 / 缓存；缓存卡片初始显示目录 `/volume1/homes/wp1998/mediamanager-data/cache/images`、3 MB（3,640,970 字节 · 169 个文件）、清理缓存按钮可用；确认后显示「已清理缓存：169 个文件，释放 3 MB」，卡片变为 0 B / 0 文件、按钮禁用、SMB 检查缓存目录 0 文件；随后重新生成一张 w=500 海报 WebP（25,766 字节）后卡片显示 25 KB（25,766 字节 · 1 个文件）、按钮恢复可用；控制台 0 报错。
   - `npm run verify`：37 项通过 / 0 失败。
 - 2026-12-19 设置-基本缓存卡片样式调整：清理缓存按钮由 `btn small` 改为与上方卡片一致的 `btn primary` 主按钮样式；说明文字移至按钮下方（顺序：缓存目录/大小 → 提示消息 → 按钮 → 说明文字），`.cache-note` 上边距 8px、`.cache-actions` 上边距 10px。浏览器实测按钮 class 为 `btn primary`（与连接设置按钮一致）、说明文字位于按钮下方，控制台 0 报错；verify 37。
+
+---
+
+## 48. 设置-基本新增网站信息卡片（2026-12-19）
+
+- 前端 `SettingsPage.tsx`「基本」标签页第一张卡片改为「网站信息」（顺序：网站信息 / 安全访问 / 连接设置 / 缓存）：
+  - 字段：网站标题（input，maxLength 80，空值保存回退 myMediaManager）、网站介绍（textarea，maxLength 300，可留空）、底部说明（textarea，maxLength 300，可留空）；卡片副标题「显示在网站顶部与页脚」；
+  - 底部主按钮「保存网站信息」（btn primary），保存中禁用；成功提示「网站信息已保存」，失败显示原因；成功后 dispatch `mm-site-updated` 自定义事件并 reload 设置数据。
+  - 新增 `.brand-block` / `.brand-desc` / `.site-footer` / `.site-field-full` / `.site-textarea` 样式；底部说明使用 `white-space: pre-line` 支持换行；窄屏下介绍最大宽度 170px。
+- 后端与持久化：
+  - `bootstrap.php` `default_settings()` 增加 `site_title='myMediaManager'`、`site_description=''`、`site_footer=''`；新增 `site_payload()`（标题为空回退 myMediaManager）；`masked_settings()` 返回三项站点字段。
+  - 新增公开只读接口 `public/api/site.php`（仅 GET，POST 405）：返回 `{ok:true, site:{title,description,footer}}`，不含任何敏感设置。
+  - `settings.php` POST 接受 `site_title` / `site_description` / `site_footer`（trim；长度限制 80/300/300，超出返回 bad_title/bad_description/bad_footer；标题为空回退 myMediaManager），保存后响应附带 `site`；clear_cache 响应也附带 site；仍保持登录 + CSRF。
+- 前端全局展示 `App.tsx`：
+  - App 挂载时请求 `site.php` 初始化站点信息，并监听 `mm-site-updated` 实时更新；同步设置 `document.title`；
+  - 顶部品牌区改为标题 + 介绍（`.brand-desc`，单行省略、悬停 title 显示完整介绍）；登录页品牌也使用网站标题；
+  - 页面底部在配置了底部说明时渲染 `footer.site-footer`（支持换行），留空则不显示；
+  - 类型 `SiteInfo` / `SiteResponse` 与 `SettingsInfo` 站点字段已同步。
+- 验证（2026-12-19）：
+  - 本地 PHP 7.4 测试通过：site.php 默认返回 myMediaManager/空/空、POST 405；未登录 settings 401；登录 GET 含站点字段；保存缺 CSRF 403；保存 trim 后标题/介绍/底部说明（含换行）成功且 site.php 立即更新；空标题回退 myMediaManager；标题 >80 / 介绍 >300 / 底部 >300 分别返回 bad_title / bad_description / bad_footer；clear_cache 回归正常。
+  - 线上浏览器（最新构建）实测：基本页首张卡片为「网站信息」，字段默认 myMediaManager / 空 / 空；通过界面保存「测试影视库 / 家庭媒体库测试介绍 / 底部说明测试 © 2026」后，顶栏标题、标题下介绍、页面底部说明与浏览器标题立即更新，进入电影列表页仍保持；控制台 0 报错；随后通过 API 恢复原值，重新加载设置页确认字段恢复 myMediaManager/空/空、顶栏标题 myMediaManager、无介绍/底部说明，面板顺序为 网站信息 / 安全访问 / 连接设置 / 缓存。
+  - `npm run verify`：37 项通过 / 0 失败。
+

@@ -38,6 +38,19 @@ function default_settings(): array
         'roots' => ['movie' => '/volume1/电影', 'tv' => '/volume1/电视剧'],
         'node_bin' => '/usr/local/bin/node',
         'probe_file' => '',
+        'site_title' => 'myMediaManager',
+        'site_description' => '',
+        'site_footer' => '',
+    ];
+}
+
+function site_payload(array $settings): array
+{
+    $title = trim((string)($settings['site_title'] ?? ''));
+    return [
+        'title' => $title !== '' ? $title : 'myMediaManager',
+        'description' => (string)($settings['site_description'] ?? ''),
+        'footer' => (string)($settings['site_footer'] ?? ''),
     ];
 }
 
@@ -303,5 +316,8 @@ function masked_settings(array $settings): array
         'roots' => $settings['roots'],
         'node_bin' => (string)($settings['node_bin'] ?? ''),
         'probe_file' => (string)($settings['probe_file'] ?? ''),
+        'site_title' => (string)($settings['site_title'] ?? 'myMediaManager'),
+        'site_description' => (string)($settings['site_description'] ?? ''),
+        'site_footer' => (string)($settings['site_footer'] ?? ''),
     ];
 }

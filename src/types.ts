@@ -106,10 +106,22 @@ export interface CacheInfo {
   size: number;
 }
 
+export interface SiteInfo {
+  title: string;
+  description: string;
+  footer: string;
+}
+
+export interface SiteResponse {
+  ok: boolean;
+  site?: SiteInfo;
+}
+
 export interface SettingsResponse {
   ok: boolean;
   settings: SettingsInfo;
   cache?: CacheInfo;
+  site?: SiteInfo;
 }
 
 export interface SettingsInfo {
@@ -120,6 +132,9 @@ export interface SettingsInfo {
   roots: { movie: string; tv: string };
   node_bin: string;
   probe_file: string;
+  site_title?: string;
+  site_description?: string;
+  site_footer?: string;
 }
 
 export interface ProbeData {
