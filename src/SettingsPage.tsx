@@ -256,9 +256,6 @@ export default function SettingsPage() {
               ) : '—'}
             </dd>
           </dl>
-          <div className="hint cache-note">
-            仅清理网页显示的缩略图缓存，不影响原图、媒体文件、数据库与备份；清理后访问页面会自动重新生成。
-          </div>
           {cacheError ? <div className="error-text">{cacheError}</div> : null}
           {cacheMessage ? (
             <div className="notice-box">
@@ -269,13 +266,16 @@ export default function SettingsPage() {
           <div className="cache-actions">
             <button
               type="button"
-              className="btn small"
+              className="btn primary"
               onClick={() => void clearCache()}
               disabled={cacheBusy || !cache || cache.files === 0}
             >
               {cacheBusy ? '清理中...' : '清理缓存'}
             </button>
             {cache && cache.files === 0 ? <span className="hint">当前没有缓存文件</span> : null}
+          </div>
+          <div className="hint cache-note">
+            仅清理网页显示的缩略图缓存，不影响原图、媒体文件、数据库与备份；清理后访问页面会自动重新生成。
           </div>
         </section>
         </>

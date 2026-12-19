@@ -1924,8 +1924,8 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
 /* ---------- Settings: database ---------- */
 
 .db-tab { display: flex; flex-direction: column; gap: 16px; }
-.cache-note { margin: 10px 0 8px; line-height: 1.6; }
-.cache-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cache-note { margin: 8px 0 0; line-height: 1.6; }
+.cache-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .db-kv { grid-template-columns: 96px minmax(0, 1fr); }
 .db-version { color: var(--c-eaf2fb); font-weight: 650; }
 .db-migrations { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
