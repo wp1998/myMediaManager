@@ -54,6 +54,7 @@ $opLabels = [
     'manual-rescrape-episode' => '重新刮削单集',
     'manual-set-image' => '更换封面/同人画',
     'manual-set-theme' => '手动刮削主题曲',
+    'normalize-season-dirs' => '季目录规范化',
 ];
 
 $counts = ['all' => 0, 'add' => 0, 'modify' => 0, 'delete' => 0];

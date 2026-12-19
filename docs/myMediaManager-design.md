@@ -1237,3 +1237,28 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
   - 线上浏览器（最新构建）：电影《007：大战皇家赌场》制作信息仅有「制作公司」（Metro-Goldwyn-Mayer / Columbia Pictures / EON Productions / Casino Royale Productions），无「播放平台」；电视剧《老友记》显示「制作公司」与「播放平台 NBC」；电影/电视剧筛选栏均无「全部状态」，筛选栏为 类型/年份/公司组合框/排序；电影组合框初始显示 3366 个选项（前 50 项：Warner Bros. Pictures 121、Paramount Pictures 78…），输入关键词实时过滤（如 Warner Bros. Pictures 匹配 1 项、A24 匹配 1 项），Enter/鼠标选择后 URL `#/movies?org=...`、共 121/11 部，× 或列表「全部制作公司」清除恢复 2179；电视剧组合框共 737 个选项（前 50 项：HBO 55、Netflix 44、Apple TV 25…），键盘 ↑↓ + Enter 选 Netflix 共 44 部、直接访问 `#/tv?org=HBO` 共 55 部（合并去重），无匹配关键词显示空提示，Esc/点击外部关闭并恢复焦点，选中项带 ✓，控制台 0 报错。
   - `npm run verify`：37 项通过 / 0 失败。
 
+---
+
+## 50. 电视剧季目录命名规范化（2026-12-19）
+
+- 目标：把电视剧目录中命名不规范的季目录（如 `season 1`、`S01`、`S04`）统一为 `Season N`，同时保证媒体文件不丢失、索引路径同步、写操作有审计。
+- 新增引擎命令（`engine/seasonDirs.ts` + `engine/index.ts` 注册 `normalize-season-dirs`）：
+  - 输入 `{ dataDir, roots: { tv }, apply }`；默认 `apply=false` 为 dry-run（只返回计划，不改文件与数据库）。
+  - 遍历数据库中电视剧根目录下的剧集目录，识别匹配 `^(?:season|s)\s*(\d{1,2})$` 且不等于 `Season N` 的子目录。
+  - 目标 `Season N` 不存在：重命名并校验新目录名（大小写不敏感文件系统上必要时两步临时改名）。
+  - 目标 `Season N` 已存在：仅当源目录无子目录、且与目标目录（大小写不敏感）无同名文件冲突时，把源目录文件逐个无损移入目标目录（失败时回滚已移动文件），再移除空源目录并记录审计；存在冲突或同一季有多个不规范目录且无标准目录时跳过并报告原因。
+  - 写审计：每个受影响剧集一条 `operations`（type=`normalize-season-dirs`，item_id=剧集 id），步骤记录 `rename` / `move` / `delete`；`public/api/logs.php` 操作类型映射为「季目录规范化」。
+  - 重命名/合并后只调用 `refreshPaths` 定向刷新受影响剧集（更新 episodes 的 video_path/image_path/nfo_path/extra_json.season_dir、items.extra_json.seasons[].dir、FTS），不触发全库扫描。
+  - 同时检测数据库中仍引用不规范季目录的剧集（文件系统已改名但索引未刷新）并纳入定向刷新，如 `塔尔萨之王 (2022)` 的 `Season 2`。
+- 新增受保护接口 `public/api/seasons.php`：仅 POST + 登录 + CSRF；`action:'normalize'`，默认 dry-run，`apply:true` 才执行；apply 时检查 `scan.lock`（409 scan_running）与 `manage.lock`（409 manage_busy），透传 `roots` 调用引擎 `normalize-season-dirs`（超时 300s）。
+- 线上执行结果（2026-12-19）：
+  - 执行前先通过 `database.php?action=backup` 备份数据库：`app-20261219-194642.db`。
+  - dry-run：318 部剧集，识别 25 个不规范季目录：24 个重命名 + 1 个合并，0 跳过。
+  - apply：24 个 `season N`/`S01`/`S04` 等重命名为 `Season N`；`初来乍到 (2015)` 已有 `Season 1`，将 `S01` 内 2 个图片文件（无视频）无损并入 `Season 1`（41 个文件）并移除 `S01`；14 部剧集生成 14 条 done 审计（24 rename / 2 move / 1 delete），定向刷新 14 部剧集（耗时约 6.2s）。
+  - 第二次执行：0 重命名/0 合并，仅检测到 `塔尔萨之王 (2022)` 索引仍为 `season 2`，定向刷新后修正为 `Season 2`。
+  - 最终状态：318 个剧集目录、879 个季目录全部为 `Season N`（原 880 个含 `S01` 合并后少 1 个）；数据库 879 条 seasons 记录全部标准；10274 集路径与 season_dir 无旧命名；14 部受影响剧集 1745 个视频/图片/NFO 路径全部存在；媒体库计数不变（电影 2179 / 剧集 318 / 分集 10274 / FTS 12771 / 待整理 0）。
+- 验证（2026-12-19）：
+  - 本地 Node 夹具：dry-run 不改文件/DB；重命名（含大小写差异）、合并无冲突文件、同名冲突跳过、同季多个不规范目录跳过、审计步骤与状态、refresh 后 episodes/extra_json 路径更新、二次执行幂等、陈旧 DB 索引检测与定向刷新。
+  - 本地 PHP 集成：`seasons.php` 未登录 401、GET 405、缺 CSRF 403、未知 action 400、dry-run 与 apply 参数透传、`scan.lock` 时 409。
+  - 线上：dry-run/apply/二次 apply 与只读 DB/文件系统校验通过；浏览器打开《初来乍到》《Slow Horses》《塔尔萨之王》详情页正常，控制台 0 报错；`npm run verify` 37 项通过 / 0 失败。
+
