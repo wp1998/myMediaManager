@@ -1131,3 +1131,4 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
 - 2026-12-19 主题曲缺失按钮文字简化为「下载」：ThemeRow 右侧按钮由「手动刮削下载」改为「下载」（弹窗标题/功能不变）；浏览器实测《蓝色星球3》主题曲行显示「暂无 | 下载」、按钮右对齐、点击仍打开「手动刮削主题曲」弹窗，0 控制台报错；verify 37。
 - 2026-12-19 单集按钮文字简化为「削刮单集」：TvDetailPage 分集标题行按钮由「重新刮削单集」改为「削刮单集」（弹窗「选择剧集」与功能不变）；浏览器实测按钮文字为「削刮单集」、点击仍打开选择剧集弹窗，0 控制台报错；verify 37。
 - 2026-12-19 「选择剧集」弹窗列表高度固定并与右侧信息框等高：`.episode-picker-layout` 设置 `align-items: start`，`.episode-picker-list` 与 `.episode-picker-right` 均固定 `height: 440px; max-height: none`（右侧 `box-sizing: border-box`），不再随条目数量伸缩；移动端两者同为 260px。浏览器实测《乔治和曼迪的头婚生活》弹窗全量 55 行时列表/右侧均 440px，搜索过滤为 1 行时两者仍为 440px；控制台 0 报错；verify 37。
+- 2026-12-19 修正「选择剧集」弹窗对齐：列表与右侧信息框不仅等高（440px）且上下边在同一水平线；`.episode-picker-search` 固定高度 38px（加左列 gap 8px），`.episode-picker-right` 增加 `margin-top: 46px` 使顶部与列表顶部对齐（移动端 margin-top 归零）。浏览器实测列表/右侧 top 与 bottom 差值均为 0px，搜索过滤为 1 行时仍对齐；控制台 0 报错；verify 37。

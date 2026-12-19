@@ -1999,7 +1999,7 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
   align-items: start;
 }
 .episode-picker-left { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
-.episode-picker-search { flex: 0 0 auto; }
+.episode-picker-search { flex: 0 0 auto; height: 38px; }
 .episode-picker-list {
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -2061,6 +2061,8 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
   height: 440px;
   max-height: none;
   box-sizing: border-box;
+  /* 与左侧列表顶部对齐：搜索框固定 38px + 左列 gap 8px */
+  margin-top: 46px;
 }
 .episode-picker-preview-title { font-size: 14px; font-weight: 650; color: var(--c-eaf2fb); line-height: 1.5; word-break: break-word; }
 .episode-picker-preview-meta { margin-top: 6px; font-size: 12px; color: var(--muted); }
@@ -2070,6 +2072,7 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
   .episode-picker-layout { grid-template-columns: 1fr; }
   .episode-picker-list,
   .episode-picker-right { height: 260px; max-height: none; }
+  .episode-picker-right { margin-top: 0; }
 }
 
 /* ---------- Scrape dialog ---------- */
