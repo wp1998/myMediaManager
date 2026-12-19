@@ -5,9 +5,65 @@ require __DIR__ . '/bootstrap.php';
 require_auth();
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
+function web_cache_dir(): string
+{
+    return data_dir() . '/cache/images';
+}
+
+function web_cache_stats(): array
+{
+    $dir = web_cache_dir();
+    $files = 0;
+    $size = 0;
+    if (is_dir($dir)) {
+        $items = @scandir($dir);
+        if (is_array($items)) {
+            foreach ($items as $it) {
+                if ($it === '.' || $it === '..') continue;
+                $p = $dir . DIRECTORY_SEPARATOR . $it;
+                if (is_link($p) || !is_file($p)) continue;
+                $files++;
+                $sz = @filesize($p);
+                if ($sz !== false) $size += (int)$sz;
+            }
+        }
+    }
+    return [
+        'dir' => str_replace('\\', '/', $dir),
+        'exists' => is_dir($dir),
+        'files' => $files,
+        'size' => $size,
+    ];
+}
+
+function web_cache_clear(): array
+{
+    $dir = web_cache_dir();
+    $cleared = ['files' => 0, 'size' => 0, 'failed' => 0];
+    if (is_dir($dir)) {
+        $items = @scandir($dir);
+        if (is_array($items)) {
+            foreach ($items as $it) {
+                if ($it === '.' || $it === '..') continue;
+                $p = $dir . DIRECTORY_SEPARATOR . $it;
+                if (is_link($p) || !is_file($p)) continue;
+                $sz = @filesize($p);
+                if ($sz === false) $sz = 0;
+                if (@unlink($p)) {
+                    $cleared['files']++;
+                    $cleared['size'] += (int)$sz;
+                } else {
+                    $cleared['failed']++;
+                }
+            }
+        }
+    }
+    return $cleared;
+}
+
 if ($method === 'GET') {
     $settings = load_settings();
-    json_out(['ok' => true, 'settings' => masked_settings($settings)]);
+    json_out(['ok' => true, 'settings' => masked_settings($settings), 'cache' => web_cache_stats()]);
 }
 
 if ($method !== 'POST') {
@@ -16,6 +72,10 @@ if ($method !== 'POST') {
 
 require_csrf();
 $body = request_json();
+if (isset($body['action']) && is_string($body['action']) && trim($body['action']) === 'clear_cache') {
+    $cleared = web_cache_clear();
+    json_out(['ok' => true, 'cleared' => $cleared, 'cache' => web_cache_stats()]);
+}
 $settings = load_settings();
 
 if (array_key_exists('tmdb_key', $body) && is_string($body['tmdb_key'])) {

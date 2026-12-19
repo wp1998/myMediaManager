@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { apiGet, apiPost, useFetch } from './api';
-import { ErrorBox, Loading, Pagination } from './components';
+import { ErrorBox, Loading, Pagination, formatSize } from './components';
 import { GenresTab } from './GenresTab';
 import { DatabaseTab } from './DatabaseTab';
-import type { Check, CheckStatus, LogCategory, LogEntry, LogsData, ProbeData, SettingsInfo } from './types';
+import type { CacheInfo, Check, CheckStatus, LogCategory, LogEntry, LogsData, ProbeData, SettingsInfo, SettingsResponse } from './types';
 
 const GROUP_LABELS: Record<string, string> = {
   php: 'PHP 环境',
@@ -27,10 +27,11 @@ type SettingsTab = 'connection' | 'rules' | 'genres' | 'database' | 'logs' | 'pr
 
 export default function SettingsPage() {
   const [tab, setTab] = useState<SettingsTab>('connection');
-  const settingsQuery = useFetch(() => apiGet<{ ok: boolean; settings: SettingsInfo }>('settings.php'), []);
+  const settingsQuery = useFetch(() => apiGet<SettingsResponse>('settings.php'), []);
   const probeQuery = useFetch(() => apiGet<ProbeData>('probe.php'), []);
 
   const settings = settingsQuery.data?.settings || null;
+  const cache = settingsQuery.data?.cache || null;
   const probe = probeQuery.data;
 
   const [tmdbKey, setTmdbKey] = useState('');
@@ -42,6 +43,9 @@ export default function SettingsPage() {
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
+  const [cacheBusy, setCacheBusy] = useState(false);
+  const [cacheMessage, setCacheMessage] = useState('');
+  const [cacheError, setCacheError] = useState('');
 
   useEffect(() => {
     if (settings) {
@@ -92,6 +96,29 @@ export default function SettingsPage() {
       setPasswordMessage('保存失败：' + (err instanceof Error ? err.message : String(err)));
     } finally {
       setPasswordSaving(false);
+    }
+  }
+
+  async function clearCache() {
+    if (cacheBusy) return;
+    if (!window.confirm('确定清理网页图片缓存吗？清理后缩略图会在下次访问时自动重新生成，不影响原图、媒体文件、数据库与备份。')) return;
+    setCacheBusy(true);
+    setCacheMessage('');
+    setCacheError('');
+    try {
+      const r = await apiPost<{ ok: boolean; cleared?: { files: number; size: number; failed?: number }; cache?: CacheInfo }>('settings.php', {
+        action: 'clear_cache',
+      });
+      const cleared = r.cleared || { files: 0, size: 0, failed: 0 };
+      setCacheMessage(
+        '已清理缓存：' + cleared.files + ' 个文件，释放 ' + (cleared.size > 0 ? formatSize(cleared.size) : '0 B') +
+          (cleared.failed ? '，' + cleared.failed + ' 个失败' : ''),
+      );
+      settingsQuery.reload();
+    } catch (err) {
+      setCacheError('清理缓存失败：' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setCacheBusy(false);
     }
   }
 
@@ -210,6 +237,46 @@ export default function SettingsPage() {
               <span>探测文件：{settings.probe_file || '（无）'}</span>
             </div>
           ) : null}
+        </section>
+        <section className="panel">
+          <div className="panel-head">
+            <h2>缓存</h2>
+            <span className="hint">网页图片缩略图缓存（WebP / JPEG）</span>
+          </div>
+          <dl className="kv db-kv">
+            <dt>缓存目录</dt>
+            <dd><code>{cache?.dir || '—'}</code></dd>
+            <dt>缓存大小</dt>
+            <dd>
+              {cache ? (
+                <>
+                  <strong>{cache.size > 0 ? formatSize(cache.size) : '0 B'}</strong>
+                  <span className="hint">（{Number(cache.size).toLocaleString()} 字节 · {cache.files} 个文件）</span>
+                </>
+              ) : '—'}
+            </dd>
+          </dl>
+          <div className="hint cache-note">
+            仅清理网页显示的缩略图缓存，不影响原图、媒体文件、数据库与备份；清理后访问页面会自动重新生成。
+          </div>
+          {cacheError ? <div className="error-text">{cacheError}</div> : null}
+          {cacheMessage ? (
+            <div className="notice-box">
+              <span>{cacheMessage}</span>
+              <button type="button" className="btn ghost small" onClick={() => setCacheMessage('')}>关闭</button>
+            </div>
+          ) : null}
+          <div className="cache-actions">
+            <button
+              type="button"
+              className="btn small"
+              onClick={() => void clearCache()}
+              disabled={cacheBusy || !cache || cache.files === 0}
+            >
+              {cacheBusy ? '清理中...' : '清理缓存'}
+            </button>
+            {cache && cache.files === 0 ? <span className="hint">当前没有缓存文件</span> : null}
+          </div>
         </section>
         </>
       ) : null}

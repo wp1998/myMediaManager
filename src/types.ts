@@ -99,6 +99,19 @@ export interface DatabaseBackupResponse {
   code?: string;
 }
 
+export interface CacheInfo {
+  dir: string;
+  exists: boolean;
+  files: number;
+  size: number;
+}
+
+export interface SettingsResponse {
+  ok: boolean;
+  settings: SettingsInfo;
+  cache?: CacheInfo;
+}
+
 export interface SettingsInfo {
   tmdb_key_set: boolean;
   tmdb_key_len: number;
