@@ -1204,4 +1204,4 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
   - 本地 PHP 7.4 测试通过：site.php 默认返回 myMediaManager/空/空、POST 405；未登录 settings 401；登录 GET 含站点字段；保存缺 CSRF 403；保存 trim 后标题/介绍/底部说明（含换行）成功且 site.php 立即更新；空标题回退 myMediaManager；标题 >80 / 介绍 >300 / 底部 >300 分别返回 bad_title / bad_description / bad_footer；clear_cache 回归正常。
   - 线上浏览器（最新构建）实测：基本页首张卡片为「网站信息」，字段默认 myMediaManager / 空 / 空；通过界面保存「测试影视库 / 家庭媒体库测试介绍 / 底部说明测试 © 2026」后，顶栏标题、标题下介绍、页面底部说明与浏览器标题立即更新，进入电影列表页仍保持；控制台 0 报错；随后通过 API 恢复原值，重新加载设置页确认字段恢复 myMediaManager/空/空、顶栏标题 myMediaManager、无介绍/底部说明，面板顺序为 网站信息 / 安全访问 / 连接设置 / 缓存。
   - `npm run verify`：37 项通过 / 0 失败。
-
+- 2026-12-19 修复保存网站信息后表单回退旧值：原因一是 PHP OPcache 在 `settings.php` 数据文件原子替换后短时间内仍返回旧配置，二是前端保存后立即 `settingsQuery.reload()` 触发 useEffect 用旧 GET 结果覆盖刚填写的表单。修复：`bootstrap.php save_settings()` 在 rename 后 `clearstatcache` + `opcache_invalidate(settings_file(), true)`；`SettingsPage.saveSiteInfo` 使用 POST 返回的最终 `site`（trim / 空标题回退）直接同步三个输入框并派发 `mm-site-updated`，提交后不再立即 reload 设置数据。线上浏览器回归：连续两次修改底部说明并保存，输入框与页脚立即显示新值；保存后立即请求 site.php 即返回新值；刷新页面仍保持新值；最后恢复原底部说明「有些消耗我的时间，有些触及我的灵魂\nby 2026」、恢复原样且控制台 0 报错；verify 37。

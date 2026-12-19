@@ -88,6 +88,11 @@ function save_settings(array $settings): bool
         @unlink($tmp);
         return false;
     }
+    clearstatcache(true, settings_file());
+    // 避免 PHP OPcache 在保存后的短时间内继续返回旧配置（导致紧接着的 GET/刷新覆盖刚保存的值）
+    if (function_exists('opcache_invalidate')) {
+        @opcache_invalidate(settings_file(), true);
+    }
     return true;
 }
 

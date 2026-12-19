@@ -72,9 +72,17 @@ export default function SettingsPage() {
         site_description: siteDescription.trim(),
         site_footer: siteFooter.trim(),
       });
+      const savedSite: SiteInfo = r.site || {
+        title: siteTitle.trim() || 'myMediaManager',
+        description: siteDescription.trim(),
+        footer: siteFooter.trim(),
+      };
+      // 用服务端返回的最终值（trim / 空标题回退）同步表单，不立即 reload 设置数据，避免旧缓存覆盖刚保存内容
+      setSiteTitle(savedSite.title);
+      setSiteDescription(savedSite.description);
+      setSiteFooter(savedSite.footer);
       setSiteMessage('网站信息已保存');
-      if (r.site) window.dispatchEvent(new CustomEvent<SiteInfo>('mm-site-updated', { detail: r.site }));
-      settingsQuery.reload();
+      window.dispatchEvent(new CustomEvent<SiteInfo>('mm-site-updated', { detail: savedSite }));
     } catch (err) {
       setSiteMessage('保存失败：' + (err instanceof Error ? err.message : String(err)));
     } finally {
