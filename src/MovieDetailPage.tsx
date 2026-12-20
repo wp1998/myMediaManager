@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { apiGet, imageUrl, useFetch } from './api';
 import { ErrorBox, Loading, Poster, RatingPair, StatePill, formatRuntime } from './components';
 import { CastPanel, DirectoryTreeModal, NfoModal, ProductionInfoPanel } from './DetailShared';
-import { ItemDeleteDialog, ItemImageDialog, ItemRescrapeDialog } from './ManageDialogs';
+import { ItemDeleteDialog, ItemImageDialog, ItemRescrapeDialog, MoviePlayerDialog } from './ManageDialogs';
 import { navigate } from './router';
 import type { ItemData, MediaInfo } from './types';
 
@@ -128,6 +128,7 @@ export function MovieDetailPage({ id, refreshKey, authed }: { id: string; refres
   const { data, error, loading, reload } = useFetch(() => apiGet<ItemData>('library.php', { action: 'item', id }), [id, refreshKey]);
   const [treeOpen, setTreeOpen] = useState(false);
   const [nfoOpen, setNfoOpen] = useState(false);
+  const [playerOpen, setPlayerOpen] = useState(false);
   const [rescrapeOpen, setRescrapeOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [imageKind, setImageKind] = useState<'poster' | 'fanart' | null>(null);
@@ -266,7 +267,20 @@ export function MovieDetailPage({ id, refreshKey, authed }: { id: string; refres
             {it.video_path ? (
               <>
                 <dt>视频</dt>
-                <dd><code>{it.video_path}</code></dd>
+                <dd className="kv-action">
+                  <code>{it.video_path}</code>
+                  {authed ? (
+                    <button
+                      type="button"
+                      className="btn small"
+                      onClick={() => setPlayerOpen(true)}
+                      aria-label="在线播放当前电影视频"
+                      title="在线播放当前电影视频"
+                    >
+                      播放
+                    </button>
+                  ) : null}
+                </dd>
               </>
             ) : null}
             {it.nfo_path ? (
@@ -308,6 +322,7 @@ export function MovieDetailPage({ id, refreshKey, authed }: { id: string; refres
       {nfoOpen ? (
         <NfoModal id={it.id} nfoPath={it.nfo_path || ''} onClose={() => setNfoOpen(false)} />
       ) : null}
+      {playerOpen ? <MoviePlayerDialog id={it.id} title={it.title} onClose={() => setPlayerOpen(false)} /> : null}
       {rescrapeOpen ? (
         <ItemRescrapeDialog
           itemId={it.id}

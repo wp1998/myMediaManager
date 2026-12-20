@@ -874,6 +874,20 @@ a.stat-card:hover { border-color: var(--c-3d4b5c); }
 .kv-action { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .kv-action code { flex: 1; min-width: 0; word-break: break-all; }
 .kv-action .btn { flex: 0 0 auto; width: 44px; padding-left: 0; padding-right: 0; }
+.video-modal-body { gap: 10px; }
+.video-player-wrap {
+  width: 100%;
+  background: #000;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.video-player {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  background: #000;
+}
+.video-player-hint { margin-top: 2px; }
 .kv-empty { color: var(--muted); }
 
 .media-info {

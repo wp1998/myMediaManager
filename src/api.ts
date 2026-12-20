@@ -113,6 +113,10 @@ export function themeUrl(id: string): string {
   return BASE + 'theme.php?id=' + encodeURIComponent(id);
 }
 
+export function videoUrl(id: string): string {
+  return BASE + 'video.php?id=' + encodeURIComponent(id);
+}
+
 export function avatarUrl(id: string): string {
   return BASE + 'avatar.php?id=' + encodeURIComponent(id);
 }

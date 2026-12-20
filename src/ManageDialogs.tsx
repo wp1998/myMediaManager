@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ApiError, apiGet, apiPost, apiUpload, imageUrl, useFetch } from './api';
+import { ApiError, apiGet, apiPost, apiUpload, imageUrl, useFetch, videoUrl } from './api';
 import { EmptyState, ErrorBox, Loading, episodeCode, formatRating, formatSize } from './components';
 import { FileTypeIcon, FolderTypeIcon } from './DetailShared';
 import type {
@@ -61,6 +61,32 @@ function Modal({
         <div className={'modal-body' + (bodyClass ? ' ' + bodyClass : '')}>{children}</div>
       </div>
     </div>
+  );
+}
+
+export function MoviePlayerDialog({ id, title, onClose }: { id: string; title: string; onClose: () => void }) {
+  const [error, setError] = useState('');
+  return (
+    <Modal title={'在线播放 · ' + title} onClose={onClose} wide bodyClass="video-modal-body">
+      <div className="video-player-wrap">
+        <video
+          className="video-player"
+          controls
+          autoPlay
+          playsInline
+          preload="metadata"
+          src={videoUrl(id)}
+          onError={() => setError('视频无法播放：文件可能不存在，或浏览器不支持该视频/音频编码。')}
+        >
+          当前浏览器不支持 HTML5 视频播放。
+        </video>
+      </div>
+      {error ? (
+        <div className="error-text">{error}</div>
+      ) : (
+        <div className="hint video-player-hint">在线播放仅对登录用户开放；是否可播放取决于浏览器对该视频/音频编码的支持。</div>
+      )}
+    </Modal>
   );
 }
 
