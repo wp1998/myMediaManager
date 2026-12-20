@@ -318,7 +318,7 @@ export default function SettingsPage() {
               <span>TMDB Key：{settings.tmdb_key_set ? '已配置' : '未配置'}</span>
               <span>Jellyfin Key：{settings.jellyfin_key_set ? '已配置' : '未配置'}</span>
               <span>电影根：{settings.roots.movie}</span>
-              <span>剧集根：{settings.roots.tv}</span>
+              <span>电视剧根：{settings.roots.tv}</span>
               <span>Node：{settings.node_bin}</span>
               <span>探测文件：{settings.probe_file || '（无）'}</span>
             </div>
@@ -403,23 +403,23 @@ NFO:   无爱可诉 (2017)/无爱可诉 (2017) 1080p AAC.nfo
             </section>
 
             <section className="panel">
-              <div className="panel-head"><h2>剧集刮削规则</h2><span className="pill ok">TMDB</span></div>
+              <div className="panel-head"><h2>电视剧刮削规则</h2><span className="pill ok">TMDB</span></div>
               <dl className="rule-kv">
                 <dt>数据源</dt>
-                <dd>TMDB v3 API，语言 <code>zh-CN</code> 中文优先；剧集详情附加 <code>credits</code>、<code>external_ids</code>、<code>content_ratings</code></dd>
+                <dd>TMDB v3 API，语言 <code>zh-CN</code> 中文优先；电视剧详情附加 <code>credits</code>、<code>external_ids</code>、<code>content_ratings</code></dd>
                 <dt>识别匹配</dt>
-                <dd>剧集根目录 <code>tvshow.nfo</code> 提供剧名、年份、外部 ID；分集由季目录（<code>Season N</code>）与视频文件名（<code>S01E01</code>、<code>1x01</code>、<code>第x季/第x集</code>、<code>E01</code>、多集连播）解析；分集元数据来自同名 NFO</dd>
+                <dd>电视剧根目录 <code>tvshow.nfo</code> 提供剧名、年份、外部 ID；分集由季目录（<code>Season N</code>）与视频文件名（<code>S01E01</code>、<code>1x01</code>、<code>第x季/第x集</code>、<code>E01</code>、多集连播）解析；分集元数据来自同名 NFO</dd>
                 <dt>整理判定</dt>
-                <dd>无 <code>tvshow.nfo</code> 的新剧目录 → 待整理；已有剧集的季目录内新出现、缺少同名 NFO 的视频 → 仅该集待整理；季目录名必须为 <code>Season N</code>（不补零）</dd>
+                <dd>无 <code>tvshow.nfo</code> 的新剧目录 → 待整理；已有电视剧的季目录内新出现、缺少同名 NFO 的视频 → 仅该集待整理；季目录名必须为 <code>Season N</code>（不补零）</dd>
                 <dt>刮削字段</dt>
                 <dd>剧名（中文优先）、原名 <code>originaltitle</code>、简介、标语、首播日期、状态、评分与票数、类型、国家/地区、电视台/制片公司、分级、演员、TMDB / IMDb / TVDB ID；分集：标题、原名、剧情、播出日期、时长、评分、季/集号、剧照</dd>
                 <dt>NFO 写入</dt>
                 <dd>Kodi 格式 <code>&lt;tvshow&gt;</code> / <code>&lt;episodedetails&gt;</code>；写入前备份、原子写入、写后校验 XML；不破坏未知标签与原文件内容</dd>
                 <dt>图片 / 主题曲</dt>
-                <dd>剧集海报 <code>poster.jpg</code>、背景 <code>fanart.jpg</code>、季海报 <code>seasonNN-poster.jpg</code> / <code>season-specials-poster.jpg</code>（兼容季目录内 <code>poster.jpg</code>）、分集剧照 <code>&lt;视频基名&gt;-thumb.jpg</code>（兼容同名图）；主题曲 <code>theme.mp3</code> 等（仅电视剧支持；缺失时剧集详情页显示「暂无」，管理员可手动刮削下载）</dd>
+                <dd>电视剧海报 <code>poster.jpg</code>、背景 <code>fanart.jpg</code>、季海报 <code>seasonNN-poster.jpg</code> / <code>season-specials-poster.jpg</code>（兼容季目录内 <code>poster.jpg</code>）、分集剧照 <code>&lt;视频基名&gt;-thumb.jpg</code>（兼容同名图）；主题曲 <code>theme.mp3</code> 等（仅电视剧支持；缺失时电视剧详情页显示「暂无」，管理员可手动刮削下载）</dd>
               </dl>
               <div className="rule-example-label">样例</div>
-              <pre className="rule-example">{`剧集:  蓝色星球2 (2017)/
+              <pre className="rule-example">{`电视剧: 蓝色星球2 (2017)/
 文件:  tvshow.nfo · poster.jpg · fanart.jpg · season01-poster.jpg · theme.mp3
 匹配:  TMDB 74313 · IMDb tt6769208 · TVDB 330942
 分集:  Season 1/蓝色星球2 - S01E01 - 同一片大海 - 1080p.mp4
@@ -444,9 +444,9 @@ NFO:   无爱可诉 (2017)/无爱可诉 (2017) 1080p AAC.nfo
                   <tr><td>电影图片</td><td><code>poster.jpg</code> · <code>fanart.jpg</code> · <code>banner.jpg</code>（不刮削 logo / disc / thumb / clearart）</td><td><code>无爱可诉 (2017)/poster.jpg</code></td></tr>
                   <tr><td>重复影片多版本</td><td>同 TMDB ID 每次询问：多版本（加版本后缀，如 <code>- 2160p</code>）/ 跳过 / 单独整理</td><td><code>无爱可诉 (2017) 1080p AAC - 2160p.mkv</code></td></tr>
 
-                  <tr className="rule-group-row"><td colSpan={3}>剧集</td></tr>
-                  <tr><td>剧集目录</td><td><code>剧名 (年份)</code></td><td><code>蓝色星球2 (2017)/</code></td></tr>
-                  <tr><td>剧集 NFO</td><td><code>tvshow.nfo</code></td><td><code>蓝色星球2 (2017)/tvshow.nfo</code></td></tr>
+                  <tr className="rule-group-row"><td colSpan={3}>电视剧</td></tr>
+                  <tr><td>电视剧目录</td><td><code>剧名 (年份)</code></td><td><code>蓝色星球2 (2017)/</code></td></tr>
+                  <tr><td>电视剧 NFO</td><td><code>tvshow.nfo</code></td><td><code>蓝色星球2 (2017)/tvshow.nfo</code></td></tr>
                   <tr><td>季目录</td><td><code>Season N</code>（不补零；特别篇第 0 季为 <code>Season 0</code>）</td><td><code>Season 1/</code></td></tr>
                   <tr><td>季海报</td><td><code>seasonNN-poster.jpg</code>（特别篇 <code>season-specials-poster.jpg</code>；兼容季目录内 <code>poster.jpg</code>）</td><td><code>season01-poster.jpg</code></td></tr>
                   <tr><td>分集视频</td><td><code>剧名 - S01E01 - 集名.ext</code>（中文标题优先；分辨率后缀可选，如 <code>- 1080p</code>，不强制统一带分辨率后缀）</td><td><code>蓝色星球2 - S01E01 - 同一片大海.mp4</code><br /><code>9号秘事 - S01E01 - 沙丁鱼游戏.mkv</code></td></tr>
@@ -457,7 +457,7 @@ NFO:   无爱可诉 (2017)/无爱可诉 (2017) 1080p AAC.nfo
 
                   <tr className="rule-group-row"><td colSpan={3}>其他文件与约束</td></tr>
                   <tr><td>发布组杂项 / sample / 广告 / 隐藏文件</td><td>整理时删除（含 <code>Thumbs.db</code> 等隐藏文件）；删除操作保存到系统日志</td><td><code>sample.mkv</code> · <code>发布说明.txt</code> · <code>Thumbs.db</code></td></tr>
-                  <tr><td>非白名单文件</td><td>扫描只读不改动；可在待整理「重命名目录与文件」窗口或详情页「目录内文件」弹窗（电影目录 / 剧集目录 / 季目录）选择并删除指定的白名单之外文件（确认后永久删除，操作记录到操作日志）；其余文件保留不改</td><td><code>Thumbs.db</code> · <code>desktop.ini</code> · <code>*.torrent</code> · <code>notes.txt</code></td></tr>
+                  <tr><td>非白名单文件</td><td>扫描只读不改动；可在待整理「重命名目录与文件」窗口或详情页「目录内文件」弹窗（电影目录 / 电视剧目录 / 季目录）选择并删除指定的白名单之外文件（确认后永久删除，操作记录到操作日志）；其余文件保留不改</td><td><code>Thumbs.db</code> · <code>desktop.ini</code> · <code>*.torrent</code> · <code>notes.txt</code></td></tr>
                   <tr><td>已符合规范的文件</td><td>只读扫描绝不改动；视频仅在整理时移动/改名，绝不修改视频内容</td><td>—</td></tr>
                 </tbody>
               </table>

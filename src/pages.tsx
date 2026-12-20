@@ -146,7 +146,7 @@ export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: b
               </div>
             </div>
             <div>
-              <div className="sg-label">剧集</div>
+              <div className="sg-label">电视剧</div>
               <div className="sg-val">
                 {res.tv.shows} 部 / {res.tv.episodes} 集
               </div>
@@ -193,14 +193,14 @@ export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: b
   );
 }
 
-// ============ 电影 / 剧集 浏览 ============
+// ============ 电影 / 电视剧 浏览 ============
 
 const SORT_OPTIONS: Array<{ value: string; label: string; hint?: string }> = [
   { value: 'title', label: '标题' },
   { value: 'year', label: '年份' },
   { value: 'rating', label: '评分' },
   { value: 'size', label: '大小' },
-  { value: 'added', label: '加入时间', hint: '电影/剧集文件夹的创建时间（放入 NAS 的时间）' },
+  { value: 'added', label: '加入时间', hint: '电影/电视剧文件夹的创建时间（放入 NAS 的时间）' },
   { value: 'updated', label: '更新时间', hint: '文件夹内视频文件的最近变动时间（创建、重命名、修改）' },
 ];
 
@@ -544,7 +544,7 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
         <div>
           <h1>{label}</h1>
           <p className="page-sub">
-            {data && data.ok ? '共 ' + data.total + ' ' + (type === 'movie' ? '部' : '部剧集') : '浏览媒体库'}
+            {data && data.ok ? '共 ' + data.total + ' ' + (type === 'movie' ? '部' : '部电视剧') : '浏览媒体库'}
             {q ? ' · 筛选「' + q + '」' : ''}
             {org ? ' · ' + (type === 'movie' ? '制作公司「' : '公司 / 平台「') + org + '」' : ''}
           </p>
@@ -586,10 +586,10 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
               }}
             />
             {suggestOpen && suggestQuery ? (
-              <div className="search-suggest" role="listbox" aria-label={type === 'movie' ? '电影联想结果' : '剧集联想结果'}>
+              <div className="search-suggest" role="listbox" aria-label={type === 'movie' ? '电影联想结果' : '电视剧联想结果'}>
                 {suggestLoading && suggestions.length === 0 ? <div className="suggest-empty">正在联想匹配...</div> : null}
                 {!suggestLoading && suggestions.length === 0 ? (
-                  <div className="suggest-empty">没有匹配的{type === 'movie' ? '电影' : '剧集'}，按 Enter 或点「筛选」仍可按关键词筛选列表</div>
+                  <div className="suggest-empty">没有匹配的{type === 'movie' ? '电影' : '电视剧'}，按 Enter 或点「筛选」仍可按关键词筛选列表</div>
                 ) : null}
                 {suggestions.map((s, idx) => (
                   <a
@@ -756,7 +756,7 @@ function PendingRow({
             <div className="pending-actions-main">
               {(isDir && mediaType) || p.guessed_type === 'episode' ? (
                 <button type="button" className="btn small" onClick={() => onScrape(p)}>
-                  {p.guessed_type === 'movie' ? '刮削电影' : '刮削剧集'}
+                  {p.guessed_type === 'movie' ? '刮削电影' : '刮削电视剧'}
                 </button>
               ) : null}
               <button type="button" className="btn small" onClick={() => onRename(p)}>
@@ -989,7 +989,7 @@ export function SearchPage({ route, refreshKey }: { route: Route; refreshKey: nu
       {q ? null : (
         <EmptyState
           title="输入关键词开始搜索"
-          hint="支持中文逐字、英文前缀；搜索电影、剧集标题、原名、简介、演员、类型与剧集信息。"
+          hint="支持中文逐字、英文前缀；搜索电影、电视剧标题、原名、简介、演员、类型与分集信息。"
         />
       )}
       {error && !data ? <ErrorBox message={error} onRetry={reload} /> : null}
@@ -1009,7 +1009,7 @@ export function SearchPage({ route, refreshKey }: { route: Route; refreshKey: nu
           ) : null}
           {episodes.length > 0 ? (
             <section className="panel">
-              <div className="panel-head"><h2>剧集（{episodes.length}）</h2></div>
+              <div className="panel-head"><h2>分集（{episodes.length}）</h2></div>
               <div className="pending-list">
                 {episodes.map((e) => (
                   <a className="search-episode" key={e.id} href={'#/tv/' + e.show_id}>

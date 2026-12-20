@@ -732,7 +732,7 @@ async function scanShowDir(dir: string, dirName: string, data: ScanData, counts:
         episode: null,
         show_hint: '',
         confidence: 0,
-        reason: '剧集目录内没有视频文件',
+        reason: '电视剧目录内没有视频文件',
         status: 'anomaly',
       });
       counts.tv.anomaly++;
@@ -983,7 +983,7 @@ async function scanShowDir(dir: string, dirName: string, data: ScanData, counts:
       episode: null,
       show_hint: '',
       confidence: 0,
-      reason: '剧集目录内没有可识别的视频文件',
+      reason: '电视剧目录内没有可识别的视频文件',
       status: 'anomaly',
     });
     counts.tv.anomaly++;
@@ -1176,7 +1176,7 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
       if (isVideo(f)) addLooseVideoPending(movieRoot, f, 'movie', data, summary);
     }
 
-    updateJob(db, jobId, '解析剧集目录', done, total);
+    updateJob(db, jobId, '解析电视剧目录', done, total);
     for (const d of showDirs.sort((a, b) => a.localeCompare(b))) {
       try {
         await scanShowDir(path.join(tvRoot, d), d, data, summary, tvCreatedTimes.get(d));
@@ -1196,7 +1196,7 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
         });
       }
       done++;
-      if (done % 10 === 0) updateJob(db, jobId, '解析剧集目录', done, total);
+      if (done % 10 === 0) updateJob(db, jobId, '解析电视剧目录', done, total);
     }
     for (const f of tvRootFiles) {
       if (isVideo(f)) addLooseVideoPending(tvRoot, f, 'tv', data, summary);

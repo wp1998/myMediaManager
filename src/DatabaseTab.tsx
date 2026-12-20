@@ -29,8 +29,8 @@ const TABLE_ORDER = [
 ];
 
 const TABLE_DESCRIPTIONS: Record<string, string> = {
-  items: '电影 / 剧集索引主表',
-  episodes: '剧集分集索引',
+  items: '电影 / 电视剧索引主表',
+  episodes: '电视剧分集索引',
   episode_media: '分集视频信息探测缓存',
   genres: '中文规范类型字典',
   item_genres: '影视条目与类型关联',
@@ -45,7 +45,7 @@ const TABLE_DESCRIPTIONS: Record<string, string> = {
   collection_parts: '系列包含的全部 TMDB 电影条目',
   movie_collection_sync: '每部 TMDB 电影的系列归属同步缓存',
   genre_map: '原类型 → 中文类型映射',
-  search_fts: '全文检索 FTS5 虚拟表（电影 / 剧集 / 分集）',
+  search_fts: '全文检索 FTS5 虚拟表（电影 / 电视剧 / 分集）',
   schema_migrations: '数据库结构迁移记录',
 };
 
@@ -64,7 +64,7 @@ const COLUMN_DESCRIPTIONS: Record<string, Record<string, string>> = {
     year: '年份',
     tmdb_id: 'TMDB ID',
     imdb_id: 'IMDb ID',
-    tvdb_id: 'TVDB ID（剧集）',
+    tvdb_id: 'TVDB ID（电视剧）',
     rating: '评分（0–10）',
     votes: '评分人数',
     runtime: '时长（分钟）',
@@ -91,8 +91,8 @@ const COLUMN_DESCRIPTIONS: Record<string, Record<string, string>> = {
     audio_codec: '音频编码',
     video_codec: '视频编码',
     theme_path: '主题曲本地路径（仅电视剧）',
-    episode_count: '分集数量（剧集）',
-    season_count: '季数量（剧集）',
+    episode_count: '分集数量（电视剧）',
+    season_count: '季数量（电视剧）',
     episode_pending: '待整理分集数量',
     reason: '待整理 / 异常原因',
     created_at: '首次入库时间',
@@ -104,7 +104,7 @@ const COLUMN_DESCRIPTIONS: Record<string, Record<string, string>> = {
   },
   episodes: {
     id: '分集主键（ep_...）',
-    show_id: '所属剧集 items.id',
+    show_id: '所属电视剧 items.id',
     season: '季号',
     episode: '集号',
     title: '分集标题',
@@ -130,7 +130,7 @@ const COLUMN_DESCRIPTIONS: Record<string, Record<string, string>> = {
   },
   episode_media: {
     episode_id: '分集 ID（episodes.id，主键）',
-    show_id: '所属剧集 ID',
+    show_id: '所属电视剧 ID',
     video_path: '探测时的视频路径',
     video_size: '探测时视频大小（字节，校验缓存用）',
     video_mtime: '探测时视频修改时间（毫秒时间戳）',

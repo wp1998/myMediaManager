@@ -357,7 +357,7 @@ function Shell({
           <nav className="nav">
             <NavLink href="#/" label="主页" active={route.path === '/'} />
             <NavLink href="#/movies" label="电影" active={route.path === '/movies' || route.path.startsWith('/movie/') || (route.path.startsWith('/item/mv_'))} />
-            <NavLink href="#/tv" label="剧集" active={route.path === '/tv' || route.path.startsWith('/tv/') || route.path.startsWith('/item/tv_')} />
+            <NavLink href="#/tv" label="电视剧" active={route.path === '/tv' || route.path.startsWith('/tv/') || route.path.startsWith('/item/tv_')} />
             <NavLink
               href="#/collections"
               label="系列电影"
@@ -378,7 +378,7 @@ function Shell({
             <input
               className="input"
               type="search"
-              placeholder="搜索电影 / 剧集..."
+              placeholder="搜索电影 / 电视剧..."
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               aria-label="全局搜索"

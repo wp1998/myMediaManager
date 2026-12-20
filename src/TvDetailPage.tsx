@@ -7,7 +7,7 @@ import { EpisodeRescrapeDialog, ItemDeleteDialog, ItemImageDialog, ItemRescrapeD
 import { navigate } from './router';
 import type { Episode, ItemData, MediaInfo, SeasonInfo } from './types';
 
-// ============ 剧集详情页 ============
+// ============ 电视剧详情页 ============
 
 function seasonKey(season: number | null): string {
   return season == null ? 'special' : 's' + season;
@@ -270,7 +270,7 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
 
       <div className="detail-grid">
         <section className="panel">
-          <div className="panel-head"><h2>剧集文件</h2></div>
+          <div className="panel-head"><h2>电视剧文件</h2></div>
           <dl className="kv">
             {it.folder_path ? (
               <>
@@ -311,11 +311,11 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
 
       <section className="panel">
         <div className="panel-head">
-          <h2>季与剧集</h2>
+          <h2>季与分集</h2>
           {it.episode_pending ? <span className="pill warn">集待整理 {it.episode_pending}</span> : null}
         </div>
         {groups.length === 0 ? (
-          <div className="hint">没有可显示的剧集。</div>
+          <div className="hint">没有可显示的分集。</div>
         ) : (
           <>
             <div className="season-grid">

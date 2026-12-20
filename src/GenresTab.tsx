@@ -373,7 +373,7 @@ export function GenresTab() {
                       </span>
                     </div>
                     {group.count > 0 ? (
-                      <span className="genre-split">电影 {group.movieCount} · 剧集 {group.tvCount}</span>
+                      <span className="genre-split">电影 {group.movieCount} · 电视剧 {group.tvCount}</span>
                     ) : null}
                   </div>
                   {group.sources.length === 0 ? (

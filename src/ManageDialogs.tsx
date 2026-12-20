@@ -352,7 +352,7 @@ export function ScrapeDialog({
   onDone: (message: string) => void;
 }) {
   const mediaType = item.guessed_type === 'tv' || item.guessed_type === 'episode' ? 'tv' : 'movie';
-  const label = mediaType === 'tv' ? '刮削剧集' : '刮削电影';
+  const label = mediaType === 'tv' ? '刮削电视剧' : '刮削电影';
   const pathSegs = String(item.source_path || '').split(/[\\/]/).filter(Boolean);
   const initialQuery = (() => {
     if (item.guessed_type === 'episode') {
@@ -454,7 +454,7 @@ export function ScrapeDialog({
     <Modal title={label} subtitle={subtitlePath} onClose={onClose} wide bodyClass="scrape-modal-body">
       <div className="hint">
         根据目录名、片名或 IMDb ID（如 tt0068646）搜索 TMDB；选择目标后将按该影视元数据写入 NFO、下载海报/背景，并按命名规范自动重命名目录与视频文件（覆盖前自动备份）。
-        {mediaType === 'tv' ? ' 剧集会自动区分：全新剧集完整刮削；已有剧集新增季仅处理新增季；已有季中新增集仅处理新增分集。' : ''}
+        {mediaType === 'tv' ? ' 电视剧会自动区分：全新电视剧完整刮削；已有电视剧新增季仅处理新增季；已有季中新增集仅处理新增分集。' : ''}
       </div>
       <form
         className="filter-form tmdb-search-form scrape-search-form"
@@ -996,7 +996,7 @@ export function EpisodeRescrapeDialog({
 
   return (
     <Modal
-      title="选择剧集"
+      title="选择分集"
       subtitle={(data?.showTitle ? data.showTitle + ' · ' : '') + '当前单集 ' + episodeCode(episode.season, episode.episode) + ' · ' + (episode.title || '未命名单集')}
       onClose={onClose}
       wide
@@ -1013,7 +1013,7 @@ export function EpisodeRescrapeDialog({
             <div className="warn-box">部分季获取失败：{(data.warnings || []).join('；')}</div>
           ) : null}
           {candidates.length === 0 ? (
-            <EmptyState title="没有可选择的单集" hint="TMDB 未返回当前电视剧的单集列表，请确认剧集 TMDB ID 后重试。" />
+            <EmptyState title="没有可选择的单集" hint="TMDB 未返回当前电视剧的单集列表，请确认电视剧 TMDB ID 后重试。" />
           ) : (
             <div className="episode-picker-layout">
               <div className="episode-picker-left">
@@ -1164,7 +1164,7 @@ export function ThemeDownloadDialog({
     <Modal title="手动刮削主题曲" subtitle={title} onClose={onClose}>
       <form className="manage-form" onSubmit={submit}>
         <div className="hint">
-          支持 MP3 / FLAC / M4A / AAC / OGG / OPUS / WAV，最大 50MB；保存为剧集目录下的 <code>theme.&lt;格式&gt;</code>，如已有主题曲会先备份旧文件。仅电视剧支持主题曲。
+          支持 MP3 / FLAC / M4A / AAC / OGG / OPUS / WAV，最大 50MB；保存为电视剧目录下的 <code>theme.&lt;格式&gt;</code>，如已有主题曲会先备份旧文件。仅电视剧支持主题曲。
         </div>
         <div className="theme-source-tabs">
           <button
@@ -1203,7 +1203,7 @@ export function ThemeDownloadDialog({
               spellCheck={false}
               disabled={busy}
             />
-            <div className="hint">由 NAS 服务器下载音频文件并保存到剧集目录。</div>
+            <div className="hint">由 NAS 服务器下载音频文件并保存到电视剧目录。</div>
           </>
         ) : (
           <>
@@ -1255,7 +1255,7 @@ export function ItemRescrapeDialog({
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
-  const typeLabel = mediaType === 'tv' ? '剧集' : '电影';
+  const typeLabel = mediaType === 'tv' ? '电视剧' : '电影';
   const currentTmdb = String(tmdbId || '').trim();
   const [query, setQuery] = useState(title || '');
   const [searching, setSearching] = useState(false);

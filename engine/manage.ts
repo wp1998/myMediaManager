@@ -1123,7 +1123,7 @@ async function resolveEpisodeThumbDir(showDir: string, ep: EpisodeCtxRow): Promi
   }
   const seasonDir = path.dirname(videoPath);
   if (seasonDir !== showDir && !isStrictlyInside(showDir, seasonDir)) {
-    throw new ManageError('分集视频不在剧集目录内', 'outside_root');
+    throw new ManageError('分集视频不在电视剧目录内', 'outside_root');
   }
   const stem = path.basename(videoPath, path.extname(videoPath));
   return { dir: seasonDir, stem, videoPath };
@@ -1498,15 +1498,15 @@ async function handleScrapeEpisodePending(
   const rp = await resolvePendingPath(cfg, row);
   if (rp.kind !== 'file') throw new ManageError('待整理单集路径不是文件', 'not_file');
   const tvRoot = cfg.roots.tv ? path.resolve(String(cfg.roots.tv)) : '';
-  if (!tvRoot) throw new ManageError('未配置剧集根目录', 'no_tv_root');
+  if (!tvRoot) throw new ManageError('未配置电视剧根目录', 'no_tv_root');
   let tvRootReal = tvRoot;
   try { tvRootReal = await fs.realpath(tvRoot); } catch { /* ignore */ }
   const relFromRoot = path.relative(tvRootReal, rp.path);
   if (relFromRoot === '' || relFromRoot.startsWith('..') || path.isAbsolute(relFromRoot)) {
-    throw new ManageError('单集路径不在剧集根目录内', 'outside_root');
+    throw new ManageError('单集路径不在电视剧根目录内', 'outside_root');
   }
   const rootSegs = relFromRoot.split(path.sep);
-  if (rootSegs.length < 2) throw new ManageError('无法定位所属剧集目录', 'bad_path');
+  if (rootSegs.length < 2) throw new ManageError('无法定位所属电视剧目录', 'bad_path');
   const showDirName = rootSegs[0];
   const showDir = path.join(tvRootReal, showDirName);
   const episodeFileName = path.basename(rp.path);
@@ -1536,11 +1536,11 @@ async function handleScrapeEpisodePending(
     | { id: string; title: string | null; year: number | null; tmdb_id: string | null }
     | undefined;
   if (!showRow && !tvshowNfoName) {
-    throw new ManageError('未找到所属剧集信息（无 tvshow.nfo 且未索引），请直接对剧集目录执行刮削', 'show_not_found');
+    throw new ManageError('未找到所属电视剧信息（无 tvshow.nfo 且未索引），请直接对电视剧目录执行刮削', 'show_not_found');
   }
   const existingTmdb = String(showRow?.tmdb_id || parsedShow?.tmdb_id || '').trim();
   if (existingTmdb !== '' && Number(existingTmdb) !== tmdbId) {
-    throw new ManageError('所选 TMDB 剧集（' + tmdbId + '）与现有剧集（' + existingTmdb + '）不一致', 'tmdb_mismatch');
+    throw new ManageError('所选 TMDB 电视剧（' + tmdbId + '）与现有电视剧（' + existingTmdb + '）不一致', 'tmdb_mismatch');
   }
   const showTitleRaw = String(showRow?.title || parsedShow?.title || row.show_hint || showDirName).trim();
   const showTitle = safeNamePart(showTitleRaw);
@@ -1634,7 +1634,7 @@ async function handleScrapeEpisodePending(
       ok: true,
       action: 'scrape_rename',
       tvCase: 3,
-      tvCaseLabel: '已有剧集新增单集（仅处理新增分集）',
+      tvCaseLabel: '已有电视剧新增单集（仅处理新增分集）',
       operationId: renameResult?.operationId || null,
       sourcePath: showDir,
       newRoot: showDir,
@@ -1761,7 +1761,7 @@ async function handleScrapeEpisodePending(
     ok: true,
     action: 'scrape_rename',
     tvCase: 2,
-    tvCaseLabel: '已有剧集新增季（仅处理新增季）',
+    tvCaseLabel: '已有电视剧新增季（仅处理新增季）',
     operationId: renameResult2?.operationId || null,
     sourcePath: showDir,
     newRoot: showDir,
@@ -1779,7 +1779,7 @@ async function handleScrapeEpisodePending(
 async function handleScrapeRename(cfg: ManageConfig, db: AppDb): Promise<ManageResult> {
   const row = pendingRow(db, cfg.pendingId);
   const guessed = String(row.guessed_type || '');
-  if (guessed !== 'movie' && guessed !== 'tv' && guessed !== 'episode') throw new ManageError('仅支持对待整理电影 / 剧集执行刮削', 'unsupported_type');
+  if (guessed !== 'movie' && guessed !== 'tv' && guessed !== 'episode') throw new ManageError('仅支持对待整理电影 / 电视剧执行刮削', 'unsupported_type');
   const key = String(cfg.tmdbKey || '').trim();
   if (!key) throw new ManageError('未配置 TMDB API Key，请在设置页配置后重试', 'no_tmdb_key');
   const rawId = Number(cfg.tmdbId);
@@ -1847,7 +1847,7 @@ async function handleScrapeRename(cfg: ManageConfig, db: AppDb): Promise<ManageR
     companyData = { productionCompanies: uniqueNames(details.production_companies), networks: uniqueNames(details.networks) };
     const showTitle = safeNamePart(details.name || details.original_name || row.title || 'Untitled');
     const year = details.first_air_date ? Number(details.first_air_date.slice(0, 4)) || null : null;
-    if (!year) throw new ManageError('TMDB 剧集条目缺少首播年份，无法按规范重命名', 'no_year');
+    if (!year) throw new ManageError('TMDB 电视剧条目缺少首播年份，无法按规范重命名', 'no_year');
     newDirName = showTitle + ' (' + year + ')';
     posterPath = details.poster_path || null;
     backdropPath = details.backdrop_path || null;
@@ -2045,7 +2045,7 @@ async function handleScrapeRename(cfg: ManageConfig, db: AppDb): Promise<ManageR
   return {
     ok: true,
     action: 'scrape_rename',
-    ...(guessed === 'tv' ? { tvCase: 1, tvCaseLabel: '全新剧集（完整刮削与整理）', episodeNfos } : {}),
+    ...(guessed === 'tv' ? { tvCase: 1, tvCaseLabel: '全新电视剧（完整刮削与整理）', episodeNfos } : {}),
     operationId: renameResult?.operationId || null,
     sourcePath,
     newRoot: finalDir,
@@ -2151,7 +2151,7 @@ async function handleImageCandidates(cfg: ManageConfig, db: AppDb): Promise<Mana
     destName = kind === 'poster' ? 'poster.jpg' : 'fanart.jpg';
     currentPath = kind === 'poster' ? row.poster_path || null : row.fanart_path || null;
   } else if (kind === 'season_poster') {
-    if (row.type !== 'tv') throw new ManageError('仅剧集支持选择季海报', 'unsupported_type');
+    if (row.type !== 'tv') throw new ManageError('仅电视剧支持选择季海报', 'unsupported_type');
     const sn = Number(cfg.season);
     if (!Number.isFinite(sn) || Math.trunc(sn) !== sn || sn < 0) throw new ManageError('缺少有效的季号', 'bad_season');
     season = Math.trunc(sn);
@@ -2159,7 +2159,7 @@ async function handleImageCandidates(cfg: ManageConfig, db: AppDb): Promise<Mana
     const dest = path.join(dir, destName);
     currentPath = (await pathExists(dest)) ? dest : null;
   } else {
-    if (row.type !== 'tv') throw new ManageError('仅剧集支持选择分集缩略图', 'unsupported_type');
+    if (row.type !== 'tv') throw new ManageError('仅电视剧支持选择分集缩略图', 'unsupported_type');
     episodeRow = episodeContext(db, row.id, cfg.episodeId);
     const destInfo = await resolveEpisodeThumbDest(dir, episodeRow);
     localDir = destInfo.localDir;
@@ -2236,7 +2236,7 @@ async function handleItemSetImage(cfg: ManageConfig, db: AppDb): Promise<ManageR
     dest = path.join(dir, destName);
     downloadSize = kind === 'poster' ? 'w500' : 'original';
   } else if (kind === 'season_poster') {
-    if (row.type !== 'tv') throw new ManageError('仅剧集支持选择季海报', 'unsupported_type');
+    if (row.type !== 'tv') throw new ManageError('仅电视剧支持选择季海报', 'unsupported_type');
     const sn = Number(cfg.season);
     if (!Number.isFinite(sn) || Math.trunc(sn) !== sn || sn < 0) throw new ManageError('缺少有效的季号', 'bad_season');
     season = Math.trunc(sn);
@@ -2244,7 +2244,7 @@ async function handleItemSetImage(cfg: ManageConfig, db: AppDb): Promise<ManageR
     dest = path.join(dir, destName);
     downloadSize = 'w500';
   } else {
-    if (row.type !== 'tv') throw new ManageError('仅剧集支持选择分集缩略图', 'unsupported_type');
+    if (row.type !== 'tv') throw new ManageError('仅电视剧支持选择分集缩略图', 'unsupported_type');
     episodeRow = episodeContext(db, row.id, cfg.episodeId);
     const destInfo = await resolveEpisodeThumbDest(dir, episodeRow);
     localDir = destInfo.localDir;
@@ -2876,14 +2876,14 @@ async function handleEpisodeCandidates(cfg: ManageConfig, db: AppDb): Promise<Ma
   const key = String(cfg.tmdbKey || '').trim();
   if (!key) throw new ManageError('未配置 TMDB API Key，请在设置页配置后重试', 'no_tmdb_key');
   const tmdbRaw = String(row.tmdb_id || '').trim();
-  if (!/^\d+$/.test(tmdbRaw)) throw new ManageError('当前电视剧缺少 TMDB ID，请先重选刮削剧集', 'no_tmdb_id');
+  if (!/^\d+$/.test(tmdbRaw)) throw new ManageError('当前电视剧缺少 TMDB ID，请先重选刮削电视剧', 'no_tmdb_id');
   const tmdbId = Number(tmdbRaw);
   const tmdb = new TmdbClient(key, cfg.language || 'zh-CN');
   let show;
   try {
     show = await tmdb.getTv(tmdbId);
   } catch (e) {
-    throw new ManageError('获取 TMDB 剧集信息失败：' + errMsg(e), 'tmdb_failed');
+    throw new ManageError('获取 TMDB 电视剧信息失败：' + errMsg(e), 'tmdb_failed');
   }
   const seasonList = (show.seasons || [])
     .filter((s) => s && typeof s.season_number === 'number' && s.season_number >= 0)
@@ -2960,7 +2960,7 @@ async function handleItemEpisodeRescrape(cfg: ManageConfig, db: AppDb): Promise<
   const key = String(cfg.tmdbKey || '').trim();
   if (!key) throw new ManageError('未配置 TMDB API Key，请在设置页配置后重试', 'no_tmdb_key');
   const tmdbRaw = String(row.tmdb_id || '').trim();
-  if (!/^\d+$/.test(tmdbRaw)) throw new ManageError('当前电视剧缺少 TMDB ID，请先重选刮削剧集', 'no_tmdb_id');
+  if (!/^\d+$/.test(tmdbRaw)) throw new ManageError('当前电视剧缺少 TMDB ID，请先重选刮削电视剧', 'no_tmdb_id');
   const tmdbId = Number(tmdbRaw);
   const tsRaw = Number(cfg.tmdbSeason);
   const teRaw = Number(cfg.tmdbEpisode);

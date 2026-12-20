@@ -177,7 +177,7 @@ export function PersonDetailPage({ id, refreshKey, authed }: { id: string; refre
           <h1>{p.name}</h1>
           <div className="detail-meta">
             <span>关联电影 {p.movie_count} 部</span>
-            <span>关联剧集 {p.tv_count} 部</span>
+            <span>关联电视剧 {p.tv_count} 部</span>
             {p.tmdb_id ? (
               <a
                 className="link"
@@ -308,7 +308,7 @@ export function PersonDetailPage({ id, refreshKey, authed }: { id: string; refre
 
       {tv.length > 0 ? (
         <section className="panel">
-          <div className="panel-head"><h2>关联剧集（{tv.length}）</h2></div>
+          <div className="panel-head"><h2>关联电视剧（{tv.length}）</h2></div>
           <div className="credit-grid">
             {tv.map((it) => (
               <CreditCard item={it} key={it.id} />
@@ -318,7 +318,7 @@ export function PersonDetailPage({ id, refreshKey, authed }: { id: string; refre
       ) : null}
 
       {movies.length === 0 && tv.length === 0 ? (
-        <EmptyState title="暂无关联影视" hint="该演职人员尚未关联到电影或剧集。" />
+        <EmptyState title="暂无关联影视" hint="该演职人员尚未关联到电影或电视剧。" />
       ) : null}
     </div>
   );
