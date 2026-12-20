@@ -72,12 +72,8 @@ export function RatingPair({ item }: { item: RatingFields; compact?: boolean }) 
 }
 
 export function ratingBadgeText(item: RatingFields): string {
-  const imdb = formatRating(item.imdb_rating);
-  const tmdb = formatRating(item.tmdb_rating);
-  const legacy = formatRating(item.rating);
-  if (imdb) return 'IMDb ' + imdb;
-  if (tmdb) return 'TMDB ' + tmdb;
-  return legacy;
+  // 封面主评分只显示分数，不带 IMDb / TMDB 来源字样
+  return formatRating(item.imdb_rating) || formatRating(item.tmdb_rating) || formatRating(item.rating);
 }
 
 export function episodeCode(season: number | null, episode: number | null): string {
