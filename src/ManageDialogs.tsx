@@ -84,7 +84,7 @@ export function MoviePlayerDialog({ id, title, onClose }: { id: string; title: s
       {error ? (
         <div className="error-text">{error}</div>
       ) : (
-        <div className="hint video-player-hint">在线播放仅对登录用户开放；是否可播放取决于浏览器对该视频/音频编码的支持。</div>
+        <div className="hint video-player-hint">在线播放仅对登录用户开放；AC3 / DTS 等浏览器不支持的音频会自动转为 AAC 播放，视频编码不兼容时可能无法播放。</div>
       )}
     </Modal>
   );
