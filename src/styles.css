@@ -607,12 +607,6 @@ a.stat-card:hover { border-color: var(--c-3d4b5c); }
   border-radius: 6px;
   white-space: nowrap;
 }
-.rating-badge-sub {
-  color: var(--c-9ecbff);
-  font-size: 10px;
-  font-weight: 600;
-  opacity: 0.9;
-}
 .state-badge {
   position: absolute;
   top: 6px;

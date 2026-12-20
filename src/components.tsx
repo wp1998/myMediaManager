@@ -66,13 +66,13 @@ export function RatingPair({ item, compact = false }: { item: RatingFields; comp
   return legacy ? <span className="rating-text">★ {legacy}{!compact && item.votes ? ' (' + item.votes + ')' : ''}</span> : null;
 }
 
-export function ratingBadges(item: RatingFields): { main: string; sub: string } {
+export function ratingBadgeText(item: RatingFields): string {
   const imdb = formatRating(item.imdb_rating);
   const tmdb = formatRating(item.tmdb_rating);
   const legacy = formatRating(item.rating);
-  if (imdb) return { main: 'IMDb ' + imdb, sub: tmdb ? 'TMDB ' + tmdb : '' };
-  if (tmdb) return { main: 'TMDB ' + tmdb, sub: '' };
-  return { main: legacy, sub: '' };
+  if (imdb) return 'IMDb ' + imdb;
+  if (tmdb) return 'TMDB ' + tmdb;
+  return legacy;
 }
 
 export function episodeCode(season: number | null, episode: number | null): string {
@@ -106,15 +106,14 @@ export function Poster({ path, title, className, version, width = 320 }: { path?
 }
 
 export function ItemCard({ item }: { item: ItemSummary }) {
-  const badges = ratingBadges(item);
+  const mainRating = ratingBadgeText(item);
   return (
     <a className="item-card" href={'#/' + (item.type === 'tv' ? 'tv/' : 'movie/') + item.id} title={item.title}>
       <div className="poster-wrap">
         <Poster path={item.poster_path} title={item.title} />
-        {badges.main || badges.sub ? (
+        {mainRating ? (
           <div className="rating-badges">
-            {badges.main ? <span className="rating-badge">{badges.main}</span> : null}
-            {badges.sub ? <span className="rating-badge rating-badge-sub">{badges.sub}</span> : null}
+            <span className="rating-badge">{mainRating}</span>
           </div>
         ) : null}
         {item.state === 'missing_artwork' ? <span className="state-badge">缺图</span> : null}
