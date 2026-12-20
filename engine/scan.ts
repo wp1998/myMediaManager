@@ -44,8 +44,8 @@ export interface ScanSummary {
   ok: boolean;
   jobId: string;
   durationMs: number;
-  movies: { total: number; ok: number; missing_artwork: number; pending: number; anomaly: number };
-  tv: { shows: number; ok: number; missing_artwork: number; episodes: number; episodes_pending: number; pending: number; anomaly: number };
+  movies: { total: number; ok: number; missing_artwork: number; pending: number; anomaly: number; unchanged: number };
+  tv: { shows: number; ok: number; missing_artwork: number; episodes: number; episodes_pending: number; pending: number; anomaly: number; unchanged: number };
   pending: number;
   anomalies: number;
   genres: number;
@@ -96,6 +96,7 @@ interface ItemRec {
   video_updated_at: string;
   production_companies: string | null;
   networks: string | null;
+  scan_fingerprint: string | null;
 }
 
 interface EpRec {
@@ -282,6 +283,106 @@ async function readDirSafe(dir: string): Promise<import('node:fs').Dirent[] | nu
   }
 }
 
+// ============ 增量扫描指纹：目录内文件清单 + 大小/时间 ============
+
+const FINGERPRINT_VERSION = 'v1';
+const compareNames = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+interface FingerprintFile {
+  n: string;
+  s: number | null;
+  m: number | null;
+  c: number | null;
+}
+
+async function fingerprintFile(dir: string, name: string): Promise<FingerprintFile> {
+  const st = await fileStat(path.join(dir, name));
+  return {
+    n: name,
+    s: st ? st.size : null,
+    m: st ? Math.round(Number(st.mtimeMs) || 0) : null,
+    c: st ? Math.round(Number(st.ctimeMs) || 0) : null,
+  };
+}
+
+const fingerprintTuple = (f: FingerprintFile): Array<string | number | null> => [f.n, f.s, f.m, f.c];
+
+function fingerprintHash(payload: unknown): string {
+  const json = JSON.stringify(payload);
+  return FINGERPRINT_VERSION + ':' + crypto.createHash('sha1').update(json, 'utf8').digest('hex');
+}
+
+async function computeMovieFingerprint(dir: string): Promise<string | null> {
+  const ents = await readDirSafe(dir);
+  if (!ents) return null;
+  const files = ents
+    .filter((e) => e.isFile())
+    .map((e) => e.name)
+    .filter((n) => !n.startsWith('.'))
+    .sort(compareNames);
+  const entries = await Promise.all(files.map((f) => fingerprintFile(dir, f)));
+  return fingerprintHash({ kind: 'movie', files: entries.map(fingerprintTuple) });
+}
+
+async function computeTvFingerprint(dir: string): Promise<string | null> {
+  const ents = await readDirSafe(dir);
+  if (!ents) return null;
+  const files = ents
+    .filter((e) => e.isFile())
+    .map((e) => e.name)
+    .filter((n) => !n.startsWith('.'))
+    .sort(compareNames);
+  const subdirs = ents
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .filter((n) => !isHidden(n))
+    .sort(compareNames);
+  const seasons: Array<{ name: string; season: number }> = [];
+  const others: string[] = [];
+  for (const d of subdirs) {
+    const s = parseSeasonDir(d);
+    if (s == null) others.push(d);
+    else seasons.push({ name: d, season: s });
+  }
+  seasons.sort((a, b) => a.season - b.season || compareNames(a.name, b.name));
+  const rootEntries = await Promise.all(files.map((f) => fingerprintFile(dir, f)));
+  const seasonEntries: Array<[string, Array<Array<string | number | null>> | null]> = [];
+  for (const s of seasons) {
+    const sd = path.join(dir, s.name);
+    const sent = await readDirSafe(sd);
+    if (!sent) {
+      seasonEntries.push([s.name, null]);
+      continue;
+    }
+    const sfiles = sent
+      .filter((e) => e.isFile())
+      .map((e) => e.name)
+      .filter((n) => !n.startsWith('.'))
+      .sort(compareNames);
+    const entries = await Promise.all(sfiles.map((f) => fingerprintFile(sd, f)));
+    seasonEntries.push([s.name, entries.map(fingerprintTuple)]);
+  }
+  return fingerprintHash({
+    kind: 'tv',
+    files: rootEntries.map(fingerprintTuple),
+    seasons: seasonEntries,
+    others,
+  });
+}
+
+async function computeDirFingerprint(kind: 'movie' | 'tv', dir: string): Promise<string | null> {
+  return kind === 'movie' ? computeMovieFingerprint(dir) : computeTvFingerprint(dir);
+}
+
+interface ExistingItemRow {
+  id: string;
+  type: 'movie' | 'tv';
+  folder_path: string;
+  scan_fingerprint: string | null;
+}
+
+const itemFolderKey = (type: 'movie' | 'tv', dir: string): string => type + '|' + path.resolve(dir);
+
 interface StatTimes {
   birthtimeMs: number;
   ctimeMs: number;
@@ -447,7 +548,7 @@ function failJob(db: AppDb, jobId: string, message: string): void {
     .run('failed', '失败', nowIso(), message, jobId);
 }
 
-async function scanMovieDir(dir: string, dirName: string, data: ScanData, counts: ScanSummary, createdHintMs?: number): Promise<void> {
+async function scanMovieDir(dir: string, dirName: string, data: ScanData, counts: ScanSummary, createdHintMs?: number, fingerprint?: string | null): Promise<void> {
   const ents = await readDirSafe(dir);
   if (!ents) return;
   const files = ents.filter((e) => e.isFile()).map((e) => e.name).filter((n) => !n.startsWith('.'));
@@ -645,6 +746,7 @@ async function scanMovieDir(dir: string, dirName: string, data: ScanData, counts
     video_updated_at: videoUpdated,
     production_companies: JSON.stringify([...new Set(nfo.studios.map((x) => String(x ?? '').trim()).filter(Boolean))]),
     networks: '[]',
+    scan_fingerprint: fingerprint ?? null,
   };
   data.items.push(item);
   data.credits.set(id, buildCreditsFromNfo(nfo));
@@ -702,7 +804,7 @@ function pickSeasonPoster(showDir: string, rootFiles: string[], seasonDirFiles: 
   return null;
 }
 
-async function scanShowDir(dir: string, dirName: string, data: ScanData, counts: ScanSummary, createdHintMs?: number): Promise<void> {
+async function scanShowDir(dir: string, dirName: string, data: ScanData, counts: ScanSummary, createdHintMs?: number, fingerprint?: string | null): Promise<void> {
   const ents = await readDirSafe(dir);
   if (!ents) return;
   const files = ents.filter((e) => e.isFile()).map((e) => e.name).filter((n) => !n.startsWith('.'));
@@ -1045,6 +1147,7 @@ async function scanShowDir(dir: string, dirName: string, data: ScanData, counts:
     networks: null,
     folder_created_at: folderCreated,
     video_updated_at: videoUpdated,
+    scan_fingerprint: fingerprint ?? null,
   };
   data.items.push(item);
   data.episodes.push(...epRecs);
@@ -1107,8 +1210,8 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
     ok: false,
     jobId,
     durationMs: 0,
-    movies: { total: 0, ok: 0, missing_artwork: 0, pending: 0, anomaly: 0 },
-    tv: { shows: 0, ok: 0, missing_artwork: 0, episodes: 0, episodes_pending: 0, pending: 0, anomaly: 0 },
+    movies: { total: 0, ok: 0, missing_artwork: 0, pending: 0, anomaly: 0, unchanged: 0 },
+    tv: { shows: 0, ok: 0, missing_artwork: 0, episodes: 0, episodes_pending: 0, pending: 0, anomaly: 0, unchanged: 0 },
     pending: 0,
     anomalies: 0,
     genres: 0,
@@ -1140,26 +1243,82 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
         else if (e.isFile() && !isHidden(e.name)) tvRootFiles.push(e.name);
       }
     }
+
+    const existingRows = db.raw
+      .prepare('SELECT id, type, folder_path, scan_fingerprint FROM items')
+      .all() as Array<{ id?: unknown; type?: unknown; folder_path?: unknown; scan_fingerprint?: unknown }>;
+    const existingByKey = new Map<string, ExistingItemRow>();
+    for (const row of existingRows) {
+      if ((row.type !== 'movie' && row.type !== 'tv') || !row.folder_path) continue;
+      const type = row.type;
+      const folderPath = String(row.folder_path);
+      existingByKey.set(itemFolderKey(type, folderPath), {
+        id: String(row.id ?? ''),
+        type,
+        folder_path: folderPath,
+        scan_fingerprint: typeof row.scan_fingerprint === 'string' ? row.scan_fingerprint : null,
+      });
+    }
+
+    type TodoDir = { kind: 'movie' | 'tv'; dirName: string; dir: string; fingerprint: string | null };
+    const movieTodo: TodoDir[] = [];
+    const tvTodo: TodoDir[] = [];
+    const currentKeys = new Set<string>();
+    const todoKeys = new Set<string>();
     const total = movieDirs.length + showDirs.length;
+    let checked = 0;
+    updateJob(db, jobId, '检查目录变动', 0, total);
+    for (const d of movieDirs.slice().sort((a, b) => a.localeCompare(b))) {
+      const dir = path.join(movieRoot, d);
+      const key = itemFolderKey('movie', dir);
+      currentKeys.add(key);
+      const fp = await computeDirFingerprint('movie', dir);
+      const ex = existingByKey.get(key);
+      if (fp && ex && ex.scan_fingerprint === fp) {
+        summary.movies.unchanged++;
+      } else {
+        movieTodo.push({ kind: 'movie', dirName: d, dir, fingerprint: fp });
+        todoKeys.add(key);
+      }
+      checked++;
+      if (checked % 20 === 0) updateJob(db, jobId, '检查目录变动', checked, total);
+    }
+    for (const d of showDirs.slice().sort((a, b) => a.localeCompare(b))) {
+      const dir = path.join(tvRoot, d);
+      const key = itemFolderKey('tv', dir);
+      currentKeys.add(key);
+      const fp = await computeDirFingerprint('tv', dir);
+      const ex = existingByKey.get(key);
+      if (fp && ex && ex.scan_fingerprint === fp) {
+        summary.tv.unchanged++;
+      } else {
+        tvTodo.push({ kind: 'tv', dirName: d, dir, fingerprint: fp });
+        todoKeys.add(key);
+      }
+      checked++;
+      if (checked % 10 === 0) updateJob(db, jobId, '检查目录变动', checked, total);
+    }
+
     let movieCreatedTimes = new Map<string, number>();
     let tvCreatedTimes = new Map<string, number>();
-    if ((movieRoot && movieDirs.length > 0) || (tvRoot && showDirs.length > 0)) {
-      updateJob(db, jobId, '读取文件夹创建时间', 0, total);
-      if (movieRoot && movieDirs.length > 0) movieCreatedTimes = await collectSmbCreateTimes(movieRoot, movieDirs);
-      if (tvRoot && showDirs.length > 0) tvCreatedTimes = await collectSmbCreateTimes(tvRoot, showDirs);
+    const todoTotal = movieTodo.length + tvTodo.length;
+    if (todoTotal > 0) {
+      updateJob(db, jobId, '读取文件夹创建时间', 0, todoTotal);
+      if (movieRoot && movieTodo.length > 0) movieCreatedTimes = await collectSmbCreateTimes(movieRoot, movieTodo.map((t) => t.dirName));
+      if (tvRoot && tvTodo.length > 0) tvCreatedTimes = await collectSmbCreateTimes(tvRoot, tvTodo.map((t) => t.dirName));
     }
-    updateJob(db, jobId, '解析电影目录', 0, total);
+    updateJob(db, jobId, '解析变动目录', 0, todoTotal);
 
     let done = 0;
-    for (const d of movieDirs.sort((a, b) => a.localeCompare(b))) {
+    for (const t of movieTodo) {
       try {
-        await scanMovieDir(path.join(movieRoot, d), d, data, summary, movieCreatedTimes.get(d));
+        const createdHint = (await existingCreatedMs(db, t.dir)) ?? movieCreatedTimes.get(t.dirName);
+        await scanMovieDir(t.dir, t.dirName, data, summary, createdHint, t.fingerprint);
       } catch (e) {
-        summary.movies.anomaly++;
         data.pending.push({
-          source_path: path.join(movieRoot, d),
+          source_path: t.dir,
           guessed_type: 'movie',
-          title: d,
+          title: t.dirName,
           year: null,
           season: null,
           episode: null,
@@ -1170,39 +1329,67 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
         });
       }
       done++;
-      if (done % 20 === 0) updateJob(db, jobId, '解析电影目录', done, total);
+      if (done % 20 === 0 || done === todoTotal) updateJob(db, jobId, '解析变动目录', done, todoTotal);
+    }
+    for (const t of tvTodo) {
+      try {
+        const createdHint = (await existingCreatedMs(db, t.dir)) ?? tvCreatedTimes.get(t.dirName);
+        await scanShowDir(t.dir, t.dirName, data, summary, createdHint, t.fingerprint);
+      } catch (e) {
+        data.pending.push({
+          source_path: t.dir,
+          guessed_type: 'tv',
+          title: t.dirName,
+          year: null,
+          season: null,
+          episode: null,
+          show_hint: '',
+          confidence: 0,
+          reason: '扫描异常：' + errMsg(e),
+          status: 'anomaly',
+        });
+      }
+      done++;
+      if (done % 10 === 0 || done === todoTotal) updateJob(db, jobId, '解析变动目录', done, todoTotal);
     }
     for (const f of movieFiles) {
       if (isVideo(f)) addLooseVideoPending(movieRoot, f, 'movie', data, summary);
-    }
-
-    updateJob(db, jobId, '解析电视剧目录', done, total);
-    for (const d of showDirs.sort((a, b) => a.localeCompare(b))) {
-      try {
-        await scanShowDir(path.join(tvRoot, d), d, data, summary, tvCreatedTimes.get(d));
-      } catch (e) {
-        summary.tv.anomaly++;
-        data.pending.push({
-          source_path: path.join(tvRoot, d),
-          guessed_type: 'tv',
-          title: d,
-          year: null,
-          season: null,
-          episode: null,
-          show_hint: '',
-          confidence: 0,
-          reason: '扫描异常：' + errMsg(e),
-          status: 'anomaly',
-        });
-      }
-      done++;
-      if (done % 10 === 0) updateJob(db, jobId, '解析电视剧目录', done, total);
     }
     for (const f of tvRootFiles) {
       if (isVideo(f)) addLooseVideoPending(tvRoot, f, 'tv', data, summary);
     }
 
-    updateJob(db, jobId, '写入数据库', total, total);
+    const parsedItemKeys = new Set<string>();
+    for (const it of data.items) parsedItemKeys.add(itemFolderKey(it.type, it.folder_path));
+    const removedRows: ExistingItemRow[] = [];
+    for (const row of existingByKey.values()) {
+      const key = itemFolderKey(row.type, row.folder_path);
+      if (!currentKeys.has(key)) {
+        removedRows.push(row);
+      } else if (todoKeys.has(key) && !parsedItemKeys.has(key)) {
+        removedRows.push(row);
+      }
+    }
+    const affectedItemIds = Array.from(new Set([...data.items.map((it) => it.id), ...removedRows.map((r) => r.id)]));
+
+    // 清理磁盘上已不存在的待整理项（未变动目录的 pending 保留，已删除目录/散落视频的 pending 移除）
+    const existingPendingRows = db.raw
+      .prepare("SELECT id, source_path FROM pending_items WHERE status IN ('pending','anomaly')")
+      .all() as Array<{ id?: unknown; source_path?: unknown }>;
+    const stalePendingIds: number[] = [];
+    await Promise.all(
+      existingPendingRows.map(async (row) => {
+        const sp = String(row.source_path ?? '');
+        if (!sp) return;
+        try {
+          await fs.access(sp);
+        } catch {
+          stalePendingIds.push(Number(row.id));
+        }
+      }),
+    );
+
+    updateJob(db, jobId, '写入数据库', todoTotal, todoTotal);
     const now = nowIso();
     db.raw.exec('BEGIN IMMEDIATE');
     try {
@@ -1213,7 +1400,7 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
         'extra_json', 'poster_path', 'fanart_path', 'video_path', 'video_size', 'resolution', 'audio_codec',
         'video_codec', 'theme_path', 'episode_count', 'season_count', 'episode_pending', 'reason',
         'created_at', 'updated_at', 'folder_created_at', 'video_updated_at',
-        'production_companies', 'networks',
+        'production_companies', 'networks', 'scan_fingerprint',
       ];
       const itemUpdate = itemCols.filter((c) => !['id', 'created_at', 'favorite'].includes(c)).map((c) => {
         if (c === 'production_companies' || c === 'networks') {
@@ -1232,7 +1419,7 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
         it.extra_json, it.poster_path, it.fanart_path, it.video_path, it.video_size, it.resolution, it.audio_codec,
         it.video_codec, it.theme_path, it.episode_count, it.season_count, it.episode_pending, it.reason,
         now, now, it.folder_created_at, it.video_updated_at,
-        it.production_companies, it.networks,
+        it.production_companies, it.networks, it.scan_fingerprint,
       ];
 
       const epCols = [
@@ -1250,25 +1437,24 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
         e.video_path, e.video_size, e.resolution, e.audio_codec, e.image_path, e.extra_json, now,
       ];
 
-      db.raw.exec('CREATE TEMP TABLE IF NOT EXISTS scan_seen_items(id TEXT PRIMARY KEY)');
-      db.raw.exec('CREATE TEMP TABLE IF NOT EXISTS scan_seen_eps(id TEXT PRIMARY KEY)');
-      db.raw.exec('DELETE FROM scan_seen_items');
-      db.raw.exec('DELETE FROM scan_seen_eps');
-      const seenItem = db.raw.prepare('INSERT OR IGNORE INTO scan_seen_items(id) VALUES (?)');
-      const seenEp = db.raw.prepare('INSERT OR IGNORE INTO scan_seen_eps(id) VALUES (?)');
+      // 1) 删除已消失/不再合规的条目及分集
+      const delEpisodesByShow = db.raw.prepare('DELETE FROM episodes WHERE show_id = ?');
+      const delItem = db.raw.prepare('DELETE FROM items WHERE id = ?');
+      for (const r of removedRows) {
+        delEpisodesByShow.run(r.id);
+        delItem.run(r.id);
+      }
 
+      // 2) 仅写入新增/变动的条目与分集
+      for (const it of data.items) itemStmt.run(...itemValues(it));
       for (const it of data.items) {
-        itemStmt.run(...itemValues(it));
-        seenItem.run(it.id);
+        if (it.type === 'tv') delEpisodesByShow.run(it.id);
       }
-      for (const ep of data.episodes) {
-        epStmt.run(...epValues(ep));
-        seenEp.run(ep.id);
-      }
-      db.raw.exec('DELETE FROM episodes WHERE id NOT IN (SELECT id FROM scan_seen_eps)');
-      db.raw.exec('DELETE FROM items WHERE id NOT IN (SELECT id FROM scan_seen_items)');
+      for (const ep of data.episodes) epStmt.run(...epValues(ep));
 
-      // 演职人员与电影/剧集关联（people / item_people）
+      // 3) 演职人员：仅重建受影响条目
+      const delItemPeople = db.raw.prepare('DELETE FROM item_people WHERE item_id = ?');
+      for (const iid of affectedItemIds) delItemPeople.run(iid);
       const nameToTmdb = new Map<string, string>();
       for (const list of data.credits.values()) {
         for (const c of list) {
@@ -1292,7 +1478,6 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
       const insertItemPerson = db.raw.prepare(
         'INSERT OR IGNORE INTO item_people(item_id, person_id, role, character, position, tmdb_id) VALUES (?, ?, ?, ?, ?, ?)',
       );
-      db.raw.exec('DELETE FROM item_people');
       for (const [itemId, list] of data.credits) {
         const posByRole = new Map<string, number>();
         for (const c of list) {
@@ -1309,7 +1494,9 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
       }
       db.raw.exec('DELETE FROM people WHERE id NOT IN (SELECT DISTINCT person_id FROM item_people)');
 
-      db.raw.exec('DELETE FROM item_genres');
+      // 4) 类型：仅重建受影响条目
+      const delItemGenres = db.raw.prepare('DELETE FROM item_genres WHERE item_id = ?');
+      for (const iid of affectedItemIds) delItemGenres.run(iid);
       const genreMap = new Map<string, number>();
       for (const row of db.raw.prepare('SELECT id, name FROM genres').all() as Array<{ id: number; name: string }>) {
         genreMap.set(row.name, row.id);
@@ -1331,22 +1518,10 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
         }
       }
       db.raw.exec('DELETE FROM genres WHERE id NOT IN (SELECT DISTINCT genre_id FROM item_genres)');
-      summary.genres = (db.raw.prepare('SELECT COUNT(*) AS c FROM genres').get() as { c: number }).c;
 
-      db.raw.prepare("DELETE FROM pending_items WHERE status IN ('pending','anomaly')").run();
-      const pendStmt = db.raw.prepare(
-        `INSERT INTO pending_items(source_path, guessed_type, title, year, season, episode, show_hint, confidence, reason, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(source_path) DO UPDATE SET guessed_type = excluded.guessed_type, title = excluded.title,
-           year = excluded.year, season = excluded.season, episode = excluded.episode, show_hint = excluded.show_hint,
-           confidence = excluded.confidence, reason = excluded.reason, status = excluded.status, updated_at = excluded.updated_at
-         WHERE pending_items.status != 'ignored'`,
-      );
-      for (const p of data.pending) {
-        pendStmt.run(p.source_path, p.guessed_type, p.title, p.year, p.season, p.episode, p.show_hint, p.confidence, p.reason, p.status, now, now);
-      }
-
-      db.raw.exec('DELETE FROM search_fts');
+      // 5) 搜索索引：仅重建受影响条目及其分集
+      const delFts = db.raw.prepare('DELETE FROM search_fts WHERE doc_id = ? OR parent_id = ?');
+      for (const iid of affectedItemIds) delFts.run(iid, iid);
       const ftsStmt = db.raw.prepare(
         'INSERT INTO search_fts(doc_id, doc_type, parent_id, title, original_title, overview, cast_text, meta_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       );
@@ -1362,24 +1537,105 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
           tokenizeField(d.meta_text),
         );
       }
-      summary.fts = data.fts.length;
+
+      // 6) 待整理项：仅重建受影响目录与根目录散落视频
+      const pendingDirs: Array<{ kind: 'movie' | 'tv'; dir: string }> = [];
+      for (const t of movieTodo) pendingDirs.push({ kind: 'movie', dir: t.dir });
+      for (const t of tvTodo) pendingDirs.push({ kind: 'tv', dir: t.dir });
+      for (const r of removedRows) pendingDirs.push({ kind: r.type, dir: r.folder_path });
+      const delPendMovie = db.raw.prepare("DELETE FROM pending_items WHERE status IN ('pending','anomaly') AND source_path = ?");
+      const delPendTv = db.raw.prepare(
+        "DELETE FROM pending_items WHERE status IN ('pending','anomaly') AND (source_path = ? OR source_path LIKE ? ESCAPE '\\')",
+      );
+      for (const a of pendingDirs) {
+        if (a.kind === 'movie') delPendMovie.run(a.dir);
+        else delPendTv.run(a.dir, likePrefix(a.dir));
+      }
+      const delPendId = db.raw.prepare('DELETE FROM pending_items WHERE id = ?');
+      for (const id of stalePendingIds) delPendId.run(id);
+      const rootDirs = [movieRoot, tvRoot].filter((r) => r !== '').map((r) => path.resolve(r));
+      if (rootDirs.length > 0) {
+        const loosePending = db.raw
+          .prepare("SELECT id, source_path FROM pending_items WHERE status IN ('pending','anomaly')")
+          .all() as Array<{ id?: unknown; source_path?: unknown }>;
+        for (const row of loosePending) {
+          const sp = String(row.source_path ?? '');
+          if (!sp) continue;
+          // 仅清理根目录下散落视频文件的 pending，保留根目录下目录本身的 pending（尤其未变动目录）
+          if (rootDirs.includes(path.dirname(path.resolve(sp))) && isVideo(sp)) delPendId.run(Number(row.id));
+        }
+      }
+      const pendStmt = db.raw.prepare(
+        `INSERT INTO pending_items(source_path, guessed_type, title, year, season, episode, show_hint, confidence, reason, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(source_path) DO UPDATE SET guessed_type = excluded.guessed_type, title = excluded.title,
+           year = excluded.year, season = excluded.season, episode = excluded.episode, show_hint = excluded.show_hint,
+           confidence = excluded.confidence, reason = excluded.reason, status = excluded.status, updated_at = excluded.updated_at
+         WHERE pending_items.status != 'ignored'`,
+      );
+      for (const p of data.pending) {
+        pendStmt.run(p.source_path, p.guessed_type, p.title, p.year, p.season, p.episode, p.show_hint, p.confidence, p.reason, p.status, now, now);
+      }
       db.raw.exec('COMMIT');
     } catch (e) {
       db.raw.exec('ROLLBACK');
       throw e;
     }
 
-    // 全量扫描会移除已删除目录对应的电影索引；同步剪除已无库内电影的系列及缓存
+    // 已删除目录对应的电影索引清理后，同步剪除已无库内电影的系列及缓存
     try {
       await pruneCollectionsByLibrary(db, cfg.dataDir);
     } catch (e) {
       process.stderr.write('scan: 清理空系列失败：' + errMsg(e) + '\n');
     }
 
+    // 汇总数字从最终数据库读取（增量跳过未变动目录时也能保持与全量扫描一致）
+    summary.movies = { total: 0, ok: 0, missing_artwork: 0, pending: 0, anomaly: 0, unchanged: summary.movies.unchanged };
+    summary.tv = { shows: 0, ok: 0, missing_artwork: 0, episodes: 0, episodes_pending: 0, pending: 0, anomaly: 0, unchanged: summary.tv.unchanged };
+    const itemStateRows = db.raw
+      .prepare('SELECT type, state, COUNT(*) AS c FROM items GROUP BY type, state')
+      .all() as Array<{ type?: unknown; state?: unknown; c?: unknown }>;
+    for (const row of itemStateRows) {
+      const c = Number(row.c) || 0;
+      if (row.type === 'movie') {
+        summary.movies.total += c;
+        if (row.state === 'missing_artwork') summary.movies.missing_artwork += c;
+        else summary.movies.ok += c;
+      } else if (row.type === 'tv') {
+        summary.tv.shows += c;
+        if (row.state === 'missing_artwork') summary.tv.missing_artwork += c;
+        else summary.tv.ok += c;
+      }
+    }
+    const epRow = db.raw
+      .prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN state = 'pending' THEN 1 ELSE 0 END) AS pending FROM episodes")
+      .get() as { total?: unknown; pending?: unknown } | undefined;
+    summary.tv.episodes = Number(epRow?.total) || 0;
+    summary.tv.episodes_pending = Number(epRow?.pending) || 0;
+    const pendingRows = db.raw
+      .prepare("SELECT guessed_type, status, COUNT(*) AS c FROM pending_items WHERE status IN ('pending','anomaly') GROUP BY guessed_type, status")
+      .all() as Array<{ guessed_type?: unknown; status?: unknown; c?: unknown }>;
+    let pendingTotal = 0;
+    let anomalyTotal = 0;
+    for (const row of pendingRows) {
+      const c = Number(row.c) || 0;
+      const gt = String(row.guessed_type || '');
+      if (row.status === 'pending') {
+        pendingTotal += c;
+        if (gt === 'movie') summary.movies.pending += c;
+        else if (gt === 'tv' || gt === 'episode') summary.tv.pending += c;
+      } else if (row.status === 'anomaly') {
+        anomalyTotal += c;
+        if (gt === 'movie') summary.movies.anomaly += c;
+        else if (gt === 'tv') summary.tv.anomaly += c;
+      }
+    }
+    summary.pending = pendingTotal;
+    summary.anomalies = anomalyTotal;
+    summary.genres = Number((db.raw.prepare('SELECT COUNT(*) AS c FROM genres').get() as { c?: unknown } | undefined)?.c) || 0;
+    summary.fts = Number((db.raw.prepare('SELECT COUNT(*) AS c FROM search_fts').get() as { c?: unknown } | undefined)?.c) || 0;
     summary.ok = true;
     summary.durationMs = Date.now() - started;
-    summary.pending = data.pending.filter((p) => p.status === 'pending').length;
-    summary.anomalies = data.pending.filter((p) => p.status === 'anomaly').length;
     finishJob(db, jobId, summary);
     return summary;
   } catch (e) {
@@ -1464,8 +1720,8 @@ function emptyScanCounts(): ScanSummary {
     ok: true,
     jobId: 'refresh',
     durationMs: 0,
-    movies: { total: 0, ok: 0, missing_artwork: 0, pending: 0, anomaly: 0 },
-    tv: { shows: 0, ok: 0, missing_artwork: 0, episodes: 0, episodes_pending: 0, pending: 0, anomaly: 0 },
+    movies: { total: 0, ok: 0, missing_artwork: 0, pending: 0, anomaly: 0, unchanged: 0 },
+    tv: { shows: 0, ok: 0, missing_artwork: 0, episodes: 0, episodes_pending: 0, pending: 0, anomaly: 0, unchanged: 0 },
     pending: 0,
     anomalies: 0,
     genres: 0,
@@ -1528,7 +1784,8 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
       const dirName = path.basename(dir);
       const existing = await existingCreatedMs(db, dir);
       const createdHint = existing ?? smbMovie.get(dirName);
-      await scanMovieDir(dir, dirName, data, counts, createdHint);
+      const fingerprint = await computeDirFingerprint('movie', dir);
+      await scanMovieDir(dir, dirName, data, counts, createdHint, fingerprint);
       affectedDirs.push({ kind: 'movie', dir });
       const item = data.items.find((it) => it.type === 'movie' && it.folder_path === dir);
       refreshed.push({ path: dir, kind: 'movie', itemId: item ? item.id : null });
@@ -1537,7 +1794,8 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
       const dirName = path.basename(dir);
       const existing = await existingCreatedMs(db, dir);
       const createdHint = existing ?? smbTv.get(dirName);
-      await scanShowDir(dir, dirName, data, counts, createdHint);
+      const fingerprint = await computeDirFingerprint('tv', dir);
+      await scanShowDir(dir, dirName, data, counts, createdHint, fingerprint);
       affectedDirs.push({ kind: 'tv', dir });
       const item = data.items.find((it) => it.type === 'tv' && it.folder_path === dir);
       refreshed.push({ path: dir, kind: 'tv', itemId: item ? item.id : null });
@@ -1562,7 +1820,7 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
         'extra_json', 'poster_path', 'fanart_path', 'video_path', 'video_size', 'resolution', 'audio_codec',
         'video_codec', 'theme_path', 'episode_count', 'season_count', 'episode_pending', 'reason',
         'created_at', 'updated_at', 'folder_created_at', 'video_updated_at',
-        'production_companies', 'networks',
+        'production_companies', 'networks', 'scan_fingerprint',
       ];
       const itemUpdate = itemCols.filter((c) => !['id', 'created_at', 'favorite'].includes(c)).map((c) => {
         if (c === 'production_companies' || c === 'networks') {
@@ -1581,7 +1839,7 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
         it.extra_json, it.poster_path, it.fanart_path, it.video_path, it.video_size, it.resolution, it.audio_codec,
         it.video_codec, it.theme_path, it.episode_count, it.season_count, it.episode_pending, it.reason,
         now, now, it.folder_created_at, it.video_updated_at,
-        it.production_companies, it.networks,
+        it.production_companies, it.networks, it.scan_fingerprint,
       ];
       const epCols = [
         'id', 'show_id', 'season', 'episode', 'title', 'original_title', 'overview', 'air_date', 'runtime',

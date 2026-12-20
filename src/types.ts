@@ -411,8 +411,8 @@ export interface ScanSummary {
   ok: boolean;
   jobId: string;
   durationMs: number;
-  movies: { total: number; ok: number; missing_artwork: number; pending: number; anomaly: number };
-  tv: { shows: number; ok: number; missing_artwork: number; episodes: number; episodes_pending: number; pending: number; anomaly: number };
+  movies: { total: number; ok: number; missing_artwork: number; pending: number; anomaly: number; unchanged?: number };
+  tv: { shows: number; ok: number; missing_artwork: number; episodes: number; episodes_pending: number; pending: number; anomaly: number; unchanged?: number };
   pending: number;
   anomalies: number;
   genres: number;

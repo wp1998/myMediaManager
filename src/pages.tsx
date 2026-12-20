@@ -142,7 +142,7 @@ export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: b
               <div className="sg-sub">
                 已整理 {res.movies.ok} · 缺图 {res.movies.missing_artwork}
                 <br />
-                待整理 {res.movies.pending} · 异常 {res.movies.anomaly}
+                待整理 {res.movies.pending} · 异常 {res.movies.anomaly} · 未变动跳过 {res.movies.unchanged ?? 0}
               </div>
             </div>
             <div>
@@ -153,7 +153,7 @@ export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: b
               <div className="sg-sub">
                 已整理 {res.tv.ok} 部 · 缺图 {res.tv.missing_artwork} 部
                 <br />
-                待整理 {res.tv.pending} · 异常 {res.tv.anomaly} · 集待整理 {res.tv.episodes_pending}
+                待整理 {res.tv.pending} · 异常 {res.tv.anomaly} · 集待整理 {res.tv.episodes_pending} · 未变动跳过 {res.tv.unchanged ?? 0} 部
               </div>
             </div>
             <div>

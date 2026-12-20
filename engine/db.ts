@@ -477,6 +477,18 @@ export class AppDb {
         .prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
         .run(9, 'item-companies-networks', now);
     }
+
+    const fingerprintMigrationDone = this.db.prepare('SELECT 1 FROM schema_migrations WHERE version = 10').get() as { 1?: number } | undefined;
+    if (!fingerprintMigrationDone) {
+      // ---------- migration 10: 目录扫描指纹（增量扫描跳过未变动目录） ----------
+      const now = new Date().toISOString();
+      const cols = this.db.prepare('PRAGMA table_info(items)').all() as Array<Record<string, unknown>>;
+      const colNames = new Set(cols.map((c) => String(c.name ?? '')));
+      if (!colNames.has('scan_fingerprint')) this.db.exec('ALTER TABLE items ADD COLUMN scan_fingerprint TEXT');
+      this.db
+        .prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
+        .run(10, 'item-scan-fingerprint', now);
+    }
   }
 
   createOperation(id: string, type: string, itemId: string): void {
