@@ -1255,40 +1255,40 @@ type RescrapePartId =
   | 'poster'
   | 'fanart'
   | 'seasonPosters';
-type RescrapePartOption = { id: RescrapePartId; label: string; desc: string; group: 'meta' | 'extra' };
+type RescrapePartOption = { id: RescrapePartId; label: string; group: 'meta' | 'extra' };
 
 const RESCRAPE_PART_OPTIONS_MOVIE: RescrapePartOption[] = [
-  { id: 'title', label: '标题', desc: '片名、原名、排序标题', group: 'meta' },
-  { id: 'year', label: '年份与首映', desc: '年份、首映日期', group: 'meta' },
-  { id: 'rating', label: '评分', desc: 'TMDB 评分与票数', group: 'meta' },
-  { id: 'plot', label: '剧情简介', desc: '剧情简介、大纲', group: 'meta' },
-  { id: 'tagline', label: '标语', desc: '宣传语', group: 'meta' },
-  { id: 'runtime', label: '时长', desc: '影片时长', group: 'meta' },
-  { id: 'genres', label: '类型', desc: '影片类型', group: 'meta' },
-  { id: 'countries', label: '国家/地区', desc: '制片国家/地区', group: 'meta' },
-  { id: 'companies', label: '制作公司', desc: '制作公司', group: 'meta' },
-  { id: 'status', label: '状态', desc: '上映状态', group: 'meta' },
-  { id: 'ids', label: '外部 ID', desc: 'TMDB / IMDb 编号', group: 'meta' },
-  { id: 'credits', label: '演职人员', desc: '演员、导演、编剧', group: 'extra' },
-  { id: 'poster', label: '海报', desc: 'poster.jpg', group: 'extra' },
-  { id: 'fanart', label: '同人画', desc: 'fanart.jpg', group: 'extra' },
+  { id: 'title', label: '标题', group: 'meta' },
+  { id: 'year', label: '年份与首映', group: 'meta' },
+  { id: 'rating', label: '评分', group: 'meta' },
+  { id: 'plot', label: '剧情简介', group: 'meta' },
+  { id: 'tagline', label: '标语', group: 'meta' },
+  { id: 'runtime', label: '时长', group: 'meta' },
+  { id: 'genres', label: '类型', group: 'meta' },
+  { id: 'countries', label: '国家/地区', group: 'meta' },
+  { id: 'companies', label: '制作公司', group: 'meta' },
+  { id: 'status', label: '状态', group: 'meta' },
+  { id: 'ids', label: '外部 ID', group: 'meta' },
+  { id: 'credits', label: '演职人员', group: 'extra' },
+  { id: 'poster', label: '海报', group: 'extra' },
+  { id: 'fanart', label: '同人画', group: 'extra' },
 ];
 const RESCRAPE_PART_OPTIONS_TV: RescrapePartOption[] = [
-  { id: 'title', label: '标题', desc: '剧名、原名、排序标题', group: 'meta' },
-  { id: 'year', label: '年份与首映', desc: '年份、首播日期', group: 'meta' },
-  { id: 'rating', label: '评分', desc: 'TMDB 评分与票数', group: 'meta' },
-  { id: 'plot', label: '剧情简介', desc: '剧情简介、大纲', group: 'meta' },
-  { id: 'tagline', label: '标语', desc: '宣传语', group: 'meta' },
-  { id: 'mpaa', label: '分级', desc: '内容分级', group: 'meta' },
-  { id: 'genres', label: '类型', desc: '电视剧类型', group: 'meta' },
-  { id: 'countries', label: '国家/地区', desc: '制片国家/地区', group: 'meta' },
-  { id: 'companies', label: '制作公司 / 平台', desc: '制作公司、播放平台', group: 'meta' },
-  { id: 'status', label: '状态', desc: '播出状态', group: 'meta' },
-  { id: 'ids', label: '外部 ID', desc: 'TMDB / IMDb / TVDB 编号', group: 'meta' },
-  { id: 'credits', label: '演职人员', desc: '演员、导演、编剧', group: 'extra' },
-  { id: 'poster', label: '海报', desc: 'poster.jpg', group: 'extra' },
-  { id: 'fanart', label: '同人画', desc: 'fanart.jpg', group: 'extra' },
-  { id: 'seasonPosters', label: '季海报', desc: 'seasonNN-poster.jpg', group: 'extra' },
+  { id: 'title', label: '标题', group: 'meta' },
+  { id: 'year', label: '年份与首映', group: 'meta' },
+  { id: 'rating', label: '评分', group: 'meta' },
+  { id: 'plot', label: '剧情简介', group: 'meta' },
+  { id: 'tagline', label: '标语', group: 'meta' },
+  { id: 'mpaa', label: '分级', group: 'meta' },
+  { id: 'genres', label: '类型', group: 'meta' },
+  { id: 'countries', label: '国家/地区', group: 'meta' },
+  { id: 'companies', label: '制作公司 / 平台', group: 'meta' },
+  { id: 'status', label: '状态', group: 'meta' },
+  { id: 'ids', label: '外部 ID', group: 'meta' },
+  { id: 'credits', label: '演职人员', group: 'extra' },
+  { id: 'poster', label: '海报', group: 'extra' },
+  { id: 'fanart', label: '同人画', group: 'extra' },
+  { id: 'seasonPosters', label: '季海报', group: 'extra' },
 ];
 
 export function ItemRescrapeDialog({
@@ -1464,57 +1464,6 @@ export function ItemRescrapeDialog({
         </button>
       </form>
 
-      <div className="scrape-parts" role="group" aria-label="刮削内容">
-        <div className="scrape-parts-head">
-          <span className="scrape-parts-title">刮削内容</span>
-          <span className="hint">仅更新勾选的部分，未勾选的保持原样</span>
-          <label className="scrape-parts-all">
-            <input
-              ref={allPartsRef}
-              type="checkbox"
-              checked={allSelected}
-              onChange={(e) => toggleAll(e.target.checked)}
-              disabled={busy}
-            />
-            全选
-          </label>
-        </div>
-        <div className="scrape-parts-group">
-          <div className="scrape-parts-group-title">元数据字段</div>
-          <div className="scrape-parts-grid">
-            {metaPartOptions.map((opt) => {
-              const checked = parts.has(opt.id);
-              return (
-                <label key={opt.id} className={'scrape-part' + (checked ? ' checked' : '')}>
-                  <input type="checkbox" checked={checked} onChange={() => togglePart(opt.id)} disabled={busy} />
-                  <span className="scrape-part-text">
-                    <span className="scrape-part-label">{opt.label}</span>
-                    <span className="scrape-part-desc">{opt.desc}</span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </div>
-        <div className="scrape-parts-group">
-          <div className="scrape-parts-group-title">演职人员与图片</div>
-          <div className="scrape-parts-grid">
-            {extraPartOptions.map((opt) => {
-              const checked = parts.has(opt.id);
-              return (
-                <label key={opt.id} className={'scrape-part' + (checked ? ' checked' : '')}>
-                  <input type="checkbox" checked={checked} onChange={() => togglePart(opt.id)} disabled={busy} />
-                  <span className="scrape-part-text">
-                    <span className="scrape-part-label">{opt.label}</span>
-                    <span className="scrape-part-desc">{opt.desc}</span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
       {error ? <div className="error-box"><span>{error}</span></div> : null}
       {searching ? <Loading text="正在查询 TMDB..." /> : null}
       {!searching && searched && candidates.length === 0 && !error ? (
@@ -1587,6 +1536,51 @@ export function ItemRescrapeDialog({
           </div>
         </div>
       ) : null}
+
+      <div className="scrape-parts" role="group" aria-label="刮削内容">
+        <div className="scrape-parts-head">
+          <span className="scrape-parts-title">刮削内容</span>
+          <span className="hint">仅更新勾选的部分，未勾选的保持原样</span>
+          <label className="scrape-parts-all">
+            <input
+              ref={allPartsRef}
+              type="checkbox"
+              checked={allSelected}
+              onChange={(e) => toggleAll(e.target.checked)}
+              disabled={busy}
+            />
+            全选
+          </label>
+        </div>
+        <div className="scrape-parts-group">
+          <div className="scrape-parts-group-title">元数据字段</div>
+          <div className="scrape-parts-grid">
+            {metaPartOptions.map((opt) => {
+              const checked = parts.has(opt.id);
+              return (
+                <label key={opt.id} className={'scrape-part' + (checked ? ' checked' : '')}>
+                  <input type="checkbox" checked={checked} onChange={() => togglePart(opt.id)} disabled={busy} />
+                  <span className="scrape-part-label">{opt.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+        <div className="scrape-parts-group">
+          <div className="scrape-parts-group-title">演职人员与图片</div>
+          <div className="scrape-parts-grid">
+            {extraPartOptions.map((opt) => {
+              const checked = parts.has(opt.id);
+              return (
+                <label key={opt.id} className={'scrape-part' + (checked ? ' checked' : '')}>
+                  <input type="checkbox" checked={checked} onChange={() => togglePart(opt.id)} disabled={busy} />
+                  <span className="scrape-part-label">{opt.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      </div>
 
       <div className="modal-foot">
         <span className="hint">
