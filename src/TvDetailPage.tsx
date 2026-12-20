@@ -205,7 +205,7 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
               {it.year ? <span>{it.year}</span> : null}
               <RatingPair item={it} />
               {it.runtime ? <span>{it.runtime} 分钟/集</span> : null}
-              {it.mpaa ? <span>{it.mpaa}</span> : null}
+              {it.mpaa ? <span className="content-rating" title="元数据分级（TV 内容评级）">评级 {it.mpaa}</span> : null}
               {it.premiered ? <span>{it.premiered}</span> : null}
               {it.status ? <span>{it.status}</span> : null}
             </div>

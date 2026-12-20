@@ -47,23 +47,28 @@ export interface RatingFields {
   imdb_votes?: number | null;
 }
 
-/** 主评分：IMDb 优先，缺失回退 TMDB，再兼容旧的单一 rating */
-export function RatingPair({ item, compact = false }: { item: RatingFields; compact?: boolean }) {
+function voteTitle(votes?: number | null): string | undefined {
+  if (votes == null || !Number.isFinite(Number(votes)) || Number(votes) <= 0) return undefined;
+  return '评分人数：' + Number(votes).toLocaleString('zh-CN');
+}
+
+/** 主评分：IMDb 优先，缺失回退 TMDB，再兼容旧的单一 rating；评分人数仅在悬停提示中显示 */
+export function RatingPair({ item }: { item: RatingFields; compact?: boolean }) {
   const imdb = formatRating(item.imdb_rating);
   const tmdb = formatRating(item.tmdb_rating);
   if (imdb) {
     return (
       <>
-        <span className="rating-text">IMDb ★ {imdb}{!compact && item.imdb_votes ? ' (' + item.imdb_votes + ')' : ''}</span>
-        {tmdb ? <span className="tmdb-rating">TMDB ★ {tmdb}{!compact && item.tmdb_votes ? ' (' + item.tmdb_votes + ')' : ''}</span> : null}
+        <span className="rating-text rating-tip" title={voteTitle(item.imdb_votes)}>IMDb ★ {imdb}</span>
+        {tmdb ? <span className="tmdb-rating rating-tip" title={voteTitle(item.tmdb_votes)}>TMDB ★ {tmdb}</span> : null}
       </>
     );
   }
   if (tmdb) {
-    return <span className="rating-text">TMDB ★ {tmdb}{!compact && item.tmdb_votes ? ' (' + item.tmdb_votes + ')' : ''}</span>;
+    return <span className="rating-text rating-tip" title={voteTitle(item.tmdb_votes)}>TMDB ★ {tmdb}</span>;
   }
   const legacy = formatRating(item.rating);
-  return legacy ? <span className="rating-text">★ {legacy}{!compact && item.votes ? ' (' + item.votes + ')' : ''}</span> : null;
+  return legacy ? <span className="rating-text rating-tip" title={voteTitle(item.votes)}>★ {legacy}</span> : null;
 }
 
 export function ratingBadgeText(item: RatingFields): string {

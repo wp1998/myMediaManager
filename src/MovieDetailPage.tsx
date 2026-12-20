@@ -185,7 +185,7 @@ export function MovieDetailPage({ id, refreshKey, authed }: { id: string; refres
               {it.year ? <span>{it.year}</span> : null}
               <RatingPair item={it} />
               {it.runtime ? <span>{formatRuntime(it.runtime)}</span> : null}
-              {it.mpaa ? <span>{it.mpaa}</span> : null}
+              {it.mpaa ? <span className="content-rating" title="元数据分级（MPAA / 内容评级）">评级 {it.mpaa}</span> : null}
               {it.premiered ? <span>{it.premiered}</span> : null}
               {it.resolution ? <span>{it.resolution}</span> : null}
               {it.audio_codec ? <span>{it.audio_codec}</span> : null}
