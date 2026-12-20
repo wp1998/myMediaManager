@@ -12,7 +12,7 @@
 2. `npm run build`（含 `tsc --noEmit` 与 Vite 构建）。
 3. `node scripts/deploy.mjs` 部署到 NAS 站点与数据目录（保留远端 `settings.php` 与数据）。
 4. `npm run verify`（必须 **37 项通过 / 0 失败**）。
-5. 用真实浏览器检查 `http://192.168.1.37/mediamanager/`（控制台 0 报错；必要时加 `?v=<时间戳>` 破坏缓存；只读验证，不写真实媒体）。
+5. 用 OpenCode 右侧内置浏览器（`browser` 工具，不要用 `browse` 操作真实浏览器）检查 `http://192.168.1.37/mediamanager/`（控制台 0 报错；必要时加 `?v=<时间戳>` 破坏缓存；只读验证，不写真实媒体）。
 6. 同步更新 `docs/myMediaManager-design.md` 与记忆文件。
 7. **自动 Git 提交（强制）**：每次功能更新/修复完成并验证通过后，自动将本次改动提交到本地 Git 仓库：
    - 提交前执行 `git status --short` 确认改动范围；
