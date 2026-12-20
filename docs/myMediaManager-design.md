@@ -1361,3 +1361,15 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
   - `npm run build` 通过；部署后 `npm run verify` **37 项通过 / 0 失败**。
   - 真实浏览器待整理页「刮削电影」搜索已入库影片：《生化危机6：终章》候选显示「已入库」徽标与已有目录警告，确认框默认未勾选、提交按钮禁用；切换候选/重新搜索后重置；勾选后按钮启用；全程未提交、未写真实媒体，控制台 0 报错。
 
+---
+
+## 56. 仪表盘最近扫描详情默认折叠（2026-12-20）
+
+- 目标：仪表盘「最近一次扫描详情」默认隐藏，只有点击上方「最近扫描」卡片才展开；再次点击收起。
+- 前端（`src/pages.tsx`、`src/styles.css`）：
+  - `HomePage` 新增 `showScanDetail` 状态（默认 `false`）；「最近扫描」卡片由静态 `div` 改为 `button`（`aria-expanded`、`aria-controls="last-scan-detail"`、`title` 提示展开/收起），点击切换详情面板显隐。
+  - 详情面板仅在 `authed && showScanDetail` 时渲染；卡片补充按钮样式、hover/active/focus-visible 状态，保持四卡片布局与原有视觉。
+- 验证（2026-12-20）：
+  - `npm run build` 通过；部署后 `npm run verify` **37 项通过 / 0 失败**。
+  - 真实浏览器仪表盘：初始详情面板不存在且卡片 `aria-expanded=false`；点击卡片后面板展开并显示扫描详情（`aria-expanded=true`）；再次点击收起（`aria-expanded=false` 且面板移除）；控制台 0 报错。
+

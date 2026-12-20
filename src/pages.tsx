@@ -34,6 +34,7 @@ import type {
 // ============ 仪表盘 ============
 
 export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: boolean }) {
+  const [showScanDetail, setShowScanDetail] = useState(false);
   const { data, error, loading, reload } = useFetch(() => apiGet<StatsData>('library.php', { action: 'stats' }), [refreshKey]);
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorBox message={error} onRetry={reload} />;
@@ -104,7 +105,14 @@ export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: b
           </a>
         ) : null}
         {authed ? (
-        <div className="stat-card">
+        <button
+          type="button"
+          className={'stat-card stat-card-button' + (showScanDetail ? ' active' : '')}
+          onClick={() => setShowScanDetail((v) => !v)}
+          aria-expanded={showScanDetail}
+          aria-controls="last-scan-detail"
+          title={showScanDetail ? '收起最近一次扫描详情' : '展开最近一次扫描详情'}
+        >
           <div className="stat-card-label">最近扫描</div>
           <div className="stat-card-num small">{last ? (last.status === 'done' ? '完成' : last.status === 'failed' ? '失败' : '进行中') : '未扫描'}</div>
           <div className="stat-card-detail">
@@ -118,12 +126,12 @@ export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: b
               '点击右上角「立即扫描」'
             )}
           </div>
-        </div>
+        </button>
         ) : null}
       </div>
 
-      {authed ? (
-      <section className="panel">
+      {authed && showScanDetail ? (
+      <section className="panel" id="last-scan-detail">
         <div className="panel-head">
           <h2>最近一次扫描详情</h2>
           {last ? (
