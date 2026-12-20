@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiGet, apiPost, avatarUrl, useFetch } from './api';
-import { EmptyState, ErrorBox, Loading, Poster, formatRating } from './components';
+import { EmptyState, ErrorBox, Loading, Poster, RatingPair } from './components';
 import { navigate } from './router';
 import type { PersonCreditItem, PersonData } from './types';
 
@@ -55,7 +55,6 @@ function PersonAvatar({ id, name, hasPhoto }: { id: string; name: string; hasPho
 }
 
 function CreditCard({ item }: { item: PersonCreditItem }) {
-  const rating = formatRating(item.rating);
   return (
     <a className="credit-card" href={'#/' + (item.type === 'tv' ? 'tv/' : 'movie/') + item.id} title={item.title}>
       <Poster path={item.poster_path} title={item.title} className="credit-poster" width={160} />
@@ -63,7 +62,7 @@ function CreditCard({ item }: { item: PersonCreditItem }) {
         <div className="credit-card-title">{item.title}</div>
         <div className="credit-card-sub">
           {item.year ? <span>{item.year}</span> : null}
-          {rating ? <span className="rating-text">★ {rating}</span> : null}
+          <RatingPair item={item} compact />
           {item.type === 'tv' && item.episode_count ? <span>{item.episode_count} 集</span> : null}
           {item.type === 'movie' && item.resolution ? <span>{item.resolution}</span> : null}
         </div>

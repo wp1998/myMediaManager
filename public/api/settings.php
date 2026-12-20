@@ -99,6 +99,9 @@ if (array_key_exists('site_footer', $body) && is_string($body['site_footer'])) {
 if (array_key_exists('tmdb_key', $body) && is_string($body['tmdb_key'])) {
     $settings['tmdb_key'] = trim($body['tmdb_key']);
 }
+if (array_key_exists('omdb_key', $body) && is_string($body['omdb_key'])) {
+    $settings['omdb_key'] = trim($body['omdb_key']);
+}
 if (array_key_exists('jellyfin_key', $body) && is_string($body['jellyfin_key'])) {
     $settings['jellyfin_key'] = trim($body['jellyfin_key']);
 }

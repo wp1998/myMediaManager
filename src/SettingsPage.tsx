@@ -4,7 +4,7 @@ import { apiGet, apiPost, useFetch } from './api';
 import { ErrorBox, Loading, Pagination, formatSize } from './components';
 import { GenresTab } from './GenresTab';
 import { DatabaseTab } from './DatabaseTab';
-import type { CacheInfo, Check, CheckStatus, LogCategory, LogEntry, LogsData, ProbeData, SettingsInfo, SettingsResponse, SiteInfo } from './types';
+import type { CacheInfo, Check, CheckStatus, ImdbSummaryResponse, ImdbTestResponse, LogCategory, LogEntry, LogsData, ProbeData, SettingsInfo, SettingsResponse, SiteInfo } from './types';
 
 const GROUP_LABELS: Record<string, string> = {
   php: 'PHP 环境',
@@ -35,6 +35,15 @@ export default function SettingsPage() {
   const probe = probeQuery.data;
 
   const [tmdbKey, setTmdbKey] = useState('');
+  const [omdbKey, setOmdbKey] = useState('');
+  const [omdbTestBusy, setOmdbTestBusy] = useState(false);
+  const [omdbTestMessage, setOmdbTestMessage] = useState('');
+  const [omdbTestError, setOmdbTestError] = useState('');
+  const [imdbSummary, setImdbSummary] = useState<ImdbSummaryResponse | null>(null);
+  const [imdbBusy, setImdbBusy] = useState(false);
+  const [imdbMessage, setImdbMessage] = useState('');
+  const [imdbError, setImdbError] = useState('');
+  const [imdbForce, setImdbForce] = useState(false);
   const [jellyfinUrl, setJellyfinUrl] = useState('http://192.168.1.37:8096');
   const [jellyfinKey, setJellyfinKey] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -60,6 +69,32 @@ export default function SettingsPage() {
       setSiteFooter(settings.site_footer ?? '');
     }
   }, [settings]);
+
+  async function loadImdbSummary(): Promise<void> {
+    try {
+      const r = await apiGet<ImdbSummaryResponse>('imdb.php', { action: 'summary' });
+      setImdbSummary(r);
+    } catch (err) {
+      setImdbError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  useEffect(() => {
+    if (tab !== 'connection') return;
+    void loadImdbSummary();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab !== 'connection') return;
+    const running = !!(imdbSummary?.running || imdbSummary?.job?.status === 'running');
+    if (!running) return;
+    const timer = window.setInterval(() => {
+      void loadImdbSummary();
+    }, 2000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, imdbSummary?.running, imdbSummary?.job?.status]);
 
   async function saveSiteInfo(e: FormEvent) {
     e.preventDefault();
@@ -96,19 +131,77 @@ export default function SettingsPage() {
     setMessage('保存中...');
     const body: Record<string, unknown> = {};
     if (tmdbKey.trim()) body.tmdb_key = tmdbKey.trim();
+    if (omdbKey.trim()) body.omdb_key = omdbKey.trim();
     if (jellyfinUrl.trim()) body.jellyfin_url = jellyfinUrl.trim();
     if (jellyfinKey.trim()) body.jellyfin_key = jellyfinKey.trim();
     try {
       await apiPost('settings.php', body);
       setTmdbKey('');
+      setOmdbKey('');
       setJellyfinKey('');
       setMessage('设置已保存');
       settingsQuery.reload();
       probeQuery.reload();
+      void loadImdbSummary();
     } catch (err) {
       setMessage('保存失败：' + (err instanceof Error ? err.message : String(err)));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function testOmdb() {
+    if (omdbTestBusy) return;
+    setOmdbTestBusy(true);
+    setOmdbTestMessage('');
+    setOmdbTestError('');
+    try {
+      const r = await apiPost<ImdbTestResponse>('imdb.php', { action: 'test' });
+      const res = r.result;
+      setOmdbTestMessage(
+        res
+          ? '连接成功：' + (res.title || 'OK') + (res.year ? ' (' + res.year + ')' : '') + ' · IMDb ' + (res.rating || '—') + (res.votes ? ' (' + res.votes + ')' : '')
+          : '连接成功',
+      );
+    } catch (err) {
+      setOmdbTestError('测试失败：' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setOmdbTestBusy(false);
+    }
+  }
+
+  async function startImdbSync() {
+    if (imdbBusy) return;
+    setImdbBusy(true);
+    setImdbMessage('');
+    setImdbError('');
+    try {
+      const r = await apiPost<{ ok: boolean; already?: boolean; jobId?: string; message?: string }>('imdb.php', {
+        action: 'start',
+        force: imdbForce,
+        daily_limit: 900,
+      });
+      setImdbMessage(r.already ? r.message || 'IMDb 评分同步正在进行中' : '已开始同步 IMDb 评分（后台运行，可关闭页面）');
+      await loadImdbSummary();
+    } catch (err) {
+      setImdbError('启动同步失败：' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setImdbBusy(false);
+    }
+  }
+
+  async function stopImdbSync() {
+    if (imdbBusy) return;
+    setImdbBusy(true);
+    setImdbError('');
+    try {
+      const r = await apiPost<{ ok: boolean; stopped?: boolean; message?: string }>('imdb.php', { action: 'stop' });
+      setImdbMessage(r.message || '已发送停止请求');
+      await loadImdbSummary();
+    } catch (err) {
+      setImdbError('停止同步失败：' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setImdbBusy(false);
     }
   }
 
@@ -294,6 +387,17 @@ export default function SettingsPage() {
               />
             </div>
             <div className="field">
+              <label className="field-label" htmlFor="omdb">OMDb API Key（IMDb 评分）</label>
+              <input
+                id="omdb"
+                className="input"
+                type="password"
+                value={omdbKey}
+                onChange={(e) => setOmdbKey(e.target.value)}
+                placeholder={settings?.omdb_key_set ? '已配置（留空保持不变）' : '粘贴 OMDb API Key（用于获取 IMDb 评分）'}
+              />
+            </div>
+            <div className="field">
               <label className="field-label" htmlFor="jf">Jellyfin URL</label>
               <input id="jf" className="input" value={jellyfinUrl} onChange={(e) => setJellyfinUrl(e.target.value)} />
             </div>
@@ -316,6 +420,7 @@ export default function SettingsPage() {
           {settings ? (
             <div className="meta-line">
               <span>TMDB Key：{settings.tmdb_key_set ? '已配置' : '未配置'}</span>
+              <span>OMDb Key：{settings.omdb_key_set ? '已配置' : '未配置'}</span>
               <span>Jellyfin Key：{settings.jellyfin_key_set ? '已配置' : '未配置'}</span>
               <span>电影根：{settings.roots.movie}</span>
               <span>电视剧根：{settings.roots.tv}</span>
@@ -323,6 +428,89 @@ export default function SettingsPage() {
               <span>探测文件：{settings.probe_file || '（无）'}</span>
             </div>
           ) : null}
+        </section>
+        <section className="panel">
+          <div className="panel-head">
+            <h2>IMDb 评分（OMDb）</h2>
+            <span className="hint">TMDB 与 IMDb 评分独立保存；页面主评分以 IMDb 为准，缺失时回退 TMDB</span>
+          </div>
+          {(() => {
+            const counts = imdbSummary?.counts;
+            const job = imdbSummary?.job;
+            const running = !!(imdbSummary?.running || job?.status === 'running');
+            const pct = job && job.total > 0 ? Math.min(100, Math.round((job.progress / job.total) * 100)) : 0;
+            const res = job?.result;
+            return (
+              <>
+                {counts ? (
+                  <dl className="kv db-kv">
+                    <dt>电影</dt>
+                    <dd>共 {counts.movies.total} 部 · IMDb {counts.movies.imdb} · TMDB {counts.movies.tmdb} · 待同步 {counts.movies.pending}</dd>
+                    <dt>电视剧</dt>
+                    <dd>共 {counts.tv.total} 部 · IMDb {counts.tv.imdb} · TMDB {counts.tv.tmdb} · 待同步 {counts.tv.pending}</dd>
+                    <dt>分集</dt>
+                    <dd>共 {counts.episodes.total} 集 · IMDb {counts.episodes.imdb} · TMDB {counts.episodes.tmdb} · 待同步 {counts.episodes.pending}</dd>
+                    <dt>今日 OMDb 请求</dt>
+                    <dd>
+                      {imdbSummary?.today_used ?? 0} / {imdbSummary?.daily_limit ?? 900}
+                      <span className="hint">（今日剩余 {imdbSummary?.remaining_today ?? 900} 次；默认每天最多 900 次，未完成部分次日继续）</span>
+                    </dd>
+                  </dl>
+                ) : (
+                  <div className="hint">正在读取 IMDb 评分统计...</div>
+                )}
+                {running || job ? (
+                  <div className="imdb-job-box">
+                    {running ? (
+                      <>
+                        <div className="hint">
+                          正在同步：{job?.phase || '准备中'} · {job?.progress ?? 0} / {job?.total ?? 0}（{pct}%）
+                        </div>
+                        <div className="scan-progress" style={{ position: 'relative', inset: 'auto', width: '100%', height: 8, borderRadius: 4, overflow: 'hidden', marginTop: 6 }}>
+                          <div className="scan-progress-inner" style={{ width: (pct > 0 ? pct : 4) + '%' }} />
+                        </div>
+                      </>
+                    ) : (
+                      <div className="hint">
+                        上次同步：{job?.phase || job?.status}
+                        {res
+                          ? ' · 更新条目 ' + res.updatedItems + '、分集 ' + res.updatedEpisodes + '，未找到 ' + (res.notFoundItems + res.notFoundEpisodes) + '，失败 ' + res.failed + '，今日已用 ' + res.todayUsed + '/' + res.dailyLimit + '；剩余待同步 ' + (res.remainingItems + res.remainingEpisodes) + ' 条'
+                          : ''}
+                        {job?.error ? ' · 错误：' + job.error : ''}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+                {imdbMessage ? (
+                  <div className="notice-box">
+                    <span>{imdbMessage}</span>
+                    <button type="button" className="btn ghost small" onClick={() => setImdbMessage('')}>关闭</button>
+                  </div>
+                ) : null}
+                {imdbError ? <div className="error-text">{imdbError}</div> : null}
+                {omdbTestMessage ? <div className="notice-box"><span>{omdbTestMessage}</span><button type="button" className="btn ghost small" onClick={() => setOmdbTestMessage('')}>关闭</button></div> : null}
+                {omdbTestError ? <div className="error-text">{omdbTestError}</div> : null}
+                <div className="cache-actions">
+                  <button type="button" className="btn" onClick={() => void testOmdb()} disabled={omdbTestBusy || !settings?.omdb_key_set}>
+                    {omdbTestBusy ? '测试中...' : '测试 OMDb 连接'}
+                  </button>
+                  <button type="button" className="btn primary" onClick={() => void startImdbSync()} disabled={imdbBusy || running || !settings?.omdb_key_set}>
+                    {imdbBusy ? '处理中...' : '同步 IMDb 评分'}
+                  </button>
+                  {running ? (
+                    <button type="button" className="btn" onClick={() => void stopImdbSync()} disabled={imdbBusy}>停止同步</button>
+                  ) : null}
+                  <label className="hint imdb-force-label">
+                    <input type="checkbox" checked={imdbForce} onChange={(e) => setImdbForce(e.target.checked)} disabled={running || imdbBusy} />
+                    强制刷新已有 IMDb 评分
+                  </label>
+                </div>
+                <div className="hint cache-note">
+                  仅更新数据库中的 IMDb 评分与票数，不改动真实媒体文件与 NFO；优先同步电影和电视剧，再同步分集。未配置 OMDb Key 时请先在上方保存 Key 后再测试。
+                </div>
+              </>
+            );
+          })()}
         </section>
         <section className="panel">
           <div className="panel-head">

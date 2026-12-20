@@ -33,6 +33,7 @@ function default_settings(): array
     return [
         'password_hash' => '$2y$10$vC3k7XSlnVrYTWh8GkxE1eqKS02/AdzW1bJXNpeAX8Up6AOU7I3Kq',
         'tmdb_key' => '',
+        'omdb_key' => '',
         'jellyfin_url' => 'http://192.168.1.37:8096',
         'jellyfin_key' => '',
         'roots' => ['movie' => '/volume1/电影', 'tv' => '/volume1/电视剧'],
@@ -316,6 +317,8 @@ function masked_settings(array $settings): array
     return [
         'tmdb_key_set' => (string)($settings['tmdb_key'] ?? '') !== '',
         'tmdb_key_len' => strlen((string)($settings['tmdb_key'] ?? '')),
+        'omdb_key_set' => (string)($settings['omdb_key'] ?? '') !== '',
+        'omdb_key_len' => strlen((string)($settings['omdb_key'] ?? '')),
         'jellyfin_url' => (string)($settings['jellyfin_url'] ?? ''),
         'jellyfin_key_set' => (string)($settings['jellyfin_key'] ?? '') !== '',
         'roots' => $settings['roots'],

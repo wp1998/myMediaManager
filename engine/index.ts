@@ -15,6 +15,8 @@ import { episodeMediaCommand } from './episodeMedia';
 import { imageResizeCommand } from './imageResize';
 import { companiesBackfillCommand } from './companiesBackfill';
 import { normalizeSeasonDirsCommand } from './seasonDirs';
+import { imdbSyncCommand, omdbTestCommand } from './omdb';
+import type { ImdbSyncConfig } from './omdb';
 import type { ManageConfig } from './manage';
 import { personAvatarCommand } from './avatar';
 import { personScrapeCommand } from './person';
@@ -149,6 +151,38 @@ async function main(): Promise<void> {
       if (!result.ok) process.exitCode = 1;
     } catch (e) {
       process.stdout.write(JSON.stringify({ ok: false, action: 'image-resize', error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'omdb-test') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}') as { omdbKey?: string };
+      const result = await omdbTestCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'imdb-sync') {
+    const jobId = process.argv[3] || '';
+    const configFile = process.argv[4] || '';
+    try {
+      if (!configFile) throw new Error('缺少 IMDb 同步配置文件参数');
+      const raw = await fs.readFile(configFile, 'utf8');
+      // 配置文件中包含 OMDb Key，读取后立即删除，避免长期留在数据目录
+      await fs.unlink(configFile).catch(() => undefined);
+      const cfg = JSON.parse(raw) as ImdbSyncConfig;
+      cfg.jobId = jobId || cfg.jobId;
+      const result = await imdbSyncCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, jobId, error: errMsg(e) }));
       process.exitCode = 1;
     }
     return;

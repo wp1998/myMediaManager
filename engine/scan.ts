@@ -65,6 +65,11 @@ interface ItemRec {
   tvdb_id: string | null;
   rating: number | null;
   votes: number | null;
+  tmdb_rating: number | null;
+  tmdb_votes: number | null;
+  imdb_rating: number | null;
+  imdb_votes: number | null;
+  imdb_checked_at: string | null;
   runtime: number | null;
   overview: string;
   tagline: string;
@@ -110,6 +115,12 @@ interface EpRec {
   air_date: string;
   runtime: number | null;
   rating: number | null;
+  imdb_id: string | null;
+  tmdb_rating: number | null;
+  tmdb_votes: number | null;
+  imdb_rating: number | null;
+  imdb_votes: number | null;
+  imdb_checked_at: string | null;
   tmdb_id: string | null;
   watched: number;
   play_count: number;
@@ -155,6 +166,108 @@ interface CreditRec {
   character?: string;
   tmdb_id?: string;
   photo_url?: string;
+}
+
+interface ExistingItemRatings {
+  rating: number | null;
+  votes: number | null;
+  tmdb_rating: number | null;
+  tmdb_votes: number | null;
+  imdb_rating: number | null;
+  imdb_votes: number | null;
+  imdb_checked_at: string | null;
+}
+
+interface ExistingEpisodeRatings extends ExistingItemRatings {
+  imdb_id: string | null;
+}
+
+function loadExistingItemRatings(db: AppDb): Map<string, ExistingItemRatings> {
+  const map = new Map<string, ExistingItemRatings>();
+  const rows = db.raw
+    .prepare('SELECT id, rating, votes, tmdb_rating, tmdb_votes, imdb_rating, imdb_votes, imdb_checked_at FROM items')
+    .all() as Array<Record<string, unknown>>;
+  for (const r of rows) {
+    const id = String(r.id ?? '');
+    if (!id) continue;
+    const numOrNull = (v: unknown): number | null => (v == null || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+    map.set(id, {
+      rating: numOrNull(r.rating),
+      votes: numOrNull(r.votes),
+      tmdb_rating: numOrNull(r.tmdb_rating),
+      tmdb_votes: numOrNull(r.tmdb_votes),
+      imdb_rating: numOrNull(r.imdb_rating),
+      imdb_votes: numOrNull(r.imdb_votes),
+      imdb_checked_at: r.imdb_checked_at != null ? String(r.imdb_checked_at) : null,
+    });
+  }
+  return map;
+}
+
+function loadExistingEpisodeRatings(db: AppDb): Map<string, ExistingEpisodeRatings> {
+  const map = new Map<string, ExistingEpisodeRatings>();
+  const rows = db.raw
+    .prepare('SELECT id, rating, tmdb_rating, tmdb_votes, imdb_id, imdb_rating, imdb_votes, imdb_checked_at FROM episodes')
+    .all() as Array<Record<string, unknown>>;
+  for (const r of rows) {
+    const id = String(r.id ?? '');
+    if (!id) continue;
+    const numOrNull = (v: unknown): number | null => (v == null || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+    map.set(id, {
+      rating: numOrNull(r.rating),
+      votes: null,
+      tmdb_rating: numOrNull(r.tmdb_rating),
+      tmdb_votes: numOrNull(r.tmdb_votes),
+      imdb_rating: numOrNull(r.imdb_rating),
+      imdb_votes: numOrNull(r.imdb_votes),
+      imdb_checked_at: r.imdb_checked_at != null ? String(r.imdb_checked_at) : null,
+      imdb_id: r.imdb_id != null && String(r.imdb_id) !== '' ? String(r.imdb_id) : null,
+    });
+  }
+  return map;
+}
+
+/** 重扫/定向刷新时合并已有评分：NFO 提供了新值则更新；NFO 缺失时保留数据库中由 OMDb 等来源保存的值 */
+function mergeItemRatings(it: ItemRec, old: ExistingItemRatings | undefined): void {
+  if (old) {
+    if (it.tmdb_rating == null && old.tmdb_rating != null) {
+      it.tmdb_rating = old.tmdb_rating;
+      it.tmdb_votes = old.tmdb_votes;
+    }
+    if (it.imdb_rating == null && old.imdb_rating != null) {
+      it.imdb_rating = old.imdb_rating;
+      it.imdb_votes = old.imdb_votes;
+    }
+    if (it.imdb_checked_at == null) it.imdb_checked_at = old.imdb_checked_at;
+  }
+  if (it.imdb_rating != null) {
+    it.rating = it.imdb_rating;
+    it.votes = it.imdb_votes;
+  } else if (it.tmdb_rating != null) {
+    it.rating = it.tmdb_rating;
+    it.votes = it.tmdb_votes;
+  } else if (old && it.rating == null && old.rating != null) {
+    it.rating = old.rating;
+    it.votes = old.votes;
+  }
+}
+
+function mergeEpisodeRatings(e: EpRec, old: ExistingEpisodeRatings | undefined): void {
+  if (old) {
+    if (!e.imdb_id && old.imdb_id) e.imdb_id = old.imdb_id;
+    if (e.tmdb_rating == null && old.tmdb_rating != null) {
+      e.tmdb_rating = old.tmdb_rating;
+      e.tmdb_votes = old.tmdb_votes;
+    }
+    if (e.imdb_rating == null && old.imdb_rating != null) {
+      e.imdb_rating = old.imdb_rating;
+      e.imdb_votes = old.imdb_votes;
+    }
+    if (e.imdb_checked_at == null) e.imdb_checked_at = old.imdb_checked_at;
+  }
+  if (e.imdb_rating != null) e.rating = e.imdb_rating;
+  else if (e.tmdb_rating != null) e.rating = e.tmdb_rating;
+  else if (old && e.rating == null && old.rating != null) e.rating = old.rating;
 }
 
 interface ScanData {
@@ -285,7 +398,7 @@ async function readDirSafe(dir: string): Promise<import('node:fs').Dirent[] | nu
 
 // ============ 增量扫描指纹：目录内文件清单 + 大小/时间 ============
 
-const FINGERPRINT_VERSION = 'v1';
+const FINGERPRINT_VERSION = 'v2';
 const compareNames = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 interface FingerprintFile {
@@ -715,6 +828,11 @@ async function scanMovieDir(dir: string, dirName: string, data: ScanData, counts
     tvdb_id: nfo.tvdb_id || null,
     rating: nfo.rating,
     votes: nfo.votes,
+    tmdb_rating: nfo.tmdb_rating,
+    tmdb_votes: nfo.tmdb_votes,
+    imdb_rating: nfo.imdb_rating,
+    imdb_votes: nfo.imdb_votes,
+    imdb_checked_at: null,
     runtime: nfo.runtime,
     overview: nfo.overview,
     tagline: nfo.tagline,
@@ -986,6 +1104,12 @@ async function scanShowDir(dir: string, dirName: string, data: ScanData, counts:
       air_date: epNfo?.premiered || '',
       runtime: epNfo?.runtime ?? null,
       rating: epNfo?.rating ?? null,
+      imdb_id: epNfo?.imdb_id || null,
+      tmdb_rating: epNfo?.tmdb_rating ?? null,
+      tmdb_votes: epNfo?.tmdb_votes ?? null,
+      imdb_rating: epNfo?.imdb_rating ?? null,
+      imdb_votes: epNfo?.imdb_votes ?? null,
+      imdb_checked_at: null,
       tmdb_id: epNfo?.tmdb_id || null,
       watched: epNfo?.watched ?? 0,
       play_count: epNfo?.play_count ?? 0,
@@ -1116,6 +1240,11 @@ async function scanShowDir(dir: string, dirName: string, data: ScanData, counts:
     tvdb_id: nfo.tvdb_id || null,
     rating: nfo.rating,
     votes: nfo.votes,
+    tmdb_rating: nfo.tmdb_rating,
+    tmdb_votes: nfo.tmdb_votes,
+    imdb_rating: nfo.imdb_rating,
+    imdb_votes: nfo.imdb_votes,
+    imdb_checked_at: null,
     runtime: nfo.runtime,
     overview: nfo.overview,
     tagline: nfo.tagline,
@@ -1391,11 +1520,16 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
 
     updateJob(db, jobId, '写入数据库', todoTotal, todoTotal);
     const now = nowIso();
+    const oldItemRatings = loadExistingItemRatings(db);
+    const oldEpisodeRatings = loadExistingEpisodeRatings(db);
+    for (const it of data.items) mergeItemRatings(it, oldItemRatings.get(it.id));
+    for (const ep of data.episodes) mergeEpisodeRatings(ep, oldEpisodeRatings.get(ep.id));
     db.raw.exec('BEGIN IMMEDIATE');
     try {
       const itemCols = [
         'id', 'type', 'title', 'original_title', 'sort_title', 'year', 'tmdb_id', 'imdb_id', 'tvdb_id',
-        'rating', 'votes', 'runtime', 'overview', 'tagline', 'mpaa', 'premiered', 'status', 'watched',
+        'rating', 'votes', 'tmdb_rating', 'tmdb_votes', 'imdb_rating', 'imdb_votes', 'imdb_checked_at',
+        'runtime', 'overview', 'tagline', 'mpaa', 'premiered', 'status', 'watched',
         'play_count', 'favorite', 'set_id', 'folder_path', 'nfo_path', 'nfo_hash', 'nfo_mtime', 'state',
         'extra_json', 'poster_path', 'fanart_path', 'video_path', 'video_size', 'resolution', 'audio_codec',
         'video_codec', 'theme_path', 'episode_count', 'season_count', 'episode_pending', 'reason',
@@ -1414,7 +1548,8 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
       );
       const itemValues = (it: ItemRec): Array<string | number | null> => [
         it.id, it.type, it.title, it.original_title, it.sort_title, it.year, it.tmdb_id, it.imdb_id, it.tvdb_id,
-        it.rating, it.votes, it.runtime, it.overview, it.tagline, it.mpaa, it.premiered, it.status, it.watched,
+        it.rating, it.votes, it.tmdb_rating, it.tmdb_votes, it.imdb_rating, it.imdb_votes, it.imdb_checked_at,
+        it.runtime, it.overview, it.tagline, it.mpaa, it.premiered, it.status, it.watched,
         it.play_count, 0, it.set_id, it.folder_path, it.nfo_path, it.nfo_hash, it.nfo_mtime, it.state,
         it.extra_json, it.poster_path, it.fanart_path, it.video_path, it.video_size, it.resolution, it.audio_codec,
         it.video_codec, it.theme_path, it.episode_count, it.season_count, it.episode_pending, it.reason,
@@ -1424,7 +1559,8 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
 
       const epCols = [
         'id', 'show_id', 'season', 'episode', 'title', 'original_title', 'overview', 'air_date', 'runtime',
-        'rating', 'tmdb_id', 'watched', 'play_count', 'nfo_path', 'nfo_hash', 'nfo_mtime', 'state',
+        'rating', 'imdb_id', 'tmdb_rating', 'tmdb_votes', 'imdb_rating', 'imdb_votes', 'imdb_checked_at',
+        'tmdb_id', 'watched', 'play_count', 'nfo_path', 'nfo_hash', 'nfo_mtime', 'state',
         'video_path', 'video_size', 'resolution', 'audio_codec', 'image_path', 'extra_json', 'updated_at',
       ];
       const epUpdate = epCols.filter((c) => c !== 'id').map((c) => c + ' = excluded.' + c);
@@ -1433,7 +1569,8 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
       );
       const epValues = (e: EpRec): Array<string | number | null> => [
         e.id, e.show_id, e.season, e.episode, e.title, e.original_title, e.overview, e.air_date, e.runtime,
-        e.rating, e.tmdb_id, e.watched, e.play_count, e.nfo_path, e.nfo_hash, e.nfo_mtime, e.state,
+        e.rating, e.imdb_id, e.tmdb_rating, e.tmdb_votes, e.imdb_rating, e.imdb_votes, e.imdb_checked_at,
+        e.tmdb_id, e.watched, e.play_count, e.nfo_path, e.nfo_hash, e.nfo_mtime, e.state,
         e.video_path, e.video_size, e.resolution, e.audio_codec, e.image_path, e.extra_json, now,
       ];
 
@@ -1810,12 +1947,17 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
 
     const now = nowIso();
     const affectedItemIds = data.items.map((it) => it.id);
+    const oldItemRatings = loadExistingItemRatings(db);
+    const oldEpisodeRatings = loadExistingEpisodeRatings(db);
+    for (const it of data.items) mergeItemRatings(it, oldItemRatings.get(it.id));
+    for (const ep of data.episodes) mergeEpisodeRatings(ep, oldEpisodeRatings.get(ep.id));
     db.raw.exec('BEGIN IMMEDIATE');
     try {
       // 1) items / episodes
       const itemCols = [
         'id', 'type', 'title', 'original_title', 'sort_title', 'year', 'tmdb_id', 'imdb_id', 'tvdb_id',
-        'rating', 'votes', 'runtime', 'overview', 'tagline', 'mpaa', 'premiered', 'status', 'watched',
+        'rating', 'votes', 'tmdb_rating', 'tmdb_votes', 'imdb_rating', 'imdb_votes', 'imdb_checked_at',
+        'runtime', 'overview', 'tagline', 'mpaa', 'premiered', 'status', 'watched',
         'play_count', 'favorite', 'set_id', 'folder_path', 'nfo_path', 'nfo_hash', 'nfo_mtime', 'state',
         'extra_json', 'poster_path', 'fanart_path', 'video_path', 'video_size', 'resolution', 'audio_codec',
         'video_codec', 'theme_path', 'episode_count', 'season_count', 'episode_pending', 'reason',
@@ -1834,7 +1976,8 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
       );
       const itemValues = (it: ItemRec): Array<string | number | null> => [
         it.id, it.type, it.title, it.original_title, it.sort_title, it.year, it.tmdb_id, it.imdb_id, it.tvdb_id,
-        it.rating, it.votes, it.runtime, it.overview, it.tagline, it.mpaa, it.premiered, it.status, it.watched,
+        it.rating, it.votes, it.tmdb_rating, it.tmdb_votes, it.imdb_rating, it.imdb_votes, it.imdb_checked_at,
+        it.runtime, it.overview, it.tagline, it.mpaa, it.premiered, it.status, it.watched,
         it.play_count, 0, it.set_id, it.folder_path, it.nfo_path, it.nfo_hash, it.nfo_mtime, it.state,
         it.extra_json, it.poster_path, it.fanart_path, it.video_path, it.video_size, it.resolution, it.audio_codec,
         it.video_codec, it.theme_path, it.episode_count, it.season_count, it.episode_pending, it.reason,
@@ -1843,7 +1986,8 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
       ];
       const epCols = [
         'id', 'show_id', 'season', 'episode', 'title', 'original_title', 'overview', 'air_date', 'runtime',
-        'rating', 'tmdb_id', 'watched', 'play_count', 'nfo_path', 'nfo_hash', 'nfo_mtime', 'state',
+        'rating', 'imdb_id', 'tmdb_rating', 'tmdb_votes', 'imdb_rating', 'imdb_votes', 'imdb_checked_at',
+        'tmdb_id', 'watched', 'play_count', 'nfo_path', 'nfo_hash', 'nfo_mtime', 'state',
         'video_path', 'video_size', 'resolution', 'audio_codec', 'image_path', 'extra_json', 'updated_at',
       ];
       const epUpdate = epCols.filter((c) => c !== 'id').map((c) => c + ' = excluded.' + c);
@@ -1852,7 +1996,8 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
       );
       const epValues = (e: EpRec): Array<string | number | null> => [
         e.id, e.show_id, e.season, e.episode, e.title, e.original_title, e.overview, e.air_date, e.runtime,
-        e.rating, e.tmdb_id, e.watched, e.play_count, e.nfo_path, e.nfo_hash, e.nfo_mtime, e.state,
+        e.rating, e.imdb_id, e.tmdb_rating, e.tmdb_votes, e.imdb_rating, e.imdb_votes, e.imdb_checked_at,
+        e.tmdb_id, e.watched, e.play_count, e.nfo_path, e.nfo_hash, e.nfo_mtime, e.state,
         e.video_path, e.video_size, e.resolution, e.audio_codec, e.image_path, e.extra_json, now,
       ];
 

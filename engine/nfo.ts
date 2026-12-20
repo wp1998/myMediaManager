@@ -13,6 +13,38 @@ export interface NfoBuildOptions {
    * 不传表示全部使用新值；旧 NFO 缺失或校验无效时始终全部使用新值。
    */
   selectedFields?: ReadonlySet<string> | null;
+  /** 数据库中已保存的 IMDb 评分（OMDb / 旧 NFO）；重写 NFO 时写入 imdb 评分块并设为默认 */
+  imdbRating?: number | null;
+  imdbVotes?: number | null;
+}
+
+function hasRating(v: number | string | null | undefined): boolean {
+  if (v == null || v === '') return false;
+  const n = Number(v);
+  return Number.isFinite(n);
+}
+
+function buildRatingsLines(
+  tmdbValue: number | string | null | undefined,
+  tmdbVotes: number | string | null | undefined,
+  imdbValue: number | string | null | undefined,
+  imdbVotes: number | string | null | undefined,
+): string[] {
+  const hasImdb = hasRating(imdbValue);
+  const lines: string[] = [];
+  lines.push('  <ratings>');
+  if (hasImdb) {
+    lines.push('    <rating default="true" max="10" name="imdb">');
+    lines.push(tag('value', imdbValue, '      '));
+    lines.push(tag('votes', imdbVotes ?? '', '      '));
+    lines.push('    </rating>');
+  }
+  lines.push('    <rating default="' + (hasImdb ? 'false' : 'true') + '" max="10" name="themoviedb">');
+  lines.push(tag('value', tmdbValue ?? '', '      '));
+  lines.push(tag('votes', tmdbVotes ?? '', '      '));
+  lines.push('    </rating>');
+  lines.push('  </ratings>');
+  return lines;
 }
 
 function pickNfoValue<T>(
@@ -56,8 +88,12 @@ export function buildMovieNfo(
   const title = pickNfoValue(old, selected, 'title', () => m.title || m.original_title || 'Untitled', (o) => o.title);
   const original = pickNfoValue(old, selected, 'title', () => m.original_title || title, (o) => o.original_title);
   const sortTitle = pickNfoValue(old, selected, 'title', () => original, (o) => o.sort_title);
-  const ratingValue: number | string = pickNfoValue(old, selected, 'rating', () => m.vote_average ?? '', (o) => o.rating ?? '');
-  const ratingVotes: number | string = pickNfoValue(old, selected, 'rating', () => m.vote_count ?? '', (o) => o.votes ?? '');
+  const oldTmdbRating = old ? (old.tmdb_rating ?? (old.imdb_rating == null ? old.rating : null)) : null;
+  const oldTmdbVotes = old ? (old.tmdb_votes ?? (old.imdb_rating == null ? old.votes : null)) : null;
+  const tmdbRating: number | string = pickNfoValue(old, selected, 'rating', () => m.vote_average ?? '', () => oldTmdbRating ?? '');
+  const tmdbVotes: number | string = pickNfoValue(old, selected, 'rating', () => m.vote_count ?? '', () => oldTmdbVotes ?? '');
+  const imdbRating: number | null = options?.imdbRating != null ? options.imdbRating : (old?.imdb_rating ?? null);
+  const imdbVotes: number | null = options?.imdbVotes != null ? options.imdbVotes : (old?.imdb_votes ?? null);
   const overview = pickNfoValue(old, selected, 'plot', () => m.overview || '', (o) => o.overview);
   const tagline = pickNfoValue(old, selected, 'tagline', () => m.tagline || '', (o) => o.tagline);
   const runtime: number | string = pickNfoValue(old, selected, 'runtime', () => m.runtime ?? '', (o) => o.runtime ?? '');
@@ -79,12 +115,7 @@ export function buildMovieNfo(
   lines.push(tag('originaltitle', original));
   lines.push(tag('sorttitle', sortTitle));
   lines.push(tag('year', year || ''));
-  lines.push('  <ratings>');
-  lines.push('    <rating default="true" max="10" name="themoviedb">');
-  lines.push(tag('value', ratingValue, '      '));
-  lines.push(tag('votes', ratingVotes, '      '));
-  lines.push('    </rating>');
-  lines.push('  </ratings>');
+  lines.push(...buildRatingsLines(tmdbRating, tmdbVotes, imdbRating, imdbVotes));
   lines.push(tag('userrating', '0.0'));
   lines.push(tag('plot', overview));
   lines.push(tag('outline', overview));
@@ -198,8 +229,12 @@ export function buildTvShowNfo(
   const title = pickNfoValue(old, selected, 'title', () => tv.name || tv.original_name || 'Untitled', (o) => o.title);
   const original = pickNfoValue(old, selected, 'title', () => tv.original_name || title, (o) => o.original_title);
   const sortTitle = pickNfoValue(old, selected, 'title', () => original, (o) => o.sort_title);
-  const ratingValue: number | string = pickNfoValue(old, selected, 'rating', () => tv.vote_average ?? '', (o) => o.rating ?? '');
-  const ratingVotes: number | string = pickNfoValue(old, selected, 'rating', () => tv.vote_count ?? '', (o) => o.votes ?? '');
+  const oldTmdbRating = old ? (old.tmdb_rating ?? (old.imdb_rating == null ? old.rating : null)) : null;
+  const oldTmdbVotes = old ? (old.tmdb_votes ?? (old.imdb_rating == null ? old.votes : null)) : null;
+  const tmdbRating: number | string = pickNfoValue(old, selected, 'rating', () => tv.vote_average ?? '', () => oldTmdbRating ?? '');
+  const tmdbVotes: number | string = pickNfoValue(old, selected, 'rating', () => tv.vote_count ?? '', () => oldTmdbVotes ?? '');
+  const imdbRating: number | null = options?.imdbRating != null ? options.imdbRating : (old?.imdb_rating ?? null);
+  const imdbVotes: number | null = options?.imdbVotes != null ? options.imdbVotes : (old?.imdb_votes ?? null);
   const overview = pickNfoValue(old, selected, 'plot', () => tv.overview || '', (o) => o.overview);
   const tagline = pickNfoValue(old, selected, 'tagline', () => tv.tagline || '', (o) => o.tagline);
   const mpaa = pickNfoValue(old, selected, 'mpaa', () => (tv.content_ratings?.results || []).find((r) => r.iso_3166_1 === 'US')?.rating || '', (o) => o.mpaa);
@@ -228,12 +263,7 @@ export function buildTvShowNfo(
   lines.push(tag('originaltitle', original));
   lines.push(tag('sorttitle', sortTitle));
   lines.push(tag('year', year || ''));
-  lines.push('  <ratings>');
-  lines.push('    <rating default="true" max="10" name="themoviedb">');
-  lines.push(tag('value', ratingValue, '      '));
-  lines.push(tag('votes', ratingVotes, '      '));
-  lines.push('    </rating>');
-  lines.push('  </ratings>');
+  lines.push(...buildRatingsLines(tmdbRating, tmdbVotes, imdbRating, imdbVotes));
   lines.push(tag('userrating', '0.0'));
   lines.push(tag('plot', overview));
   lines.push(tag('outline', overview));
@@ -310,8 +340,13 @@ export interface EpisodeNfoInput {
   originalTitle?: string;
   overview?: string;
   airDate?: string;
+  /** TMDB 评分与票数 */
   rating?: number | null;
   votes?: number | null;
+  /** 独立 IMDb 评分与票数（存在时 NFO 中默认评分项为 imdb） */
+  imdbRating?: number | null;
+  imdbVotes?: number | null;
+  imdbId?: string | null;
   runtime?: number | null;
   stillPath?: string | null;
   tmdbId?: number | null;
@@ -336,13 +371,8 @@ export function buildEpisodeNfo(ep: EpisodeNfoInput): string {
     lines.push(tag('aired', ep.airDate));
     lines.push(tag('premiered', ep.airDate));
   }
-  if (ep.rating != null) {
-    lines.push('  <ratings>');
-    lines.push('    <rating default="true" max="10" name="themoviedb">');
-    lines.push(tag('value', ep.rating, '      '));
-    if (ep.votes != null) lines.push(tag('votes', ep.votes, '      '));
-    lines.push('    </rating>');
-    lines.push('  </ratings>');
+  if (ep.rating != null || hasRating(ep.imdbRating)) {
+    lines.push(...buildRatingsLines(ep.rating ?? '', ep.votes ?? '', ep.imdbRating ?? '', ep.imdbVotes ?? ''));
   }
   if (ep.runtime != null) lines.push(tag('runtime', ep.runtime));
   if (ep.stillPath) {
@@ -350,7 +380,11 @@ export function buildEpisodeNfo(ep: EpisodeNfoInput): string {
   }
   if (ep.tmdbId != null && Number.isFinite(Number(ep.tmdbId))) {
     lines.push(tag('tmdbid', ep.tmdbId));
-    lines.push('  <uniqueid default="true" type="tmdb">' + esc(ep.tmdbId) + '</uniqueid>');
+    lines.push('  <uniqueid default="false" type="tmdb">' + esc(ep.tmdbId) + '</uniqueid>');
+  }
+  if (ep.imdbId) {
+    lines.push(tag('imdbid', ep.imdbId));
+    lines.push('  <uniqueid default="' + (ep.tmdbId != null && Number.isFinite(Number(ep.tmdbId)) ? 'false' : 'true') + '" type="imdb">' + esc(ep.imdbId) + '</uniqueid>');
   }
   lines.push(tag('watched', ep.watched ? 'true' : 'false'));
   lines.push(tag('playcount', ep.playCount != null ? ep.playCount : 0));

@@ -33,6 +33,16 @@ function item_row(array $row): array
     $row['has_poster'] = (int)($row['has_poster'] ?? 0) === 1;
     unset($row['has_fanart']);
     $row['genres'] = split_genres($row['genres'] ?? '');
+    foreach (['rating', 'tmdb_rating', 'imdb_rating'] as $rk) {
+        if (array_key_exists($rk, $row)) {
+            $row[$rk] = $row[$rk] !== null ? (float)$row[$rk] : null;
+        }
+    }
+    foreach (['votes', 'tmdb_votes', 'imdb_votes'] as $vk) {
+        if (array_key_exists($vk, $row)) {
+            $row[$vk] = $row[$vk] !== null ? (int)$row[$vk] : null;
+        }
+    }
     return $row;
 }
 
@@ -229,7 +239,8 @@ if ($action === 'stats') {
 
     $recent = [];
     $stmt = $db->query(
-        "SELECT i.id, i.type, i.title, i.original_title, i.year, i.rating, i.state,
+        "SELECT i.id, i.type, i.title, i.original_title, i.year, i.rating, i.votes,
+                i.tmdb_rating, i.tmdb_votes, i.imdb_rating, i.imdb_votes, i.state,
                 i.poster_path, i.poster_path IS NOT NULL AS has_poster, i.episode_count, i.season_count,
                 (SELECT GROUP_CONCAT(g.name, ' / ') FROM item_genres ig JOIN genres g ON g.id = ig.genre_id WHERE ig.item_id = i.id) AS genres
          FROM items i ORDER BY COALESCE(i.folder_created_at, i.created_at) DESC, i.title ASC LIMIT 16"
@@ -378,7 +389,8 @@ if ($action === 'movies' || $action === 'tv') {
 
     $offset = ($page - 1) * $pageSize;
     $sql =
-        "SELECT i.id, i.type, i.title, i.original_title, i.year, i.rating, i.votes, i.state,
+        "SELECT i.id, i.type, i.title, i.original_title, i.year, i.rating, i.votes,
+                i.tmdb_rating, i.tmdb_votes, i.imdb_rating, i.imdb_votes, i.state,
                 i.poster_path, i.fanart_path, i.poster_path IS NOT NULL AS has_poster, i.fanart_path IS NOT NULL AS has_fanart,
                 i.episode_count, i.season_count, i.episode_pending, i.resolution, i.video_size,
                 i.folder_path, i.watched, i.created_at, i.updated_at, i.folder_created_at, i.video_updated_at,
@@ -419,6 +431,12 @@ if ($action === 'item') {
         unset($seasonRow);
     }
     unset($item['extra_json']);
+    foreach (['rating', 'tmdb_rating', 'imdb_rating'] as $rk) {
+        if (array_key_exists($rk, $item)) $item[$rk] = $item[$rk] !== null ? (float)$item[$rk] : null;
+    }
+    foreach (['votes', 'tmdb_votes', 'imdb_votes'] as $vk) {
+        if (array_key_exists($vk, $item)) $item[$vk] = $item[$vk] !== null ? (int)$item[$vk] : null;
+    }
     $item['extra'] = $extra;
     $item['has_poster'] = (int)($item['has_poster'] ?? 0) === 1;
     $item['has_fanart'] = (int)($item['has_fanart'] ?? 0) === 1;
@@ -530,13 +548,20 @@ if ($action === 'item') {
             $mediaCache = [];
         }
         $stmt = $db->prepare(
-            'SELECT id, season, episode, title, original_title, overview, air_date, runtime, rating, watched, play_count,
+            'SELECT id, season, episode, title, original_title, overview, air_date, runtime, rating,
+                    imdb_id, tmdb_rating, tmdb_votes, imdb_rating, imdb_votes, watched, play_count,
                     state, resolution, audio_codec, nfo_path, video_path, video_size, image_path, image_path IS NOT NULL AS has_image
              FROM episodes WHERE show_id = ? ORDER BY season ASC, episode ASC'
         );
         $stmt->execute([$id]);
         foreach ($stmt as $r) {
             $r['has_image'] = (int)($r['has_image'] ?? 0) === 1;
+            foreach (['rating', 'tmdb_rating', 'imdb_rating'] as $rk) {
+                if (array_key_exists($rk, $r)) $r[$rk] = $r[$rk] !== null ? (float)$r[$rk] : null;
+            }
+            foreach (['tmdb_votes', 'imdb_votes'] as $vk) {
+                if (array_key_exists($vk, $r)) $r[$vk] = $r[$vk] !== null ? (int)$r[$vk] : null;
+            }
             $mi = [
                 'resolution' => null,
                 'aspect' => null,
@@ -837,7 +862,8 @@ if ($action === 'person') {
     if (!$person) json_error('未找到演职人员', 200, 'not_found');
     $stmt = $db->prepare(
         "SELECT ip.item_id, ip.role, ip.character, ip.position,
-                i.type, i.title, i.original_title, i.year, i.rating, i.watched, i.state, i.poster_path,
+                i.type, i.title, i.original_title, i.year, i.rating, i.votes,
+                i.tmdb_rating, i.tmdb_votes, i.imdb_rating, i.imdb_votes, i.watched, i.state, i.poster_path,
                 i.poster_path IS NOT NULL AS has_poster, i.episode_count, i.season_count, i.resolution
          FROM item_people ip JOIN items i ON i.id = ip.item_id
          WHERE ip.person_id = ?
@@ -855,6 +881,11 @@ if ($action === 'person') {
                 'original_title' => $r['original_title'],
                 'year' => $r['year'] !== null ? (int)$r['year'] : null,
                 'rating' => $r['rating'] !== null ? (float)$r['rating'] : null,
+                'votes' => $r['votes'] !== null ? (int)$r['votes'] : null,
+                'tmdb_rating' => $r['tmdb_rating'] !== null ? (float)$r['tmdb_rating'] : null,
+                'tmdb_votes' => $r['tmdb_votes'] !== null ? (int)$r['tmdb_votes'] : null,
+                'imdb_rating' => $r['imdb_rating'] !== null ? (float)$r['imdb_rating'] : null,
+                'imdb_votes' => $r['imdb_votes'] !== null ? (int)$r['imdb_votes'] : null,
                 'watched' => (int)($r['watched'] ?? 0),
                 'state' => (string)$r['state'],
                 'has_poster' => (int)($r['has_poster'] ?? 0) === 1,

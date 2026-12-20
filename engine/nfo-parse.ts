@@ -15,6 +15,10 @@ export interface ParsedNfo {
   year: number | null;
   rating: number | null;
   votes: number | null;
+  tmdb_rating: number | null;
+  tmdb_votes: number | null;
+  imdb_rating: number | null;
+  imdb_votes: number | null;
   runtime: number | null;
   overview: string;
   tagline: string;
@@ -61,6 +65,10 @@ function emptyNfo(): ParsedNfo {
     year: null,
     rating: null,
     votes: null,
+    tmdb_rating: null,
+    tmdb_votes: null,
+    imdb_rating: null,
+    imdb_votes: null,
     runtime: null,
     overview: '',
     tagline: '',
@@ -159,7 +167,7 @@ export function parseNfo(xml: string, expectedRoot: 'movie' | 'tvshow' | 'episod
   out.watched = text(r.watched).toLowerCase() === 'true' ? 1 : 0;
   out.play_count = toInt(r.playcount) ?? 0;
 
-  // 评分：优先 default=true，其次 themoviedb，其次第一个
+  // 评分：按 name 分别解析 TMDB / IMDb，主评分 = IMDb 优先，缺失回退 TMDB，再回退其他/旧格式
   const ratings = list(r.ratings).flatMap((x) => list(asRec(x).rating));
   if (ratings.length > 0) {
     const entries = ratings.map((x) => {
@@ -171,13 +179,29 @@ export function parseNfo(xml: string, expectedRoot: 'movie' | 'tvshow' | 'episod
         votes: toInt(e.votes),
       };
     });
-    const chosen =
+    const tmdbEntry = entries.find((e) => (e.name === 'themoviedb' || e.name === 'tmdb') && e.value != null);
+    if (tmdbEntry) {
+      out.tmdb_rating = tmdbEntry.value;
+      out.tmdb_votes = tmdbEntry.votes;
+    }
+    const imdbEntry = entries.find((e) => e.name === 'imdb' && e.value != null);
+    if (imdbEntry) {
+      out.imdb_rating = imdbEntry.value;
+      out.imdb_votes = imdbEntry.votes;
+    }
+    const fallback =
       entries.find((e) => e.def && e.value != null) ||
       entries.find((e) => e.name === 'themoviedb' && e.value != null) ||
       entries.find((e) => e.value != null);
-    if (chosen) {
-      out.rating = chosen.value;
-      out.votes = chosen.votes;
+    if (out.imdb_rating != null) {
+      out.rating = out.imdb_rating;
+      out.votes = out.imdb_votes;
+    } else if (out.tmdb_rating != null) {
+      out.rating = out.tmdb_rating;
+      out.votes = out.tmdb_votes;
+    } else if (fallback) {
+      out.rating = fallback.value;
+      out.votes = fallback.votes;
     }
   } else if (r.rating != null && typeof r.rating !== 'object') {
     out.rating = toFloat(r.rating);

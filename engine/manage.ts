@@ -1184,6 +1184,8 @@ interface ItemCtxRow {
   year: number | null;
   tmdb_id: string | null;
   imdb_id: string | null;
+  imdb_rating: number | null;
+  imdb_votes: number | null;
   folder_path: string;
   nfo_path: string | null;
   video_path: string | null;
@@ -1196,7 +1198,7 @@ async function itemContext(cfg: ManageConfig, db: AppDb, rawItemId: unknown): Pr
   if (!itemId) throw new ManageError('缺少有效的条目 id', 'bad_id');
   const row = db.raw
     .prepare(
-      'SELECT id, type, title, original_title, year, tmdb_id, imdb_id, folder_path, nfo_path, video_path, poster_path, fanart_path FROM items WHERE id = ?',
+      'SELECT id, type, title, original_title, year, tmdb_id, imdb_id, imdb_rating, imdb_votes, folder_path, nfo_path, video_path, poster_path, fanart_path FROM items WHERE id = ?',
     )
     .get(itemId) as ItemCtxRow | undefined;
   if (!row) throw new ManageError('未找到影视条目：' + itemId, 'not_found');
@@ -1228,6 +1230,9 @@ interface EpisodeCtxRow {
   season: number | null;
   episode: number | null;
   title: string | null;
+  imdb_id: string | null;
+  imdb_rating: number | null;
+  imdb_votes: number | null;
   video_path: string | null;
   image_path: string | null;
   nfo_path: string | null;
@@ -1237,7 +1242,7 @@ function episodeContext(db: AppDb, showId: string, rawEpisodeId: unknown): Episo
   const episodeId = typeof rawEpisodeId === 'string' ? rawEpisodeId.trim() : '';
   if (!episodeId) throw new ManageError('缺少有效的分集 id', 'bad_episode');
   const row = db.raw
-    .prepare('SELECT id, show_id, season, episode, title, video_path, image_path, nfo_path FROM episodes WHERE id = ? AND show_id = ?')
+    .prepare('SELECT id, show_id, season, episode, title, imdb_id, imdb_rating, imdb_votes, video_path, image_path, nfo_path FROM episodes WHERE id = ? AND show_id = ?')
     .get(episodeId, showId) as EpisodeCtxRow | undefined;
   if (!row) throw new ManageError('未找到指定分集：' + episodeId, 'not_found');
   return row;
@@ -1375,17 +1380,24 @@ async function handleRebuildNfo(cfg: ManageConfig, db: AppDb): Promise<ManageRes
     } catch {
       probed = null;
     }
-    xml = buildMovieNfo(details, posterUrl, fanartUrl, probed, genreMap);
-    expectedRoot = 'movie';
+    let oldMovieNfo: ReturnType<typeof parseMovieNfo> | null = null;
+    let oldFileInfo = '';
     if (await pathExists(nfoPath)) {
       try {
         const oldXml = await fs.readFile(nfoPath, 'utf8');
-        const fileInfo = extractFileInfo(oldXml);
-        if (fileInfo && !xml.includes('<fileinfo>')) xml = injectFileInfo(xml, fileInfo, expectedRoot);
+        oldFileInfo = extractFileInfo(oldXml);
+        const parsedOld = parseMovieNfo(oldXml);
+        if (parsedOld.ok) oldMovieNfo = parsedOld;
       } catch {
         // ignore: 旧 NFO 读取失败时保持新内容
       }
     }
+    xml = buildMovieNfo(details, posterUrl, fanartUrl, probed, genreMap, {
+      imdbRating: oldMovieNfo?.imdb_rating ?? null,
+      imdbVotes: oldMovieNfo?.imdb_votes ?? null,
+    });
+    expectedRoot = 'movie';
+    if (oldFileInfo && !xml.includes('<fileinfo>')) xml = injectFileInfo(xml, oldFileInfo, expectedRoot);
     const val = validateNfoXml(xml, expectedRoot);
     if (!val.ok) throw new ManageError('生成的 NFO 校验失败：' + (val.error || '未知错误'), 'bad_nfo');
     info = {
@@ -1408,17 +1420,24 @@ async function handleRebuildNfo(cfg: ManageConfig, db: AppDb): Promise<ManageRes
     companyData = { productionCompanies: uniqueNames(details.production_companies), networks: uniqueNames(details.networks) };
     const posterUrl = details.poster_path ? tmdbImageUrl('w500', details.poster_path) : '';
     const fanartUrl = details.backdrop_path ? tmdbImageUrl('original', details.backdrop_path) : '';
-    xml = buildTvShowNfo(details, posterUrl, fanartUrl, genreMap);
-    expectedRoot = 'tvshow';
+    let oldTvNfo: ReturnType<typeof parseShowNfo> | null = null;
+    let oldTvFileInfo = '';
     if (await pathExists(nfoPath)) {
       try {
         const oldXml = await fs.readFile(nfoPath, 'utf8');
-        const fileInfo = extractFileInfo(oldXml);
-        if (fileInfo) xml = injectFileInfo(xml, fileInfo, expectedRoot);
+        oldTvFileInfo = extractFileInfo(oldXml);
+        const parsedOld = parseShowNfo(oldXml);
+        if (parsedOld.ok) oldTvNfo = parsedOld;
       } catch {
         // ignore: 旧 NFO 读取失败时保持新内容
       }
     }
+    xml = buildTvShowNfo(details, posterUrl, fanartUrl, genreMap, {
+      imdbRating: oldTvNfo?.imdb_rating ?? null,
+      imdbVotes: oldTvNfo?.imdb_votes ?? null,
+    });
+    expectedRoot = 'tvshow';
+    if (oldTvFileInfo) xml = injectFileInfo(xml, oldTvFileInfo, expectedRoot);
     const val = validateNfoXml(xml, expectedRoot);
     if (!val.ok) throw new ManageError('生成的 NFO 校验失败：' + (val.error || '未知错误'), 'bad_nfo');
     info = {
@@ -2570,6 +2589,8 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
       xml = buildMovieNfo(details, posterUrl, fanartUrl, probed, genreMap, {
         oldNfo: oldParsed,
         selectedFields: parts,
+        imdbRating: row.imdb_rating ?? oldParsed?.imdb_rating ?? null,
+        imdbVotes: row.imdb_votes ?? oldParsed?.imdb_votes ?? null,
       });
       expectedRoot = 'movie';
       if (oldXml) {
@@ -2622,6 +2643,8 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
       xml = buildTvShowNfo(details, posterUrl, fanartUrl, genreMap, {
         oldNfo: oldParsed,
         selectedFields: parts,
+        imdbRating: row.imdb_rating ?? oldParsed?.imdb_rating ?? null,
+        imdbVotes: row.imdb_votes ?? oldParsed?.imdb_votes ?? null,
       });
       expectedRoot = 'tvshow';
       if (oldXml) {
@@ -3220,6 +3243,9 @@ async function handleItemEpisodeRescrape(cfg: ManageConfig, db: AppDb): Promise<
     airDate: epData.air_date || undefined,
     rating: epData.vote_average ?? null,
     votes: epData.vote_count ?? null,
+    imdbRating: (oldParsed && oldParsed.ok ? oldParsed.imdb_rating : null) ?? ep.imdb_rating ?? null,
+    imdbVotes: (oldParsed && oldParsed.ok ? oldParsed.imdb_votes : null) ?? ep.imdb_votes ?? null,
+    imdbId: (oldParsed && oldParsed.ok ? oldParsed.imdb_id : '') || ep.imdb_id || null,
     runtime: epData.runtime ?? null,
     stillPath: epData.still_path || null,
     tmdbId: typeof epData.id === 'number' && Number.isFinite(epData.id) ? epData.id : null,

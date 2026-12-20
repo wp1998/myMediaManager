@@ -38,6 +38,43 @@ export function formatRating(v?: number | null): string {
   return Number(v).toFixed(1);
 }
 
+export interface RatingFields {
+  rating?: number | null;
+  votes?: number | null;
+  tmdb_rating?: number | null;
+  tmdb_votes?: number | null;
+  imdb_rating?: number | null;
+  imdb_votes?: number | null;
+}
+
+/** 主评分：IMDb 优先，缺失回退 TMDB，再兼容旧的单一 rating */
+export function RatingPair({ item, compact = false }: { item: RatingFields; compact?: boolean }) {
+  const imdb = formatRating(item.imdb_rating);
+  const tmdb = formatRating(item.tmdb_rating);
+  if (imdb) {
+    return (
+      <>
+        <span className="rating-text">IMDb ★ {imdb}{!compact && item.imdb_votes ? ' (' + item.imdb_votes + ')' : ''}</span>
+        {tmdb ? <span className="tmdb-rating">TMDB ★ {tmdb}{!compact && item.tmdb_votes ? ' (' + item.tmdb_votes + ')' : ''}</span> : null}
+      </>
+    );
+  }
+  if (tmdb) {
+    return <span className="rating-text">TMDB ★ {tmdb}{!compact && item.tmdb_votes ? ' (' + item.tmdb_votes + ')' : ''}</span>;
+  }
+  const legacy = formatRating(item.rating);
+  return legacy ? <span className="rating-text">★ {legacy}{!compact && item.votes ? ' (' + item.votes + ')' : ''}</span> : null;
+}
+
+export function ratingBadges(item: RatingFields): { main: string; sub: string } {
+  const imdb = formatRating(item.imdb_rating);
+  const tmdb = formatRating(item.tmdb_rating);
+  const legacy = formatRating(item.rating);
+  if (imdb) return { main: 'IMDb ' + imdb, sub: tmdb ? 'TMDB ' + tmdb : '' };
+  if (tmdb) return { main: 'TMDB ' + tmdb, sub: '' };
+  return { main: legacy, sub: '' };
+}
+
 export function episodeCode(season: number | null, episode: number | null): string {
   const s = season == null ? '??' : String(season).padStart(2, '0');
   const e = episode == null ? '??' : String(episode).padStart(2, '0');
@@ -69,12 +106,17 @@ export function Poster({ path, title, className, version, width = 320 }: { path?
 }
 
 export function ItemCard({ item }: { item: ItemSummary }) {
-  const rating = formatRating(item.rating);
+  const badges = ratingBadges(item);
   return (
     <a className="item-card" href={'#/' + (item.type === 'tv' ? 'tv/' : 'movie/') + item.id} title={item.title}>
       <div className="poster-wrap">
         <Poster path={item.poster_path} title={item.title} />
-        {rating ? <span className="rating-badge">{rating}</span> : null}
+        {badges.main || badges.sub ? (
+          <div className="rating-badges">
+            {badges.main ? <span className="rating-badge">{badges.main}</span> : null}
+            {badges.sub ? <span className="rating-badge rating-badge-sub">{badges.sub}</span> : null}
+          </div>
+        ) : null}
         {item.state === 'missing_artwork' ? <span className="state-badge">缺图</span> : null}
       </div>
       <div className="item-card-title">{item.title}</div>

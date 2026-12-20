@@ -78,7 +78,8 @@ export function searchCommand(cfg: SearchConfig): SearchResponse {
     if (itemIds.length > 0) {
       const ph = itemIds.map(() => '?').join(',');
       const stmt = db.raw.prepare(
-        `SELECT i.id, i.type, i.title, i.original_title, i.year, i.rating, i.votes, i.state,
+        `SELECT i.id, i.type, i.title, i.original_title, i.year, i.rating, i.votes,
+                i.tmdb_rating, i.tmdb_votes, i.imdb_rating, i.imdb_votes, i.state,
                 i.poster_path, i.poster_path IS NOT NULL AS has_poster, i.episode_count, i.season_count,
                 (SELECT GROUP_CONCAT(g.name, ' / ') FROM item_genres ig JOIN genres g ON g.id = ig.genre_id WHERE ig.item_id = i.id) AS genres
          FROM items i WHERE i.id IN (${ph})`,
@@ -92,6 +93,10 @@ export function searchCommand(cfg: SearchConfig): SearchResponse {
           year: row.year,
           rating: row.rating,
           votes: row.votes,
+          tmdb_rating: row.tmdb_rating,
+          tmdb_votes: row.tmdb_votes,
+          imdb_rating: row.imdb_rating,
+          imdb_votes: row.imdb_votes,
           state: row.state,
           poster_path: row.poster_path,
           has_poster: Number(row.has_poster) === 1,
@@ -107,6 +112,7 @@ export function searchCommand(cfg: SearchConfig): SearchResponse {
       const ph = epIds.map(() => '?').join(',');
       const stmt = db.raw.prepare(
         `SELECT e.id, e.show_id, e.season, e.episode, e.title, e.original_title, e.air_date, e.runtime, e.rating,
+                e.tmdb_rating, e.tmdb_votes, e.imdb_rating, e.imdb_votes,
                 e.state, e.resolution, e.image_path IS NOT NULL AS has_image,
                 s.title AS show_title, s.year AS show_year, s.poster_path IS NOT NULL AS show_has_poster,
                 substr(COALESCE(e.overview, ''), 1, 220) AS overview
@@ -126,6 +132,10 @@ export function searchCommand(cfg: SearchConfig): SearchResponse {
           air_date: row.air_date,
           runtime: row.runtime,
           rating: row.rating,
+          tmdb_rating: row.tmdb_rating,
+          tmdb_votes: row.tmdb_votes,
+          imdb_rating: row.imdb_rating,
+          imdb_votes: row.imdb_votes,
           state: row.state,
           resolution: row.resolution,
           has_image: Number(row.has_image) === 1,

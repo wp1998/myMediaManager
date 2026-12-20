@@ -127,6 +127,8 @@ export interface SettingsResponse {
 export interface SettingsInfo {
   tmdb_key_set: boolean;
   tmdb_key_len: number;
+  omdb_key_set: boolean;
+  omdb_key_len: number;
   jellyfin_url: string;
   jellyfin_key_set: boolean;
   roots: { movie: string; tv: string };
@@ -178,6 +180,11 @@ export interface PersonCreditItem {
   original_title?: string | null;
   year?: number | null;
   rating?: number | null;
+  votes?: number | null;
+  tmdb_rating?: number | null;
+  tmdb_votes?: number | null;
+  imdb_rating?: number | null;
+  imdb_votes?: number | null;
   watched?: number;
   state: ItemState;
   has_poster: boolean;
@@ -250,6 +257,10 @@ export interface ItemSummary {
   year?: number | null;
   rating?: number | null;
   votes?: number | null;
+  tmdb_rating?: number | null;
+  tmdb_votes?: number | null;
+  imdb_rating?: number | null;
+  imdb_votes?: number | null;
   state: ItemState;
   has_poster: boolean;
   poster_path?: string | null;
@@ -322,6 +333,11 @@ export interface Episode {
   air_date: string;
   runtime: number | null;
   rating: number | null;
+  imdb_id?: string | null;
+  tmdb_rating?: number | null;
+  tmdb_votes?: number | null;
+  imdb_rating?: number | null;
+  imdb_votes?: number | null;
   watched: number;
   play_count: number;
   state: 'ok' | 'pending';
@@ -432,6 +448,75 @@ export interface Job {
   started_at?: string | null;
   finished_at?: string | null;
   result?: ScanSummary | null;
+}
+
+export interface ImdbSyncResult {
+  ok: boolean;
+  jobId: string;
+  processed: number;
+  total: number;
+  updatedItems: number;
+  updatedEpisodes: number;
+  notFoundItems: number;
+  notFoundEpisodes: number;
+  failed: number;
+  requestsThisRun: number;
+  todayUsed: number;
+  dailyLimit: number;
+  quotaReached: boolean;
+  stopped: boolean;
+  remainingItems: number;
+  remainingEpisodes: number;
+  error?: string;
+}
+
+export interface ImdbSyncJob {
+  id: string;
+  type: string;
+  status: string;
+  phase: string | null;
+  progress: number;
+  total: number;
+  error?: string | null;
+  created_at: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  result?: ImdbSyncResult | null;
+}
+
+export interface ImdbCountsGroup {
+  total: number;
+  imdb: number;
+  tmdb: number;
+  pending: number;
+}
+
+export interface ImdbSummaryResponse {
+  ok: boolean;
+  has_key: boolean;
+  daily_limit: number;
+  today_used: number;
+  remaining_today: number;
+  counts: {
+    movies: ImdbCountsGroup;
+    tv: ImdbCountsGroup;
+    episodes: ImdbCountsGroup;
+    items_pending: number;
+    total_pending: number;
+  } | null;
+  job: ImdbSyncJob | null;
+  running: boolean;
+}
+
+export interface ImdbTestResponse {
+  ok: boolean;
+  result?: {
+    title: string;
+    year: string;
+    imdb_id: string;
+    rating: string;
+    votes: string;
+  };
 }
 
 export interface CollectionStats {
@@ -575,6 +660,10 @@ export interface SearchEpisode {
   air_date: string;
   runtime: number | null;
   rating: number | null;
+  tmdb_rating?: number | null;
+  tmdb_votes?: number | null;
+  imdb_rating?: number | null;
+  imdb_votes?: number | null;
   state: string;
   resolution: string | null;
   has_image: boolean;

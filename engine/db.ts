@@ -489,6 +489,48 @@ export class AppDb {
         .prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
         .run(10, 'item-scan-fingerprint', now);
     }
+
+    const ratingSourcesMigrationDone = this.db.prepare('SELECT 1 FROM schema_migrations WHERE version = 11').get() as { 1?: number } | undefined;
+    if (!ratingSourcesMigrationDone) {
+      // ---------- migration 11: 独立保存 TMDB / IMDb 评分，分集补 IMDb ID，OMDb 日额度计数 ----------
+      const now = new Date().toISOString();
+      const itemCols = this.db.prepare('PRAGMA table_info(items)').all() as Array<Record<string, unknown>>;
+      const itemColNames = new Set(itemCols.map((c) => String(c.name ?? '')));
+      const itemAdd: Array<[string, string]> = [
+        ['tmdb_rating', 'REAL'],
+        ['tmdb_votes', 'INTEGER'],
+        ['imdb_rating', 'REAL'],
+        ['imdb_votes', 'INTEGER'],
+        ['imdb_checked_at', 'TEXT'],
+      ];
+      for (const [col, type] of itemAdd) {
+        if (!itemColNames.has(col)) this.db.exec('ALTER TABLE items ADD COLUMN ' + col + ' ' + type);
+      }
+      const epCols = this.db.prepare('PRAGMA table_info(episodes)').all() as Array<Record<string, unknown>>;
+      const epColNames = new Set(epCols.map((c) => String(c.name ?? '')));
+      const epAdd: Array<[string, string]> = [
+        ['imdb_id', 'TEXT'],
+        ['tmdb_rating', 'REAL'],
+        ['tmdb_votes', 'INTEGER'],
+        ['imdb_rating', 'REAL'],
+        ['imdb_votes', 'INTEGER'],
+        ['imdb_checked_at', 'TEXT'],
+      ];
+      for (const [col, type] of epAdd) {
+        if (!epColNames.has(col)) this.db.exec('ALTER TABLE episodes ADD COLUMN ' + col + ' ' + type);
+      }
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS api_usage (
+          provider TEXT NOT NULL,
+          day TEXT NOT NULL,
+          requests INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (provider, day)
+        );
+      `);
+      this.db
+        .prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
+        .run(11, 'rating-sources', now);
+    }
   }
 
   createOperation(id: string, type: string, itemId: string): void {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiGet, imageUrl, useFetch } from './api';
-import { ErrorBox, Loading, Poster, StatePill, episodeCode, formatRating, formatSize } from './components';
+import { ErrorBox, Loading, Poster, RatingPair, StatePill, episodeCode, formatSize } from './components';
 import { CastPanel, DirectoryTreeModal, NfoModal, ProductionInfoPanel, ThemeRow } from './DetailShared';
 import { aspectLabel, audioCodecInfo, channelLayout, videoCodecInfo } from './MovieDetailPage';
 import { EpisodeRescrapeDialog, ItemDeleteDialog, ItemImageDialog, ItemRescrapeDialog, ThemeDownloadDialog } from './ManageDialogs';
@@ -154,7 +154,6 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
   const selectedMeta = selected && selected[0] != null ? seasonMeta.get(selected[0]) : undefined;
   const extra = it.extra || {};
   const warnings = extra.warnings || [];
-  const rating = formatRating(it.rating);
   const heroStyle = it.fanart_path ? { backgroundImage: 'url("' + imageUrl(it.fanart_path, 1600) + (imgVer ? '&v=' + imgVer : '') + '")' } : undefined;
   const backHref = '#/tv';
   const handleManaged = (message: string): void => {
@@ -204,7 +203,7 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
             {it.original_title && it.original_title !== it.title ? <div className="detail-original">{it.original_title}</div> : null}
             <div className="detail-meta">
               {it.year ? <span>{it.year}</span> : null}
-              {rating ? <span className="rating-text">★ {rating}{it.votes ? ' (' + it.votes + ')' : ''}</span> : null}
+              <RatingPair item={it} />
               {it.runtime ? <span>{it.runtime} 分钟/集</span> : null}
               {it.mpaa ? <span>{it.mpaa}</span> : null}
               {it.premiered ? <span>{it.premiered}</span> : null}
@@ -444,7 +443,7 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
                         <div className="detail-episode-meta">
                           {e.air_date ? <span>{e.air_date}</span> : null}
                           {e.runtime ? <span>{e.runtime} 分钟</span> : null}
-                          {e.rating != null ? <span>★ {formatRating(e.rating)}</span> : null}
+                          <RatingPair item={e} compact />
                           {epResolution ? <span>{epResolution}</span> : null}
                           {epAspect ? <span>{epAspect}</span> : null}
                           {epVideo ? <span title={epVideo.detail || undefined}>{epVideo.name}</span> : null}

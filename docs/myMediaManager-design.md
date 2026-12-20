@@ -1381,3 +1381,36 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
 - 后端（`public/api/library.php`）：`stats` 查询 `recent` 的 `ORDER BY COALESCE(i.folder_created_at, i.created_at) DESC, i.title ASC LIMIT 12` 改为 `LIMIT 16`；排序与范围规则不变（电影/电视剧合并，按文件夹创建时间回退入库时间倒序，标题升序）。
 - 验证（2026-12-20）：`npm run build` 通过；部署后 `npm run verify` **37 项通过 / 0 失败**；真实浏览器仪表盘「最近加入索引」显示 16 条、控制台 0 报错。
 
+---
+
+## 58. TMDB / IMDb 双评分独立保存与 OMDb 同步（2026-12-20）
+
+- 目标：TMDB 与 IMDb 评分各自独立保存、页面同时显示；主评分以 IMDb 为准（缺失回退 TMDB）；NFO 同时写入两个评分块，有 IMDb 时 `imdb default="true"`；IMDb 评分通过 OMDb API 补齐（免费 Key 默认 900 次/日分日续跑）。
+- 数据库（`engine/db.ts` migration 11 `rating-sources`）：
+  - `items` 新增 `tmdb_rating REAL`、`tmdb_votes INTEGER`、`imdb_rating REAL`、`imdb_votes INTEGER`、`imdb_checked_at TEXT`；
+  - `episodes` 新增 `imdb_id TEXT`、`tmdb_rating REAL`、`tmdb_votes INTEGER`、`imdb_rating REAL`、`imdb_votes INTEGER`、`imdb_checked_at TEXT`；
+  - 新增 `api_usage(provider, day, requests)` 记录 OMDb 每日请求计数（UTC 日期键，与 PHP `gmdate('Y-m-d')` 对齐）。
+- NFO 解析与扫描（`engine/nfo-parse.ts`、`engine/scan.ts`）：
+  - `<ratings><rating name="themoviedb|imdb">` 按名称分别解析为 `tmdb_rating/tmdb_votes` 与 `imdb_rating/imdb_votes`；旧格式/其他来源保留回退 `rating/votes`；主 `rating/votes` 按 IMDb 优先、缺失回退 TMDB 计算；
+  - 分集解析 NFO `<uniqueid type="imdb">` 写入 `episodes.imdb_id`；
+  - 扫描指纹版本 `v1` → `v2` 触发一次全量 NFO 回填；重扫/定向刷新合并已有评分：NFO 缺失某项评分时保留数据库已有值（OMDb 结果不会被 NFO 重扫覆盖），`imdb_checked_at` 保留；
+  - NFO 写出（`engine/nfo.ts`、`manage.ts`）：电影/剧集/分集同时写入 `imdb` 与 `themoviedb` 两个评分块；存在 IMDb 评分时 `imdb default="true"`、`themoviedb default="false"`，否则 `themoviedb default="true"`；重写 NFO（重选刮削/单集刮削/待整理重建）保留已有 IMDb 评分；分集写出 IMDb `uniqueid`。
+- OMDb 接入与同步任务（`engine/omdb.ts`、`engine/index.ts`）：
+  - `omdb-test`：使用 `i=tt0111161` 验证 Key 并返回标题/年份/评分/票数；
+  - `imdb-sync`：后台任务类型 `imdb_sync`，默认每日 900 次上限；优先处理电影/剧集（有 IMDb ID 按 `i=`，否则按 `t/y/type`），再处理分集（有分集 IMDb ID 按 `i=`，否则按剧集 IMDb ID + `Season/Episode`，无剧集 IMDb ID 时按片名回退）；解析 `imdbRating`、`imdbVotes`（兼容千分位逗号与 `N/A`）；每行更新独立 IMDb 字段、`imdb_checked_at` 与主评分；已找到/未找到均记录检查时间避免重复请求，未找到在「强制刷新」时才重试；支持 `imdb-sync.stop` 停止标记、每日额度耗尽自动停止并保留续跑进度；错误按 401 Key 无效/429/配额耗尽/网络重试（3 次）分类；临时配置文件含 Key，读取后立即删除且在任务 finally 兜底清理。
+- PHP API（`public/api/imdb.php`、`settings.php`、`bootstrap.php`）：
+  - 需登录；GET `action=summary|status` 返回 `has_key`、`daily_limit=900`、`today_used`、`remaining_today`、TMDB/IMDb/待同步数量（电影/电视剧/分集）与最新 `imdb_sync` 任务（进度/阶段/结果）；
+  - POST `action=test`（调用引擎 `omdb-test`）、`action=start`（检查 Key 与 scan 锁，写入 0600 临时配置并 nohup 启动后台引擎，返回 jobId）、`action=stop`（写停止标记）；全部需要登录 + CSRF；
+  - `settings.template.php` 与 `default_settings()` 增加 `omdb_key=''`；`masked_settings()` 仅返回 `omdb_key_set/omdb_key_len`，`settings.php` POST 支持保存 `omdb_key`；Key 仅保存在站点外 `settings.php`。
+- 前端展示（`src/components.tsx`、`MovieDetailPage.tsx`、`TvDetailPage.tsx`、`PersonDetailPage.tsx`、`pages.tsx`、`SettingsPage.tsx`、`styles.css`、`types.ts`）：
+  - `RatingPair` 组件：有 IMDb 评分时显示 `IMDb ★ 分数 (票数)` 主评分 + `TMDB ★ 分数 (票数)` 次评分；无 IMDb 时显示 `TMDB ★` 或兼容旧 `★` 评分；
+  - 卡片 `.rating-badges` 显示主徽章（IMDb 优先，否则 TMDB/旧评分）与 TMDB 副徽章；电影/剧集/人物作品卡片、详情页、分集列表、搜索结果分集均接入；
+  - 设置页「基本」连接设置新增 OMDb Key 输入与状态；新增「IMDb 评分（OMDb）」面板：展示电影/电视剧/分集总数、IMDb/TMDB 已填数、待同步数、今日 OMDb 已用/上限/剩余；「测试 OMDb 连接」「同步 IMDb 评分」「停止同步」按钮、强制刷新复选框、运行进度条与上次同步结果摘要，任务运行中每 2 秒轮询；
+  - 库接口 `library.php` 列表/详情/分集/人物与 `search.ts` 全部分别返回 `tmdb_rating/tmdb_votes/imdb_rating/imdb_votes`，列表排序仍使用主评分 `rating`。
+- 验证（2026-12-20）：
+  - 本地纯函数测试：NFO 双块解析、仅 TMDB 回退、NFO 写出/回读（`imdb default=true`/`themoviedb default=false`/roundtrip）、分集双评分与 IMDb uniqueid 均通过；
+  - 本地 Node 26 夹具测试：OMDb 正常返回、`N/A`/未找到、配额耗尽即停、次日/同参数续跑、`imdb-sync.stop` 停止并清理、电影/剧集按 IMDb ID、分集按剧集 ID+季集补齐 `imdb_id` 与评分；扫描夹具验证双评分入库、无 IMDb 的 NFO 重扫与 `refreshPaths` 保留数据库 OMDb 评分、主评分正确回退；
+  - 本地 PHP 7.4 + 最新引擎 bundle：登录、settings 掩码 Key、`imdb.php` summary/test、设置保存、library 返回字段通过；本地浏览器以真实库副本验证设置 IMDb 面板统计、测试连接成功提示、电影详情 `IMDb ★ 9.3 (3112400)` + `TMDB ★ 8.7 (29085)`、剧集《切尔诺贝利》分集双评分显示正常；
+  - 线上 NAS：备份 `backups/db/app-20261220-083000-before-imdb.db`；全量扫描 `scan_20261220_163711_fc4ecf`（2192 电影 / 311 剧集 / 10154 分集，161s）回填 NFO 双评分（回填后 IMDb：电影 2157、电视剧 251、分集 2612；TMDB：电影 2187、电视剧 264、分集 8125；待 OMDb 同步：电影 35、电视剧 60、分集 7542）；OMDb 同步任务 `imdb_20261220_163958_bb73dd` 完成今日 900 次请求：更新条目 83、分集 530，未找到 12 条/275 集，剩余分集 6737，阶段「今日额度已用完」；当前 IMDb：电影 2186、电视剧 305、分集 3142，主评分：电影 2192、电视剧 307、分集 8171；
+  - `npm run build` 通过；部署后 `npm run verify` **37 项通过 / 0 失败**；线上公开页面（电影《肖申克的救赎》详情）双评分正常、控制台 0 报错。
+

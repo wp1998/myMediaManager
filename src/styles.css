@@ -588,16 +588,30 @@ a.stat-card:hover { border-color: var(--c-3d4b5c); }
 }
 .item-card:hover .poster { filter: brightness(1.08); }
 .item-card:hover .item-card-title { color: var(--c-9ecbff); }
-.rating-badge {
+.rating-badges {
   position: absolute;
   top: 6px;
   left: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  pointer-events: none;
+}
+.rating-badge {
   background: var(--c-0-0-0-0_72);
   color: var(--c-f2cc60);
   font-size: 11px;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 6px;
+  white-space: nowrap;
+}
+.rating-badge-sub {
+  color: var(--c-9ecbff);
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.9;
 }
 .state-badge {
   position: absolute;
@@ -1493,6 +1507,20 @@ a.stat-card:hover { border-color: var(--c-3d4b5c); }
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.imdb-job-box {
+  margin: 12px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--c-43-54-69-0_7);
+  border-radius: 8px;
+  background: var(--c-0f1620);
+}
+.imdb-force-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
 }
 
 .meta-line {

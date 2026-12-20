@@ -12,9 +12,9 @@ import {
   Poster,
   Pagination,
   StatePill,
+  RatingPair,
   episodeCode,
   formatDuration,
-  formatRating,
   formatSize,
   formatTime,
 } from './components';
@@ -1036,7 +1036,7 @@ export function SearchPage({ route, refreshKey }: { route: Route; refreshKey: nu
                     </div>
                     <div className="episode-meta">
                       {e.air_date ? <span>{e.air_date}</span> : null}
-                      {e.rating != null ? <span>★ {formatRating(e.rating)}</span> : null}
+                      <RatingPair item={e} compact />
                     </div>
                   </a>
                 ))}

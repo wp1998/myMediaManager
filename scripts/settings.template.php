@@ -3,6 +3,7 @@ if (!defined('MM_APP')) { http_response_code(404); exit; }
 return array (
   'password_hash' => '$2y$10$vC3k7XSlnVrYTWh8GkxE1eqKS02/AdzW1bJXNpeAX8Up6AOU7I3Kq',
   'tmdb_key' => '',
+  'omdb_key' => '',
   'jellyfin_url' => 'http://192.168.1.37:8096',
   'jellyfin_key' => '',
   'roots' => array (
