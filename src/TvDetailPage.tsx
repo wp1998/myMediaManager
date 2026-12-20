@@ -3,7 +3,7 @@ import { apiGet, imageUrl, useFetch } from './api';
 import { ErrorBox, Loading, Poster, RatingPair, StatePill, episodeCode, formatSize } from './components';
 import { CastPanel, DirectoryTreeModal, NfoModal, ProductionInfoPanel, ThemeRow } from './DetailShared';
 import { aspectLabel, audioCodecInfo, channelLayout, videoCodecInfo } from './MovieDetailPage';
-import { EpisodeRescrapeDialog, ItemDeleteDialog, ItemImageDialog, ItemRescrapeDialog, ThemeDownloadDialog } from './ManageDialogs';
+import { EpisodeRescrapeDialog, ItemDeleteDialog, ItemImageDialog, ItemRescrapeDialog, ThemeDownloadDialog, VideoPlayerDialog } from './ManageDialogs';
 import { navigate } from './router';
 import type { Episode, ItemData, MediaInfo, SeasonInfo } from './types';
 
@@ -64,6 +64,7 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
   const [nfoOpen, setNfoOpen] = useState(false);
   const [rescrapeOpen, setRescrapeOpen] = useState(false);
   const [rescrapeEpisode, setRescrapeEpisode] = useState<Episode | null>(null);
+  const [playerEpisode, setPlayerEpisode] = useState<Episode | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [themeDialogOpen, setThemeDialogOpen] = useState(false);
   const [imageDialog, setImageDialog] = useState<TvImageDialogState | null>(null);
@@ -428,14 +429,24 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
                           {e.state === 'pending' ? <span className="pill warn">待整理</span> : null}
                           {e.watched ? <span className="pill ok">已看</span> : null}
                           {authed ? (
-                            <button
-                              type="button"
-                              className="btn small detail-episode-rescrape"
-                              onClick={() => setRescrapeEpisode(e)}
-                              title="从当前电视剧的 TMDB 单集中选择一个单集，重新刮削该单集 NFO 与缩略图"
-                            >
-                              削刮单集
-                            </button>
+                            <span className="detail-episode-actions">
+                              <button
+                                type="button"
+                                className="btn small"
+                                onClick={() => setPlayerEpisode(e)}
+                                title="在线播放本集"
+                              >
+                                播放
+                              </button>
+                              <button
+                                type="button"
+                                className="btn small detail-episode-rescrape"
+                                onClick={() => setRescrapeEpisode(e)}
+                                title="从当前电视剧的 TMDB 单集中选择一个单集，重新刮削该单集 NFO 与缩略图"
+                              >
+                                削刮单集
+                              </button>
+                            </span>
                           ) : null}
                         </div>
                         {e.original_title && e.original_title !== e.title ? <div className="detail-episode-original">{e.original_title}</div> : null}
@@ -527,6 +538,14 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
             setDeleteOpen(false);
             navigate(backHref);
           }}
+        />
+      ) : null}
+      {playerEpisode ? (
+        <VideoPlayerDialog
+          id={it.id}
+          episodeId={playerEpisode.id}
+          title={it.title + ' · ' + episodeCode(playerEpisode.season, playerEpisode.episode) + (playerEpisode.title ? ' ' + playerEpisode.title : '')}
+          onClose={() => setPlayerEpisode(null)}
         />
       ) : null}
       {rescrapeEpisode ? (

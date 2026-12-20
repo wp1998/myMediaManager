@@ -2073,6 +2073,8 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
 
 /* ---------- TV episode media & rescrape picker ---------- */
 
+.detail-episode-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.detail-episode-actions .detail-episode-rescrape { margin-left: 0; }
 .detail-episode-rescrape { margin-left: auto; flex: 0 0 auto; }
 .kv-action .btn.theme-download-btn { width: auto; padding-left: 9px; padding-right: 9px; }
 .theme-source-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

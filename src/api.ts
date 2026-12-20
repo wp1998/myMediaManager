@@ -113,7 +113,8 @@ export function themeUrl(id: string): string {
   return BASE + 'theme.php?id=' + encodeURIComponent(id);
 }
 
-export function videoUrl(id: string): string {
+export function videoUrl(id: string, episodeId?: string): string {
+  if (episodeId) return BASE + 'video.php?episodeId=' + encodeURIComponent(episodeId);
   return BASE + 'video.php?id=' + encodeURIComponent(id);
 }
 

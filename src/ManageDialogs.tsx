@@ -64,7 +64,7 @@ function Modal({
   );
 }
 
-export function MoviePlayerDialog({ id, title, onClose }: { id: string; title: string; onClose: () => void }) {
+export function VideoPlayerDialog({ id, episodeId, title, onClose }: { id: string; episodeId?: string; title: string; onClose: () => void }) {
   const [error, setError] = useState('');
   return (
     <Modal title={'在线播放 · ' + title} onClose={onClose} wide bodyClass="video-modal-body">
@@ -75,7 +75,7 @@ export function MoviePlayerDialog({ id, title, onClose }: { id: string; title: s
           autoPlay
           playsInline
           preload="metadata"
-          src={videoUrl(id)}
+          src={videoUrl(id, episodeId)}
           onError={() => setError('视频无法播放：文件可能不存在，或浏览器不支持该视频/音频编码。')}
         >
           当前浏览器不支持 HTML5 视频播放。

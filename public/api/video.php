@@ -22,8 +22,8 @@ function video_basename(string $p): string
     return $i === false ? $norm : substr($norm, $i + 1);
 }
 
-/** 在 Jellyfin 中按视频文件名匹配电影条目，用于不支持音频的浏览器兼容转码 */
-function video_jellyfin_target(array $settings, string $title, string $videoPath): ?array
+/** 在 Jellyfin 中按视频文件名匹配电影/分集条目，用于不支持音频的浏览器兼容转码 */
+function video_jellyfin_target(array $settings, array $titles, string $videoPath, string $itemType = 'Movie'): ?array
 {
     $base = rtrim(trim((string)($settings['jellyfin_url'] ?? '')), '/');
     $key = trim((string)($settings['jellyfin_key'] ?? ''));
@@ -31,16 +31,20 @@ function video_jellyfin_target(array $settings, string $title, string $videoPath
     $want = video_basename($videoPath);
     if ($want === '') return null;
     $terms = [];
-    if (trim($title) !== '') $terms[] = trim($title);
+    foreach ($titles as $t) {
+        $t = trim((string)$t);
+        if ($t !== '') $terms[] = $t;
+    }
     $stem = pathinfo($want, PATHINFO_FILENAME);
     if ($stem !== '') $terms[] = $stem;
+    $limit = $itemType === 'Episode' ? '300' : '50';
     foreach (array_unique($terms) as $term) {
         $query = http_build_query([
             'Recursive' => 'true',
-            'IncludeItemTypes' => 'Movie',
+            'IncludeItemTypes' => $itemType,
             'Fields' => 'Path,MediaSources',
             'SearchTerm' => $term,
-            'Limit' => '50',
+            'Limit' => $limit,
         ]);
         $ch = @curl_init($base . '/Items?' . $query);
         if ($ch === false) continue;
@@ -132,7 +136,8 @@ function video_jellyfin_proxy(array $settings, array $target): bool
 }
 
 $id = isset($_GET['id']) ? trim((string)$_GET['id']) : '';
-if ($id === '') {
+$episodeId = isset($_GET['episodeId']) ? trim((string)$_GET['episodeId']) : '';
+if ($id === '' && $episodeId === '') {
     http_response_code(404);
     exit;
 }
@@ -141,9 +146,27 @@ if (!$db) {
     http_response_code(404);
     exit;
 }
-$stmt = $db->prepare("SELECT title, video_path, nfo_path, audio_codec, video_codec FROM items WHERE id = ? AND type = 'movie'");
-$stmt->execute([$id]);
-$row = $stmt->fetch();
+$jellyfinItemType = 'Movie';
+$jellyfinTitles = [];
+if ($episodeId !== '') {
+    $stmt = $db->prepare(
+        "SELECT s.title AS show_title, e.title AS episode_title, e.video_path, e.nfo_path, e.audio_codec, '' AS video_codec
+         FROM episodes e JOIN items s ON s.id = e.show_id
+         WHERE e.id = ? AND s.type = 'tv'"
+    );
+    $stmt->execute([$episodeId]);
+    $row = $stmt->fetch() ?: null;
+    $jellyfinItemType = 'Episode';
+    $jellyfinTitles = [
+        $row ? (string)($row['episode_title'] ?? '') : '',
+        $row ? (string)($row['show_title'] ?? '') : '',
+    ];
+} else {
+    $stmt = $db->prepare("SELECT title, video_path, nfo_path, audio_codec, video_codec FROM items WHERE id = ? AND type = 'movie'");
+    $stmt->execute([$id]);
+    $row = $stmt->fetch() ?: null;
+    $jellyfinTitles = [$row ? (string)($row['title'] ?? '') : ''];
+}
 $path = $row ? (string)($row['video_path'] ?? '') : '';
 if ($path === '') {
     http_response_code(404);
@@ -208,7 +231,7 @@ $directPlay = in_array($ext, $browserContainers, true) && in_array($audioCodec, 
 
 if (!$directPlay) {
     $settings = load_settings();
-    $jfTarget = video_jellyfin_target($settings, (string)($row['title'] ?? ''), $path);
+    $jfTarget = video_jellyfin_target($settings, $jellyfinTitles, $path, $jellyfinItemType);
     if ($jfTarget !== null) {
         if ($method === 'HEAD') {
             http_response_code(200);

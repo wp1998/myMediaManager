@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { apiGet, imageUrl, useFetch } from './api';
 import { ErrorBox, Loading, Poster, RatingPair, StatePill, formatRuntime } from './components';
 import { CastPanel, DirectoryTreeModal, NfoModal, ProductionInfoPanel } from './DetailShared';
-import { ItemDeleteDialog, ItemImageDialog, ItemRescrapeDialog, MoviePlayerDialog } from './ManageDialogs';
+import { ItemDeleteDialog, ItemImageDialog, ItemRescrapeDialog, VideoPlayerDialog } from './ManageDialogs';
 import { navigate } from './router';
 import type { ItemData, MediaInfo } from './types';
 
@@ -322,7 +322,7 @@ export function MovieDetailPage({ id, refreshKey, authed }: { id: string; refres
       {nfoOpen ? (
         <NfoModal id={it.id} nfoPath={it.nfo_path || ''} onClose={() => setNfoOpen(false)} />
       ) : null}
-      {playerOpen ? <MoviePlayerDialog id={it.id} title={it.title} onClose={() => setPlayerOpen(false)} /> : null}
+      {playerOpen ? <VideoPlayerDialog id={it.id} title={it.title} onClose={() => setPlayerOpen(false)} /> : null}
       {rescrapeOpen ? (
         <ItemRescrapeDialog
           itemId={it.id}
