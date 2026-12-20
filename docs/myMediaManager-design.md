@@ -1373,3 +1373,11 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
   - `npm run build` 通过；部署后 `npm run verify` **37 项通过 / 0 失败**。
   - 真实浏览器仪表盘：初始详情面板不存在且卡片 `aria-expanded=false`；点击卡片后面板展开并显示扫描详情（`aria-expanded=true`）；再次点击收起（`aria-expanded=false` 且面板移除）；控制台 0 报错。
 
+---
+
+## 57. 仪表盘最近加入索引上限改为 16（2026-12-20）
+
+- 目标：将仪表盘「最近加入索引」最大条数由 12 条调整为 16 条。
+- 后端（`public/api/library.php`）：`stats` 查询 `recent` 的 `ORDER BY COALESCE(i.folder_created_at, i.created_at) DESC, i.title ASC LIMIT 12` 改为 `LIMIT 16`；排序与范围规则不变（电影/电视剧合并，按文件夹创建时间回退入库时间倒序，标题升序）。
+- 验证（2026-12-20）：`npm run build` 通过；部署后 `npm run verify` **37 项通过 / 0 失败**；真实浏览器仪表盘「最近加入索引」显示 16 条、控制台 0 报错。
+

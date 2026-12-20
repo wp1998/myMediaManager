@@ -232,7 +232,7 @@ if ($action === 'stats') {
         "SELECT i.id, i.type, i.title, i.original_title, i.year, i.rating, i.state,
                 i.poster_path, i.poster_path IS NOT NULL AS has_poster, i.episode_count, i.season_count,
                 (SELECT GROUP_CONCAT(g.name, ' / ') FROM item_genres ig JOIN genres g ON g.id = ig.genre_id WHERE ig.item_id = i.id) AS genres
-         FROM items i ORDER BY COALESCE(i.folder_created_at, i.created_at) DESC, i.title ASC LIMIT 12"
+         FROM items i ORDER BY COALESCE(i.folder_created_at, i.created_at) DESC, i.title ASC LIMIT 16"
     );
     foreach ($stmt as $r) {
         $recent[] = item_row($r);
