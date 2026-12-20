@@ -155,7 +155,7 @@ export function MovieDetailPage({ id, refreshKey, authed }: { id: string; refres
         <a className="link" href={backHref}>← 返回电影</a>
         {authed ? (
           <div className="detail-admin-actions">
-            <button type="button" className="btn small" onClick={() => setRescrapeOpen(true)} title="搜索并选择 TMDB 目标重新刮削 NFO 与图片">重选刮削</button>
+            <button type="button" className="btn small" onClick={() => setRescrapeOpen(true)} title="搜索并选择 TMDB 目标，按需更新元数据与图片">重选刮削</button>
             <button type="button" className="btn small" onClick={() => setImageKind('poster')} title="从 TMDB 或目录内图片中选择封面">选择封面</button>
             <button type="button" className="btn small" onClick={() => setImageKind('fanart')} title="从 TMDB 或目录内图片中选择同人画">选择同人画</button>
             <button type="button" className="btn small danger-outline" onClick={() => setDeleteOpen(true)} title="永久删除该电影目录及所有数据库关联信息">删除电影</button>

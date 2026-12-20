@@ -2121,8 +2121,40 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
 .scrape-modal-body .scrape-results { max-height: none; }
 .scrape-modal-body .scrape-preview { overflow-y: auto; }
 .scrape-modal-body .scrape-overview { max-height: 340px; }
-.scrape-search-form { margin: 10px 0 12px; }
-.scrape-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 14px; margin-top: 10px; }
+.scrape-search-form { margin: 10px 0 0; }
+.scrape-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--c-10-15-22-0_35);
+}
+.scrape-parts-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.scrape-parts-title { font-size: 12.5px; font-weight: 650; color: var(--c-eaf2fb); }
+.scrape-parts-head .hint { flex: 1 1 auto; }
+.scrape-parts-all { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--c-cfd9e6); cursor: pointer; white-space: nowrap; }
+.scrape-parts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 6px; }
+.scrape-part {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-2);
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.12s, background 0.12s;
+}
+.scrape-part:hover { border-color: var(--c-47-129-247-0_42); }
+.scrape-part.checked { border-color: var(--c-47-129-247-0_42); background: var(--c-47-129-247-0_1); }
+.scrape-part input[type="checkbox"] { margin: 2px 0 0; flex: 0 0 auto; accent-color: var(--c-2f81f7); }
+.scrape-part-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.scrape-part-label { font-size: 12.5px; color: var(--c-eaf2fb); line-height: 1.35; }
+.scrape-part-desc { font-size: 11px; color: var(--muted); line-height: 1.35; word-break: break-word; }
+.scrape-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 14px; margin-top: 0; }
 .scrape-results { min-width: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--c-10-15-22-0_35); max-height: 380px; overflow-y: auto; }
 .scrape-results-head, .scrape-result {
   display: grid;

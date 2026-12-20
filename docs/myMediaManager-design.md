@@ -1276,3 +1276,22 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
 - 后端用户可见文案：`public/api/logs.php` 操作标签改为「刮削电视剧分集 NFO/图片」；`engine/manage.ts`、`engine/scan.ts` 的错误、刮削类型标签、待整理原因与扫描阶段文案统一为「电视剧」。
 - 验证（2026-12-20）：`npm run build` 通过；部署后 `npm run verify` 37 项通过 / 0 失败；线上真实浏览器（已登录 + 未登录）检查顶栏、仪表盘、电视剧列表、电视剧详情、人物页、搜索页、设置规则/类型/数据库页及待整理页，均已显示「电视剧」/「分集」且页面文本无旧「剧集」字样，控制台 0 报错。
 
+---
+
+## 52. 重选刮削支持勾选指定内容（2026-12-20）
+
+- 目标：电影与电视剧详情页「重选刮削」可选择要更新的内容，只更新指定元数据或图片，未勾选部分保持不变。
+- 前端（`src/ManageDialogs.tsx`、`src/styles.css`、`src/types.ts`）：
+  - `ItemRescrapeDialog` 新增「刮削内容」多选区域：`basic` 基本信息（标题/简介/评分/类型/公司等）、`credits` 演职人员（演员/导演/编剧）、`poster` 海报、`fanart` 同人画、`seasonPosters` 季海报（仅电视剧）；默认全选，提供「全选」复选框（部分选中显示 indeterminate），提交前至少选择一项，否则禁用按钮并提示；底部提示按所选内容动态生成。
+  - POST `manage.php` `action=item_rescrape` 增加 `parts` 数组；结果提示根据 `nfoUpdated`、`images`、`missingImages`、`updatedParts` 生成；电影/电视剧详情页按钮 title 文案更新为「按需更新元数据与图片」。
+  - `ManageResult` 增加 `nfoPath?: string | null`、`nfoUpdated?: boolean`、`updatedParts?: string[]`、`missingImages?: string[]`。
+- PHP（`public/api/manage.php`）：校验并透传 `parts` 字符串数组；重选刮削未选择 `basic` 时不传 `companyData`、不触发电影系列刷新；仅定向 `refresh` 当前影视目录不变。
+- 引擎（`engine/manage.ts`、`engine/nfo.ts`）：
+  - `resolveRescrapeParts` 按媒体类型规范化 `parts`（缺省或缺省字段按全选兼容旧调用；非法类型/空选/电影传季海报返回 `bad_parts`）。
+  - 仅选图片时不写 NFO、不备份 NFO、不探测视频，只下载所选图片；仅选 `basic` 或 `credits` 时重写 NFO，并通过 `NfoBuildOptions` 保留未选分组的旧 NFO 字段（基本信息 / 演职人员 / 旧 thumb、fanart URL / 观看状态 `watched`、`playcount` / `<fileinfo>`）。
+  - 仅选 `basic` 时更新数据库公司/平台字段并返回 `productionCompanies`/`networks`；仅改演职人员或图片时不改动公司字段；返回 `updatedParts`、`nfoUpdated`、`missingImages`，未写 NFO 时 `nfoPath` 为 null。覆盖前备份、操作审计与原子写入逻辑保持不变。
+- 验证（2026-12-20）：
+  - 本地临时夹具 + mock TMDB 85 项断言全部通过：电影/电视剧全选默认兼容；仅海报/仅季海报不写 NFO 且其余文件不变；仅基本信息保留旧演职人员与图片 URL；仅演职人员保留旧基本信息；仅选信息/图片不误改公司字段；备份与操作步骤数量正确；非法空选/非数组/电影季海报被拒绝；刷新后数据库元数据符合预期。
+  - `npm run build` 通过；部署后 `npm run verify` 37 项通过 / 0 失败。
+  - 线上真实浏览器只读检查电影与电视剧详情页弹窗：电影 4 项、电视剧 5 项（含季海报），默认全选并可全选/取消/单项切换，空选时提交禁用并提示「请至少选择一项刮削内容」，选中后底部提示列出待更新内容，取消关闭正常，控制台 0 报错；未点击提交、未写真实媒体。
+

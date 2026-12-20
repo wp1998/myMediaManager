@@ -127,6 +127,16 @@ if ($method === 'GET') {
         }
         $cfg['deletes'] = $delClean;
     }
+    if (array_key_exists('parts', $body)) {
+        if (!is_array($body['parts'])) {
+            json_error('parts 必须是数组', 400, 'bad_request');
+        }
+        $partClean = [];
+        foreach ($body['parts'] as $p) {
+            if (is_string($p) && trim($p) !== '') $partClean[] = trim($p);
+        }
+        $cfg['parts'] = $partClean;
+    }
     // 人工写操作：扫描进行中时拒绝，避免与扫描互相干扰；并用文件锁串行化写操作
     $scanLock = data_dir() . '/scan.lock';
     if (is_file($scanLock)) {
@@ -200,6 +210,9 @@ if ($uploadTmpPath !== null) {
     $uploadTmpPath = null;
 }
 // 人工重命名 / 重建 NFO / 重选刮削 / 更换图片后仅定向刷新当前影视，不触发全库扫描
+$updatedParts = isset($result['updatedParts']) && is_array($result['updatedParts'])
+    ? array_values(array_map('strval', $result['updatedParts']))
+    : null;
 if (!empty($result['ok']) && $method === 'POST' && in_array($action, ['rename', 'rebuild_nfo', 'scrape_rename', 'item_rescrape', 'item_set_image', 'item_set_theme', 'item_delete_files', 'item_episode_rescrape'], true)) {
     $targets = [];
     if (in_array($action, ['rename', 'scrape_rename', 'item_rescrape', 'item_set_image', 'item_set_theme', 'item_delete_files', 'item_episode_rescrape'], true)) {
@@ -223,8 +236,10 @@ if (!empty($result['ok']) && $method === 'POST' && in_array($action, ['rename', 
                 'networks' => isset($result['networks']) && is_array($result['networks']) ? array_values(array_map('strval', $result['networks'])) : [],
             ];
         }
-        // 电影削刮（待整理刮削电影 / 电影详情重选刮削）后自动刷新该电影所属的 TMDB 系列与缺失信息
-        if (in_array($action, ['scrape_rename', 'item_rescrape'], true)) {
+        // 电影削刮（待整理刮削电影 / 电影详情重选刮削）后自动刷新该电影所属的 TMDB 系列与缺失信息；
+        // 重选刮削未选择「基本信息」时不更新 TMDB 归属，跳过系列刷新
+        $itemBasicUpdated = $action === 'item_rescrape' && ($updatedParts === null || in_array('basic', $updatedParts, true));
+        if ($action === 'scrape_rename' || $itemBasicUpdated) {
             $tmdbInfo = isset($result['tmdb']) && is_array($result['tmdb']) ? $result['tmdb'] : [];
             $mediaType = isset($result['mediaType']) && is_string($result['mediaType'])
                 ? $result['mediaType']

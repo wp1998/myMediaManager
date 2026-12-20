@@ -713,8 +713,11 @@ export interface ManageResult {
   sourcePath?: string;
   newRoot?: string;
   dirName?: string;
-  nfoPath?: string;
+  nfoPath?: string | null;
+  nfoUpdated?: boolean;
   backupPath?: string | null;
+  updatedParts?: string[];
+  missingImages?: string[];
   deletedPath?: string;
   themePath?: string;
   themeName?: string;

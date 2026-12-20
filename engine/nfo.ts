@@ -3,6 +3,16 @@ import type { TmdbMovieDetails, TmdbTvDetails } from './tmdb';
 import type { MediaInfo } from './media';
 import { translateGenres } from './genres';
 import type { GenreMap } from './genres';
+import type { ParsedNfo } from './nfo-parse';
+
+export interface NfoBuildOptions {
+  /** 重选刮削未选择「基本信息」时，沿用旧 NFO 的基本元数据 */
+  preserveBasic?: ParsedNfo | null;
+  /** 重选刮削未选择「演职人员」时，沿用旧 NFO 的演员 / 导演 / 编剧 */
+  preserveCredits?: ParsedNfo | null;
+  /** 重选刮削时沿用旧 NFO 的观看状态，避免清空用户观看记录 */
+  preserveWatched?: ParsedNfo | null;
+}
 
 function esc(v: unknown): string {
   return String(v ?? '')
@@ -19,13 +29,35 @@ function tag(name: string, value: unknown, indent = '  '): string {
   return indent + '<' + name + '>' + esc(v) + '</' + name + '>';
 }
 
-export function buildMovieNfo(m: TmdbMovieDetails, posterUrl: string, fanartUrl: string, media?: MediaInfo | null, genreMap?: GenreMap | null): string {
-  const year = m.release_date ? Number(m.release_date.slice(0, 4)) : 0;
-  const title = m.title || m.original_title || 'Untitled';
-  const original = m.original_title || title;
-  const directors = (m.credits?.crew || []).filter((c) => c.job === 'Director');
-  const writers = (m.credits?.crew || []).filter((c) => c.job === 'Writer' || c.job === 'Screenplay' || c.job === 'Story');
-  const actors = (m.credits?.cast || []).slice(0, 15);
+export function buildMovieNfo(
+  m: TmdbMovieDetails,
+  posterUrl: string,
+  fanartUrl: string,
+  media?: MediaInfo | null,
+  genreMap?: GenreMap | null,
+  options?: NfoBuildOptions,
+): string {
+  const keepBasic = options?.preserveBasic || null;
+  const keepCredits = options?.preserveCredits || null;
+  const keepWatched = options?.preserveWatched || null;
+  const year = keepBasic ? keepBasic.year ?? 0 : m.release_date ? Number(m.release_date.slice(0, 4)) : 0;
+  const title = keepBasic ? keepBasic.title : m.title || m.original_title || 'Untitled';
+  const original = keepBasic ? keepBasic.original_title : m.original_title || title;
+  const sortTitle = keepBasic ? keepBasic.sort_title : original;
+  const ratingValue: number | string = keepBasic ? keepBasic.rating ?? '' : m.vote_average ?? '';
+  const ratingVotes: number | string = keepBasic ? keepBasic.votes ?? '' : m.vote_count ?? '';
+  const overview = keepBasic ? keepBasic.overview : m.overview || '';
+  const tagline = keepBasic ? keepBasic.tagline : m.tagline || '';
+  const runtime: number | string = keepBasic ? keepBasic.runtime ?? '' : m.runtime ?? '';
+  const imdbId = keepBasic ? keepBasic.imdb_id : m.imdb_id || '';
+  const tmdbId = keepBasic ? keepBasic.tmdb_id : String(m.id);
+  const countries = keepBasic ? keepBasic.countries : (m.production_countries || []).map((c) => c.name);
+  const status = keepBasic ? keepBasic.status : m.status || '';
+  const premiered = keepBasic ? keepBasic.premiered : m.release_date || '';
+  const genres = keepBasic ? keepBasic.genres : translateGenres((m.genres || []).map((x) => x.name), genreMap);
+  const studios = keepBasic ? keepBasic.studios : (m.production_companies || []).map((s) => s.name);
+  const watched = keepWatched ? keepWatched.watched !== 0 : false;
+  const playCount = keepWatched ? keepWatched.play_count : 0;
   const lines: string[] = [];
   lines.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   lines.push('<!--created by myMediaManager P0 - TMDB-->');
@@ -33,52 +65,83 @@ export function buildMovieNfo(m: TmdbMovieDetails, posterUrl: string, fanartUrl:
   lines.push('  <lockdata>true</lockdata>');
   lines.push(tag('title', title));
   lines.push(tag('originaltitle', original));
-  lines.push(tag('sorttitle', original));
+  lines.push(tag('sorttitle', sortTitle));
   lines.push(tag('year', year || ''));
   lines.push('  <ratings>');
   lines.push('    <rating default="true" max="10" name="themoviedb">');
-  lines.push(tag('value', m.vote_average ?? '', '      '));
-  lines.push(tag('votes', m.vote_count ?? '', '      '));
+  lines.push(tag('value', ratingValue, '      '));
+  lines.push(tag('votes', ratingVotes, '      '));
   lines.push('    </rating>');
   lines.push('  </ratings>');
   lines.push(tag('userrating', '0.0'));
-  lines.push(tag('plot', m.overview || ''));
-  lines.push(tag('outline', m.overview || ''));
-  lines.push(tag('tagline', m.tagline || ''));
-  lines.push(tag('runtime', m.runtime ?? ''));
+  lines.push(tag('plot', overview));
+  lines.push(tag('outline', overview));
+  lines.push(tag('tagline', tagline));
+  lines.push(tag('runtime', runtime));
   if (posterUrl) lines.push('  <thumb aspect="poster">' + esc(posterUrl) + '</thumb>');
   if (fanartUrl) {
     lines.push('  <fanart>');
     lines.push('    <thumb>' + esc(fanartUrl) + '</thumb>');
     lines.push('  </fanart>');
   }
-  lines.push(tag('id', m.imdb_id || ''));
-  lines.push(tag('tmdbid', m.id));
-  lines.push('  <uniqueid default="false" type="tmdb">' + esc(m.id) + '</uniqueid>');
-  if (m.imdb_id) lines.push('  <uniqueid default="true" type="imdb">' + esc(m.imdb_id) + '</uniqueid>');
-  for (const c of m.production_countries || []) lines.push(tag('country', c.name));
-  if (m.status) lines.push(tag('status', m.status));
-  if (m.release_date) lines.push(tag('premiered', m.release_date));
-  lines.push(tag('watched', 'false'));
-  lines.push(tag('playcount', '0'));
-  for (const g of translateGenres((m.genres || []).map((x) => x.name), genreMap)) lines.push(tag('genre', g));
-  for (const s of m.production_companies || []) lines.push(tag('studio', s.name));
-  for (const c of writers) {
-    lines.push('  <credits tmdbid="' + esc(c.id) + '">' + esc(c.name) + '</credits>');
-  }
-  for (const d of directors) {
-    lines.push('  <director tmdbid="' + esc(d.id) + '">' + esc(d.name) + '</director>');
-  }
-  for (const a of actors) {
-    lines.push('  <actor>');
-    lines.push(tag('name', a.name, '    '));
-    if (a.character) lines.push(tag('role', a.character, '    '));
-    if (a.profile_path) {
-      lines.push('    <thumb>https://image.tmdb.org/t/p/h632' + esc(a.profile_path) + '</thumb>');
+  lines.push(tag('id', imdbId));
+  lines.push(tag('tmdbid', tmdbId));
+  if (tmdbId) lines.push('  <uniqueid default="false" type="tmdb">' + esc(tmdbId) + '</uniqueid>');
+  if (imdbId) lines.push('  <uniqueid default="true" type="imdb">' + esc(imdbId) + '</uniqueid>');
+  for (const c of countries) lines.push(tag('country', c));
+  if (status) lines.push(tag('status', status));
+  if (premiered) lines.push(tag('premiered', premiered));
+  lines.push(tag('watched', watched ? 'true' : 'false'));
+  lines.push(tag('playcount', playCount));
+  for (const g of genres) lines.push(tag('genre', g));
+  for (const s of studios) lines.push(tag('studio', s));
+  if (keepCredits) {
+    const oldWriters: Array<{ name: string; tmdbid?: string }> =
+      keepCredits.writer_credits && keepCredits.writer_credits.length > 0
+        ? keepCredits.writer_credits
+        : (keepCredits.writers || []).map((name) => ({ name }));
+    for (const c of oldWriters) {
+      lines.push('  <credits' + (c.tmdbid ? ' tmdbid="' + esc(c.tmdbid) + '"' : '') + '>' + esc(c.name) + '</credits>');
     }
-    lines.push('    <profile>https://www.themoviedb.org/person/' + esc(a.id) + '</profile>');
-    lines.push(tag('tmdbid', a.id, '    '));
-    lines.push('  </actor>');
+    const oldDirectors: Array<{ name: string; tmdbid?: string }> =
+      keepCredits.director_credits && keepCredits.director_credits.length > 0
+        ? keepCredits.director_credits
+        : (keepCredits.directors || []).map((name) => ({ name }));
+    for (const d of oldDirectors) {
+      lines.push('  <director' + (d.tmdbid ? ' tmdbid="' + esc(d.tmdbid) + '"' : '') + '>' + esc(d.name) + '</director>');
+    }
+    for (const a of keepCredits.cast || []) {
+      lines.push('  <actor>');
+      lines.push(tag('name', a.name, '    '));
+      if (a.role) lines.push(tag('role', a.role, '    '));
+      if (a.thumb) lines.push('    <thumb>' + esc(a.thumb) + '</thumb>');
+      if (a.tmdbid) {
+        lines.push('    <profile>https://www.themoviedb.org/person/' + esc(a.tmdbid) + '</profile>');
+        lines.push(tag('tmdbid', a.tmdbid, '    '));
+      }
+      lines.push('  </actor>');
+    }
+  } else {
+    const directors = (m.credits?.crew || []).filter((c) => c.job === 'Director');
+    const writers = (m.credits?.crew || []).filter((c) => c.job === 'Writer' || c.job === 'Screenplay' || c.job === 'Story');
+    const actors = (m.credits?.cast || []).slice(0, 15);
+    for (const c of writers) {
+      lines.push('  <credits tmdbid="' + esc(c.id) + '">' + esc(c.name) + '</credits>');
+    }
+    for (const d of directors) {
+      lines.push('  <director tmdbid="' + esc(d.id) + '">' + esc(d.name) + '</director>');
+    }
+    for (const a of actors) {
+      lines.push('  <actor>');
+      lines.push(tag('name', a.name, '    '));
+      if (a.character) lines.push(tag('role', a.character, '    '));
+      if (a.profile_path) {
+        lines.push('    <thumb>https://image.tmdb.org/t/p/h632' + esc(a.profile_path) + '</thumb>');
+      }
+      lines.push('    <profile>https://www.themoviedb.org/person/' + esc(a.id) + '</profile>');
+      lines.push(tag('tmdbid', a.id, '    '));
+      lines.push('  </actor>');
+    }
   }
   if (media && (media.videoCodec || media.resolution || media.aspect || media.audioCodec || media.channels != null || media.durationSeconds != null)) {
     lines.push('  <fileinfo>');
@@ -109,14 +172,37 @@ export function buildMovieNfo(m: TmdbMovieDetails, posterUrl: string, fanartUrl:
 }
 
 
-export function buildTvShowNfo(tv: TmdbTvDetails, posterUrl: string, fanartUrl: string, genreMap?: GenreMap | null): string {
-  const year = tv.first_air_date ? Number(tv.first_air_date.slice(0, 4)) || 0 : 0;
-  const title = tv.name || tv.original_name || 'Untitled';
-  const original = tv.original_name || title;
-  const mpaa = (tv.content_ratings?.results || []).find((r) => r.iso_3166_1 === 'US')?.rating || '';
-  const imdb = tv.external_ids?.imdb_id || '';
-  const tvdb = tv.external_ids?.tvdb_id != null ? String(tv.external_ids.tvdb_id) : '';
-  const actors = (tv.credits?.cast || []).slice(0, 15);
+export function buildTvShowNfo(
+  tv: TmdbTvDetails,
+  posterUrl: string,
+  fanartUrl: string,
+  genreMap?: GenreMap | null,
+  options?: NfoBuildOptions,
+): string {
+  const keepBasic = options?.preserveBasic || null;
+  const keepCredits = options?.preserveCredits || null;
+  const keepWatched = options?.preserveWatched || null;
+  const year = keepBasic ? keepBasic.year ?? 0 : tv.first_air_date ? Number(tv.first_air_date.slice(0, 4)) || 0 : 0;
+  const title = keepBasic ? keepBasic.title : tv.name || tv.original_name || 'Untitled';
+  const original = keepBasic ? keepBasic.original_title : tv.original_name || title;
+  const sortTitle = keepBasic ? keepBasic.sort_title : original;
+  const ratingValue: number | string = keepBasic ? keepBasic.rating ?? '' : tv.vote_average ?? '';
+  const ratingVotes: number | string = keepBasic ? keepBasic.votes ?? '' : tv.vote_count ?? '';
+  const overview = keepBasic ? keepBasic.overview : tv.overview || '';
+  const tagline = keepBasic ? keepBasic.tagline : tv.tagline || '';
+  const mpaa = keepBasic ? keepBasic.mpaa : (tv.content_ratings?.results || []).find((r) => r.iso_3166_1 === 'US')?.rating || '';
+  const imdb = keepBasic ? keepBasic.imdb_id : tv.external_ids?.imdb_id || '';
+  const tvdb = keepBasic ? keepBasic.tvdb_id : tv.external_ids?.tvdb_id != null ? String(tv.external_ids.tvdb_id) : '';
+  const tmdbId = keepBasic ? keepBasic.tmdb_id : String(tv.id);
+  const countries = keepBasic ? keepBasic.countries : (tv.production_countries || []).map((c) => c.name);
+  const status = keepBasic ? keepBasic.status : tv.status || '';
+  const premiered = keepBasic ? keepBasic.premiered : tv.first_air_date || '';
+  const genres = keepBasic ? keepBasic.genres : translateGenres((tv.genres || []).map((x) => x.name), genreMap);
+  const studios = keepBasic
+    ? keepBasic.studios
+    : [...(tv.networks || []).map((s) => s.name), ...(tv.production_companies || []).map((s) => s.name)];
+  const watched = keepWatched ? keepWatched.watched !== 0 : false;
+  const playCount = keepWatched ? keepWatched.play_count : 0;
   const lines: string[] = [];
   lines.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   lines.push('<!--created by myMediaManager - TMDB-->');
@@ -124,18 +210,18 @@ export function buildTvShowNfo(tv: TmdbTvDetails, posterUrl: string, fanartUrl: 
   lines.push('  <lockdata>true</lockdata>');
   lines.push(tag('title', title));
   lines.push(tag('originaltitle', original));
-  lines.push(tag('sorttitle', original));
+  lines.push(tag('sorttitle', sortTitle));
   lines.push(tag('year', year || ''));
   lines.push('  <ratings>');
   lines.push('    <rating default="true" max="10" name="themoviedb">');
-  lines.push(tag('value', tv.vote_average ?? '', '      '));
-  lines.push(tag('votes', tv.vote_count ?? '', '      '));
+  lines.push(tag('value', ratingValue, '      '));
+  lines.push(tag('votes', ratingVotes, '      '));
   lines.push('    </rating>');
   lines.push('  </ratings>');
   lines.push(tag('userrating', '0.0'));
-  lines.push(tag('plot', tv.overview || ''));
-  lines.push(tag('outline', tv.overview || ''));
-  lines.push(tag('tagline', tv.tagline || ''));
+  lines.push(tag('plot', overview));
+  lines.push(tag('outline', overview));
+  lines.push(tag('tagline', tagline));
   if (posterUrl) lines.push('  <thumb aspect="poster">' + esc(posterUrl) + '</thumb>');
   if (fanartUrl) {
     lines.push('  <fanart>');
@@ -144,28 +230,41 @@ export function buildTvShowNfo(tv: TmdbTvDetails, posterUrl: string, fanartUrl: 
   }
   if (imdb) lines.push('  <imdbid>' + esc(imdb) + '</imdbid>');
   if (tvdb) lines.push('  <tvdbid>' + esc(tvdb) + '</tvdbid>');
-  lines.push('  <tmdbid>' + esc(tv.id) + '</tmdbid>');
-  lines.push('  <uniqueid default="false" type="tmdb">' + esc(tv.id) + '</uniqueid>');
+  if (tmdbId) {
+    lines.push('  <tmdbid>' + esc(tmdbId) + '</tmdbid>');
+    lines.push('  <uniqueid default="false" type="tmdb">' + esc(tmdbId) + '</uniqueid>');
+  }
   if (imdb) lines.push('  <uniqueid default="false" type="imdb">' + esc(imdb) + '</uniqueid>');
   if (tvdb) lines.push('  <uniqueid default="false" type="tvdb">' + esc(tvdb) + '</uniqueid>');
-  for (const c of tv.production_countries || []) lines.push(tag('country', c.name));
-  if (tv.status) lines.push(tag('status', tv.status));
-  if (tv.first_air_date) lines.push(tag('premiered', tv.first_air_date));
+  for (const c of countries) lines.push(tag('country', c));
+  if (status) lines.push(tag('status', status));
+  if (premiered) lines.push(tag('premiered', premiered));
   if (mpaa) lines.push(tag('mpaa', mpaa));
-  lines.push(tag('watched', 'false'));
-  lines.push(tag('playcount', '0'));
-  for (const g of translateGenres((tv.genres || []).map((x) => x.name), genreMap)) lines.push(tag('genre', g));
-  for (const s of tv.networks || []) lines.push(tag('studio', s.name));
-  for (const s of tv.production_companies || []) lines.push(tag('studio', s.name));
-  for (const a of actors) {
-    lines.push('  <actor>');
-    lines.push(tag('name', a.name, '    '));
-    if (a.character) lines.push(tag('role', a.character, '    '));
-    if (a.profile_path) {
-      lines.push('    <thumb>https://image.tmdb.org/t/p/h632' + esc(a.profile_path) + '</thumb>');
+  lines.push(tag('watched', watched ? 'true' : 'false'));
+  lines.push(tag('playcount', playCount));
+  for (const g of genres) lines.push(tag('genre', g));
+  for (const s of studios) lines.push(tag('studio', s));
+  if (keepCredits) {
+    for (const a of keepCredits.cast || []) {
+      lines.push('  <actor>');
+      lines.push(tag('name', a.name, '    '));
+      if (a.role) lines.push(tag('role', a.role, '    '));
+      if (a.thumb) lines.push('    <thumb>' + esc(a.thumb) + '</thumb>');
+      if (a.tmdbid) lines.push(tag('tmdbid', a.tmdbid, '    '));
+      lines.push('  </actor>');
     }
-    lines.push(tag('tmdbid', a.id, '    '));
-    lines.push('  </actor>');
+  } else {
+    const actors = (tv.credits?.cast || []).slice(0, 15);
+    for (const a of actors) {
+      lines.push('  <actor>');
+      lines.push(tag('name', a.name, '    '));
+      if (a.character) lines.push(tag('role', a.character, '    '));
+      if (a.profile_path) {
+        lines.push('    <thumb>https://image.tmdb.org/t/p/h632' + esc(a.profile_path) + '</thumb>');
+      }
+      lines.push(tag('tmdbid', a.id, '    '));
+      lines.push('  </actor>');
+    }
   }
   lines.push('</tvshow>');
   return lines.join('\n') + '\n';

@@ -71,6 +71,8 @@ export interface ManageConfig {
   dir?: string;
   uploadPath?: string;
   uploadName?: string;
+  /** 重选刮削指定内容：basic / credits / poster / fanart / seasonPosters */
+  parts?: unknown;
 }
 
 export interface ManageResult {
@@ -104,6 +106,38 @@ function uniqueNames(list: Array<{ name?: string | null }> | null | undefined): 
     out.push(name);
   }
   return out;
+}
+
+const RESCRAPE_PARTS_MOVIE = ['basic', 'credits', 'poster', 'fanart'] as const;
+const RESCRAPE_PARTS_TV = ['basic', 'credits', 'poster', 'fanart', 'seasonPosters'] as const;
+type RescrapePart = (typeof RESCRAPE_PARTS_TV)[number];
+
+function resolveRescrapeParts(raw: unknown, mediaType: 'movie' | 'tv'): Set<RescrapePart> {
+  const applicable: RescrapePart[] = mediaType === 'tv' ? [...RESCRAPE_PARTS_TV] : [...RESCRAPE_PARTS_MOVIE];
+  if (raw === undefined || raw === null) return new Set(applicable);
+  if (!Array.isArray(raw)) throw new ManageError('parts 必须是数组', 'bad_parts');
+  const chosen = new Set<RescrapePart>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const v = item.trim();
+    if ((applicable as string[]).includes(v)) chosen.add(v as RescrapePart);
+  }
+  if (chosen.size === 0) throw new ManageError('请至少选择一项要刮削的内容', 'bad_parts');
+  const ordered = new Set<RescrapePart>();
+  for (const p of applicable) {
+    if (chosen.has(p)) ordered.add(p);
+  }
+  return ordered;
+}
+
+function extractNfoPosterUrl(xml: string): string {
+  const m = /<thumb[^>]*\baspect=["']poster["'][^>]*>([\s\S]*?)<\/thumb>/i.exec(xml);
+  return m ? m[1].trim() : '';
+}
+
+function extractNfoFanartUrl(xml: string): string {
+  const m = /<fanart[^>]*>[\s\S]*?<thumb[^>]*>([\s\S]*?)<\/thumb>[\s\S]*?<\/fanart>/i.exec(xml);
+  return m ? m[1].trim() : '';
 }
 
 function updateItemCompaniesById(db: AppDb, itemId: string, companies: string[], networks: string[]): void {
@@ -2360,9 +2394,14 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
   const tmdb = new TmdbClient(key, cfg.language || 'zh-CN');
   const genreMap = loadGenreMap(db.raw);
   const mediaType: 'movie' | 'tv' = row.type === 'tv' ? 'tv' : 'movie';
+  const parts = resolveRescrapeParts(cfg.parts, mediaType);
+  const writeNfo = parts.has('basic') || parts.has('credits');
   const nfoPathCheck = row.nfo_path ? path.resolve(String(row.nfo_path)) : '';
   const imagesToDownload: Array<{ name: string; url: string }> = [];
+  const missingImages: string[] = [];
   let nfoPath = '';
+  let oldXml = '';
+  let oldParsed: ReturnType<typeof parseShowNfo> | null = null;
   let xml = '';
   let expectedRoot: 'movie' | 'tvshow' = 'movie';
   let companyData: { productionCompanies: string[]; networks: string[] } = { productionCompanies: [], networks: [] };
@@ -2389,29 +2428,53 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
       }
     }
     nfoPath = path.join(dir, nfoName);
-    const details = await tmdb.getMovie(tmdbId);
-    companyData = { productionCompanies: uniqueNames(details.production_companies), networks: [] };
-    const posterUrl = details.poster_path ? tmdbImageUrl('w500', details.poster_path) : '';
-    const fanartUrl = details.backdrop_path ? tmdbImageUrl('original', details.backdrop_path) : '';
-    let probed: import('./media').MediaInfo | null = null;
-    try {
-      probed = await probeMedia(path.join(dir, primary));
-    } catch {
-      probed = null;
-    }
-    xml = buildMovieNfo(details, posterUrl, fanartUrl, probed, genreMap);
-    expectedRoot = 'movie';
     if (await pathExists(nfoPath)) {
       try {
-        const oldXml = await fs.readFile(nfoPath, 'utf8');
-        const fileInfo = extractFileInfo(oldXml);
-        if (fileInfo && !xml.includes('<fileinfo>')) xml = injectFileInfo(xml, fileInfo, expectedRoot);
+        oldXml = await fs.readFile(nfoPath, 'utf8');
+        const parsed = parseMovieNfo(oldXml);
+        if (parsed.ok) oldParsed = parsed;
       } catch {
-        // ignore
+        oldXml = '';
       }
     }
-    if (details.poster_path) imagesToDownload.push({ name: 'poster.jpg', url: tmdbImageUrl('w500', details.poster_path) });
-    if (details.backdrop_path) imagesToDownload.push({ name: 'fanart.jpg', url: tmdbImageUrl('original', details.backdrop_path) });
+    const details = await tmdb.getMovie(tmdbId);
+    if (parts.has('basic')) {
+      companyData = { productionCompanies: uniqueNames(details.production_companies), networks: [] };
+    }
+    const newPosterUrl = details.poster_path ? tmdbImageUrl('w500', details.poster_path) : '';
+    const newFanartUrl = details.backdrop_path ? tmdbImageUrl('original', details.backdrop_path) : '';
+    const posterUrl = parts.has('poster') && newPosterUrl ? newPosterUrl : extractNfoPosterUrl(oldXml);
+    const fanartUrl = parts.has('fanart') && newFanartUrl ? newFanartUrl : extractNfoFanartUrl(oldXml);
+    if (writeNfo) {
+      let probed: import('./media').MediaInfo | null = null;
+      try {
+        probed = await probeMedia(path.join(dir, primary));
+      } catch {
+        probed = null;
+      }
+      xml = buildMovieNfo(details, posterUrl, fanartUrl, probed, genreMap, {
+        preserveBasic: parts.has('basic') ? null : oldParsed,
+        preserveCredits: parts.has('credits') ? null : oldParsed,
+        preserveWatched: oldParsed,
+      });
+      expectedRoot = 'movie';
+      if (oldXml) {
+        try {
+          const fileInfo = extractFileInfo(oldXml);
+          if (fileInfo && !xml.includes('<fileinfo>')) xml = injectFileInfo(xml, fileInfo, expectedRoot);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    if (parts.has('poster')) {
+      if (details.poster_path) imagesToDownload.push({ name: 'poster.jpg', url: tmdbImageUrl('w500', details.poster_path) });
+      else missingImages.push('海报');
+    }
+    if (parts.has('fanart')) {
+      if (details.backdrop_path) imagesToDownload.push({ name: 'fanart.jpg', url: tmdbImageUrl('original', details.backdrop_path) });
+      else missingImages.push('同人画');
+    }
     info = {
       id: details.id,
       title: details.title || details.original_title || '',
@@ -2424,27 +2487,56 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
     const files = ents.filter((e) => e.isFile()).map((e) => e.name);
     const existing = files.find((f) => f.toLowerCase() === 'tvshow.nfo');
     nfoPath = path.join(dir, existing || 'tvshow.nfo');
-    const details = await tmdb.getTv(tmdbId);
-    companyData = { productionCompanies: uniqueNames(details.production_companies), networks: uniqueNames(details.networks) };
-    const posterUrl = details.poster_path ? tmdbImageUrl('w500', details.poster_path) : '';
-    const fanartUrl = details.backdrop_path ? tmdbImageUrl('original', details.backdrop_path) : '';
-    xml = buildTvShowNfo(details, posterUrl, fanartUrl, genreMap);
-    expectedRoot = 'tvshow';
     if (await pathExists(nfoPath)) {
       try {
-        const oldXml = await fs.readFile(nfoPath, 'utf8');
-        const fileInfo = extractFileInfo(oldXml);
-        if (fileInfo) xml = injectFileInfo(xml, fileInfo, expectedRoot);
+        oldXml = await fs.readFile(nfoPath, 'utf8');
+        const parsed = parseShowNfo(oldXml);
+        if (parsed.ok) oldParsed = parsed;
       } catch {
-        // ignore
+        oldXml = '';
       }
     }
-    if (details.poster_path) imagesToDownload.push({ name: 'poster.jpg', url: tmdbImageUrl('w500', details.poster_path) });
-    if (details.backdrop_path) imagesToDownload.push({ name: 'fanart.jpg', url: tmdbImageUrl('original', details.backdrop_path) });
-    for (const s of details.seasons || []) {
-      if (!s || !s.poster_path || typeof s.season_number !== 'number') continue;
-      const name = s.season_number === 0 ? 'season-specials-poster.jpg' : 'season' + String(s.season_number).padStart(2, '0') + '-poster.jpg';
-      imagesToDownload.push({ name, url: tmdbImageUrl('w500', s.poster_path) });
+    const details = await tmdb.getTv(tmdbId);
+    if (parts.has('basic')) {
+      companyData = { productionCompanies: uniqueNames(details.production_companies), networks: uniqueNames(details.networks) };
+    }
+    const newPosterUrl = details.poster_path ? tmdbImageUrl('w500', details.poster_path) : '';
+    const newFanartUrl = details.backdrop_path ? tmdbImageUrl('original', details.backdrop_path) : '';
+    const posterUrl = parts.has('poster') && newPosterUrl ? newPosterUrl : extractNfoPosterUrl(oldXml);
+    const fanartUrl = parts.has('fanart') && newFanartUrl ? newFanartUrl : extractNfoFanartUrl(oldXml);
+    if (writeNfo) {
+      xml = buildTvShowNfo(details, posterUrl, fanartUrl, genreMap, {
+        preserveBasic: parts.has('basic') ? null : oldParsed,
+        preserveCredits: parts.has('credits') ? null : oldParsed,
+        preserveWatched: oldParsed,
+      });
+      expectedRoot = 'tvshow';
+      if (oldXml) {
+        try {
+          const fileInfo = extractFileInfo(oldXml);
+          if (fileInfo) xml = injectFileInfo(xml, fileInfo, expectedRoot);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    if (parts.has('poster')) {
+      if (details.poster_path) imagesToDownload.push({ name: 'poster.jpg', url: tmdbImageUrl('w500', details.poster_path) });
+      else missingImages.push('海报');
+    }
+    if (parts.has('fanart')) {
+      if (details.backdrop_path) imagesToDownload.push({ name: 'fanart.jpg', url: tmdbImageUrl('original', details.backdrop_path) });
+      else missingImages.push('同人画');
+    }
+    if (parts.has('seasonPosters')) {
+      let seasonPosterCount = 0;
+      for (const s of details.seasons || []) {
+        if (!s || !s.poster_path || typeof s.season_number !== 'number') continue;
+        const name = s.season_number === 0 ? 'season-specials-poster.jpg' : 'season' + String(s.season_number).padStart(2, '0') + '-poster.jpg';
+        imagesToDownload.push({ name, url: tmdbImageUrl('w500', s.poster_path) });
+        seasonPosterCount++;
+      }
+      if (seasonPosterCount === 0) missingImages.push('季海报');
     }
     info = {
       id: details.id,
@@ -2454,27 +2546,31 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
       mediaType: 'tv',
     };
   }
-  if (!isStrictlyInside(dir, nfoPath)) throw new ManageError('NFO 目标路径越界：' + nfoPath, 'outside_root');
-  const val = validateNfoXml(xml, expectedRoot);
-  if (!val.ok) throw new ManageError('生成的 NFO 校验失败：' + (val.error || '未知错误'), 'bad_nfo');
+  if (writeNfo) {
+    if (!isStrictlyInside(dir, nfoPath)) throw new ManageError('NFO 目标路径越界：' + nfoPath, 'outside_root');
+    const val = validateNfoXml(xml, expectedRoot);
+    if (!val.ok) throw new ManageError('生成的 NFO 校验失败：' + (val.error || '未知错误'), 'bad_nfo');
+  }
   const opId = shortId('op');
   db.createOperation(opId, 'manual-rescrape-item', row.id);
   let backupPath: string | null = null;
   const downloaded: string[] = [];
   const failed: string[] = [];
   try {
-    if (await pathExists(nfoPath)) {
-      const backupDir = path.join(cfg.dataDir, 'backups', opId);
-      await ensureDir(backupDir);
-      backupPath = path.join(backupDir, timestamp() + '-' + path.basename(nfoPath));
-      await copyFileAtomic(nfoPath, backupPath);
-      db.addBackup(opId, nfoPath, backupPath);
+    if (writeNfo) {
+      if (await pathExists(nfoPath)) {
+        const backupDir = path.join(cfg.dataDir, 'backups', opId);
+        await ensureDir(backupDir);
+        backupPath = path.join(backupDir, timestamp() + '-' + path.basename(nfoPath));
+        await copyFileAtomic(nfoPath, backupPath);
+        db.addBackup(opId, nfoPath, backupPath);
+      }
+      await writeFileAtomic(nfoPath, xml);
+      const written = await fs.readFile(nfoPath, 'utf8');
+      const check = validateNfoXml(written, expectedRoot);
+      if (!check.ok) throw new ManageError('写入后 NFO 校验失败：' + (check.error || '未知错误'), 'bad_nfo');
+      db.addStep(opId, 'write', null, nfoPath, backupPath);
     }
-    await writeFileAtomic(nfoPath, xml);
-    const written = await fs.readFile(nfoPath, 'utf8');
-    const check = validateNfoXml(written, expectedRoot);
-    if (!check.ok) throw new ManageError('写入后 NFO 校验失败：' + (check.error || '未知错误'), 'bad_nfo');
-    db.addStep(opId, 'write', null, nfoPath, backupPath);
     for (const img of imagesToDownload) {
       const dest = path.join(dir, img.name);
       if (!isStrictlyInside(dir, dest)) continue;
@@ -2500,19 +2596,21 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
     if (e instanceof ManageError) throw e;
     throw new ManageError('重选刮削写入失败：' + errMsg(e), 'write_failed');
   }
-  updateItemCompaniesById(db, row.id, companyData.productionCompanies, companyData.networks);
+  if (parts.has('basic')) updateItemCompaniesById(db, row.id, companyData.productionCompanies, companyData.networks);
   return {
     ok: true,
     action: 'item_rescrape',
     sourcePath: dir,
     operationId: opId,
-    nfoPath,
+    nfoPath: writeNfo ? nfoPath : null,
+    nfoUpdated: writeNfo,
     backupPath,
     mediaType: info.mediaType,
     tmdb: info,
+    updatedParts: Array.from(parts),
+    missingImages,
     images: { downloaded, failed },
-    productionCompanies: companyData.productionCompanies,
-    networks: companyData.networks,
+    ...(parts.has('basic') ? { productionCompanies: companyData.productionCompanies, networks: companyData.networks } : {}),
   };
 }
 

@@ -1238,6 +1238,20 @@ export function ThemeDownloadDialog({
   );
 }
 
+type RescrapePartId = 'basic' | 'credits' | 'poster' | 'fanart' | 'seasonPosters';
+type RescrapePartOption = { id: RescrapePartId; label: string; desc: string };
+
+const RESCRAPE_PART_OPTIONS_MOVIE: RescrapePartOption[] = [
+  { id: 'basic', label: '基本信息', desc: '标题、简介、评分、类型、公司等' },
+  { id: 'credits', label: '演职人员', desc: '演员、导演、编剧' },
+  { id: 'poster', label: '海报', desc: 'poster.jpg' },
+  { id: 'fanart', label: '同人画', desc: 'fanart.jpg' },
+];
+const RESCRAPE_PART_OPTIONS_TV: RescrapePartOption[] = [
+  ...RESCRAPE_PART_OPTIONS_MOVIE,
+  { id: 'seasonPosters', label: '季海报', desc: 'seasonNN-poster.jpg' },
+];
+
 export function ItemRescrapeDialog({
   itemId,
   mediaType,
@@ -1257,6 +1271,9 @@ export function ItemRescrapeDialog({
 }) {
   const typeLabel = mediaType === 'tv' ? '电视剧' : '电影';
   const currentTmdb = String(tmdbId || '').trim();
+  const partOptions = mediaType === 'tv' ? RESCRAPE_PART_OPTIONS_TV : RESCRAPE_PART_OPTIONS_MOVIE;
+  const [parts, setParts] = useState<Set<RescrapePartId>>(() => new Set(partOptions.map((p) => p.id)));
+  const allPartsRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState(title || '');
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
@@ -1265,6 +1282,31 @@ export function ItemRescrapeDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const started = useRef(false);
+
+  const selectedPartIds = partOptions.filter((p) => parts.has(p.id)).map((p) => p.id);
+  const selectedPartLabels = partOptions.filter((p) => parts.has(p.id)).map((p) => p.label);
+  const allSelected = parts.size === partOptions.length;
+
+  useEffect(() => {
+    if (allPartsRef.current) {
+      allPartsRef.current.indeterminate = parts.size > 0 && parts.size < partOptions.length;
+    }
+  }, [parts, partOptions]);
+
+  function toggleAll(checked: boolean): void {
+    setError('');
+    setParts(checked ? new Set(partOptions.map((p) => p.id)) : new Set());
+  }
+
+  function togglePart(id: RescrapePartId): void {
+    setError('');
+    setParts((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   const runSearch = useCallback(
     async (q: string) => {
@@ -1309,20 +1351,32 @@ export function ItemRescrapeDialog({
   const selected = candidates.find((c) => c.id === selectedId) || null;
 
   async function confirm(): Promise<void> {
-    if (!selected || busy) return;
+    if (!selected || busy || selectedPartIds.length === 0) return;
     setBusy(true);
     setError('');
     try {
-      const r = await apiPost<ManageResult>('manage.php', { action: 'item_rescrape', itemId, tmdbId: selected.id });
+      const r = await apiPost<ManageResult>('manage.php', {
+        action: 'item_rescrape',
+        itemId,
+        tmdbId: selected.id,
+        parts: selectedPartIds,
+      });
       const info = r.tmdb;
-      const parts = ['已重选刮削' + (info ? '：' + info.title + (info.year ? ' (' + info.year + ')' : '') : '')];
-      if (r.nfoPath) parts.push('已更新 NFO');
-      if (r.backupPath) parts.push('原 NFO 已备份');
+      const msgParts = ['已重选刮削' + (info ? '：' + info.title + (info.year ? ' (' + info.year + ')' : '') : '')];
+      if (r.nfoUpdated) {
+        msgParts.push('已更新 NFO');
+        if (r.backupPath) msgParts.push('原 NFO 已备份');
+      }
       const imgs = r.images?.downloaded || [];
-      if (imgs.length > 0) parts.push('已更新图片 ' + imgs.length + ' 张');
+      if (imgs.length > 0) msgParts.push('已更新图片 ' + imgs.length + ' 张');
       const failedImgs = r.images?.failed || [];
-      if (failedImgs.length > 0) parts.push('失败图片：' + failedImgs.join('、'));
-      onDone(parts.join('，'));
+      if (failedImgs.length > 0) msgParts.push('失败图片：' + failedImgs.join('、'));
+      const missingImgs = r.missingImages || [];
+      if (missingImgs.length > 0) msgParts.push('TMDB 无可用图片：' + missingImgs.join('、'));
+      if (!r.nfoUpdated && imgs.length === 0 && failedImgs.length === 0 && missingImgs.length === 0) {
+        msgParts.push('已更新：' + selectedPartLabels.join('、'));
+      }
+      onDone(msgParts.join('，'));
     } catch (e) {
       setError(msg(e));
       setBusy(false);
@@ -1334,7 +1388,7 @@ export function ItemRescrapeDialog({
   return (
     <Modal title={'重选刮削 · ' + typeLabel} subtitle={subtitle} onClose={onClose} wide bodyClass="scrape-modal-body">
       <div className="hint">
-        搜索并选择新的 TMDB 条目，将重写{mediaType === 'tv' ? ' tvshow.nfo，并更新海报、同人画与季海报' : ' NFO，并更新海报与同人画'}；元数据、类型与演职人员会同步刷新。覆盖前自动备份，不修改现有目录名与视频文件名。
+        搜索并选择 TMDB 条目，并勾选要更新的内容；未勾选的部分保持不变。覆盖前自动备份，不修改现有目录名与视频文件名。
       </div>
       <form
         className="filter-form tmdb-search-form scrape-search-form"
@@ -1355,6 +1409,37 @@ export function ItemRescrapeDialog({
           {searching ? '搜索中...' : '搜索'}
         </button>
       </form>
+
+      <div className="scrape-parts" role="group" aria-label="刮削内容">
+        <div className="scrape-parts-head">
+          <span className="scrape-parts-title">刮削内容</span>
+          <span className="hint">仅更新勾选的部分，未勾选的保持原样</span>
+          <label className="scrape-parts-all">
+            <input
+              ref={allPartsRef}
+              type="checkbox"
+              checked={allSelected}
+              onChange={(e) => toggleAll(e.target.checked)}
+              disabled={busy}
+            />
+            全选
+          </label>
+        </div>
+        <div className="scrape-parts-grid">
+          {partOptions.map((opt) => {
+            const checked = parts.has(opt.id);
+            return (
+              <label key={opt.id} className={'scrape-part' + (checked ? ' checked' : '')}>
+                <input type="checkbox" checked={checked} onChange={() => togglePart(opt.id)} disabled={busy} />
+                <span className="scrape-part-text">
+                  <span className="scrape-part-label">{opt.label}</span>
+                  <span className="scrape-part-desc">{opt.desc}</span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
 
       {error ? <div className="error-box"><span>{error}</span></div> : null}
       {searching ? <Loading text="正在查询 TMDB..." /> : null}
@@ -1432,12 +1517,19 @@ export function ItemRescrapeDialog({
       <div className="modal-foot">
         <span className="hint">
           {selected
-            ? '将按「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」重写 NFO 并更新图片'
+            ? selectedPartIds.length > 0
+              ? '将按「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」更新：' + selectedPartLabels.join('、')
+              : '请至少选择一项刮削内容'
             : '请搜索并选择目标影视'}
         </span>
         <div className="modal-buttons">
           <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
-          <button type="button" className="btn primary" onClick={() => void confirm()} disabled={!selected || busy || searching}>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => void confirm()}
+            disabled={!selected || busy || searching || selectedPartIds.length === 0}
+          >
             {busy ? '正在重选刮削...' : '重选并刮削'}
           </button>
         </div>
