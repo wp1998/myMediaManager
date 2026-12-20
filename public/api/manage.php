@@ -237,9 +237,10 @@ if (!empty($result['ok']) && $method === 'POST' && in_array($action, ['rename', 
             ];
         }
         // 电影削刮（待整理刮削电影 / 电影详情重选刮削）后自动刷新该电影所属的 TMDB 系列与缺失信息；
-        // 重选刮削未选择「基本信息」时不更新 TMDB 归属，跳过系列刷新
-        $itemBasicUpdated = $action === 'item_rescrape' && ($updatedParts === null || in_array('basic', $updatedParts, true));
-        if ($action === 'scrape_rename' || $itemBasicUpdated) {
+        // 重选刮削未选择「外部 ID」时不更新 TMDB 归属，跳过系列刷新
+        $itemIdsUpdated = $action === 'item_rescrape'
+            && ($updatedParts === null || in_array('ids', $updatedParts, true) || in_array('basic', $updatedParts, true));
+        if ($action === 'scrape_rename' || $itemIdsUpdated) {
             $tmdbInfo = isset($result['tmdb']) && is_array($result['tmdb']) ? $result['tmdb'] : [];
             $mediaType = isset($result['mediaType']) && is_string($result['mediaType'])
                 ? $result['mediaType']

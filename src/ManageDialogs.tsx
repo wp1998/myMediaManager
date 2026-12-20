@@ -1238,18 +1238,57 @@ export function ThemeDownloadDialog({
   );
 }
 
-type RescrapePartId = 'basic' | 'credits' | 'poster' | 'fanart' | 'seasonPosters';
-type RescrapePartOption = { id: RescrapePartId; label: string; desc: string };
+type RescrapePartId =
+  | 'title'
+  | 'year'
+  | 'rating'
+  | 'plot'
+  | 'tagline'
+  | 'runtime'
+  | 'mpaa'
+  | 'genres'
+  | 'countries'
+  | 'companies'
+  | 'status'
+  | 'ids'
+  | 'credits'
+  | 'poster'
+  | 'fanart'
+  | 'seasonPosters';
+type RescrapePartOption = { id: RescrapePartId; label: string; desc: string; group: 'meta' | 'extra' };
 
 const RESCRAPE_PART_OPTIONS_MOVIE: RescrapePartOption[] = [
-  { id: 'basic', label: '基本信息', desc: '标题、简介、评分、类型、公司等' },
-  { id: 'credits', label: '演职人员', desc: '演员、导演、编剧' },
-  { id: 'poster', label: '海报', desc: 'poster.jpg' },
-  { id: 'fanart', label: '同人画', desc: 'fanart.jpg' },
+  { id: 'title', label: '标题', desc: '片名、原名、排序标题', group: 'meta' },
+  { id: 'year', label: '年份与首映', desc: '年份、首映日期', group: 'meta' },
+  { id: 'rating', label: '评分', desc: 'TMDB 评分与票数', group: 'meta' },
+  { id: 'plot', label: '剧情简介', desc: '剧情简介、大纲', group: 'meta' },
+  { id: 'tagline', label: '标语', desc: '宣传语', group: 'meta' },
+  { id: 'runtime', label: '时长', desc: '影片时长', group: 'meta' },
+  { id: 'genres', label: '类型', desc: '影片类型', group: 'meta' },
+  { id: 'countries', label: '国家/地区', desc: '制片国家/地区', group: 'meta' },
+  { id: 'companies', label: '制作公司', desc: '制作公司', group: 'meta' },
+  { id: 'status', label: '状态', desc: '上映状态', group: 'meta' },
+  { id: 'ids', label: '外部 ID', desc: 'TMDB / IMDb 编号', group: 'meta' },
+  { id: 'credits', label: '演职人员', desc: '演员、导演、编剧', group: 'extra' },
+  { id: 'poster', label: '海报', desc: 'poster.jpg', group: 'extra' },
+  { id: 'fanart', label: '同人画', desc: 'fanart.jpg', group: 'extra' },
 ];
 const RESCRAPE_PART_OPTIONS_TV: RescrapePartOption[] = [
-  ...RESCRAPE_PART_OPTIONS_MOVIE,
-  { id: 'seasonPosters', label: '季海报', desc: 'seasonNN-poster.jpg' },
+  { id: 'title', label: '标题', desc: '剧名、原名、排序标题', group: 'meta' },
+  { id: 'year', label: '年份与首映', desc: '年份、首播日期', group: 'meta' },
+  { id: 'rating', label: '评分', desc: 'TMDB 评分与票数', group: 'meta' },
+  { id: 'plot', label: '剧情简介', desc: '剧情简介、大纲', group: 'meta' },
+  { id: 'tagline', label: '标语', desc: '宣传语', group: 'meta' },
+  { id: 'mpaa', label: '分级', desc: '内容分级', group: 'meta' },
+  { id: 'genres', label: '类型', desc: '电视剧类型', group: 'meta' },
+  { id: 'countries', label: '国家/地区', desc: '制片国家/地区', group: 'meta' },
+  { id: 'companies', label: '制作公司 / 平台', desc: '制作公司、播放平台', group: 'meta' },
+  { id: 'status', label: '状态', desc: '播出状态', group: 'meta' },
+  { id: 'ids', label: '外部 ID', desc: 'TMDB / IMDb / TVDB 编号', group: 'meta' },
+  { id: 'credits', label: '演职人员', desc: '演员、导演、编剧', group: 'extra' },
+  { id: 'poster', label: '海报', desc: 'poster.jpg', group: 'extra' },
+  { id: 'fanart', label: '同人画', desc: 'fanart.jpg', group: 'extra' },
+  { id: 'seasonPosters', label: '季海报', desc: 'seasonNN-poster.jpg', group: 'extra' },
 ];
 
 export function ItemRescrapeDialog({
@@ -1272,6 +1311,8 @@ export function ItemRescrapeDialog({
   const typeLabel = mediaType === 'tv' ? '电视剧' : '电影';
   const currentTmdb = String(tmdbId || '').trim();
   const partOptions = mediaType === 'tv' ? RESCRAPE_PART_OPTIONS_TV : RESCRAPE_PART_OPTIONS_MOVIE;
+  const metaPartOptions = partOptions.filter((p) => p.group === 'meta');
+  const extraPartOptions = partOptions.filter((p) => p.group === 'extra');
   const [parts, setParts] = useState<Set<RescrapePartId>>(() => new Set(partOptions.map((p) => p.id)));
   const allPartsRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState(title || '');
@@ -1286,6 +1327,12 @@ export function ItemRescrapeDialog({
   const selectedPartIds = partOptions.filter((p) => parts.has(p.id)).map((p) => p.id);
   const selectedPartLabels = partOptions.filter((p) => parts.has(p.id)).map((p) => p.label);
   const allSelected = parts.size === partOptions.length;
+  const selectionSummary =
+    selectedPartIds.length === 0
+      ? ''
+      : allSelected
+        ? '全部内容（' + partOptions.length + ' 项）'
+        : selectedPartLabels.join('、');
 
   useEffect(() => {
     if (allPartsRef.current) {
@@ -1363,8 +1410,18 @@ export function ItemRescrapeDialog({
       });
       const info = r.tmdb;
       const msgParts = ['已重选刮削' + (info ? '：' + info.title + (info.year ? ' (' + info.year + ')' : '') : '')];
+      const labelById = new Map<string, string>(partOptions.map((p) => [p.id, p.label]));
+      const resultIds = r.updatedParts && r.updatedParts.length > 0 ? r.updatedParts : selectedPartIds;
+      const resultLabels = resultIds
+        .map((id) => labelById.get(id) || (id === 'basic' ? '基本信息' : ''))
+        .filter((x): x is string => Boolean(x));
+      if (resultLabels.length > 0) {
+        msgParts.push(
+          '已更新：' + (allSelected && resultLabels.length === partOptions.length ? '全部内容（' + resultLabels.length + ' 项）' : resultLabels.join('、')),
+        );
+      }
       if (r.nfoUpdated) {
-        msgParts.push('已更新 NFO');
+        msgParts.push('NFO 已重写');
         if (r.backupPath) msgParts.push('原 NFO 已备份');
       }
       const imgs = r.images?.downloaded || [];
@@ -1373,9 +1430,6 @@ export function ItemRescrapeDialog({
       if (failedImgs.length > 0) msgParts.push('失败图片：' + failedImgs.join('、'));
       const missingImgs = r.missingImages || [];
       if (missingImgs.length > 0) msgParts.push('TMDB 无可用图片：' + missingImgs.join('、'));
-      if (!r.nfoUpdated && imgs.length === 0 && failedImgs.length === 0 && missingImgs.length === 0) {
-        msgParts.push('已更新：' + selectedPartLabels.join('、'));
-      }
       onDone(msgParts.join('，'));
     } catch (e) {
       setError(msg(e));
@@ -1388,7 +1442,7 @@ export function ItemRescrapeDialog({
   return (
     <Modal title={'重选刮削 · ' + typeLabel} subtitle={subtitle} onClose={onClose} wide bodyClass="scrape-modal-body">
       <div className="hint">
-        搜索并选择 TMDB 条目，并勾选要更新的内容；未勾选的部分保持不变。覆盖前自动备份，不修改现有目录名与视频文件名。
+        搜索并选择 TMDB 条目，并按字段勾选要更新的内容；未勾选的字段保持原值。覆盖前自动备份，不修改现有目录名与视频文件名。
       </div>
       <form
         className="filter-form tmdb-search-form scrape-search-form"
@@ -1425,19 +1479,39 @@ export function ItemRescrapeDialog({
             全选
           </label>
         </div>
-        <div className="scrape-parts-grid">
-          {partOptions.map((opt) => {
-            const checked = parts.has(opt.id);
-            return (
-              <label key={opt.id} className={'scrape-part' + (checked ? ' checked' : '')}>
-                <input type="checkbox" checked={checked} onChange={() => togglePart(opt.id)} disabled={busy} />
-                <span className="scrape-part-text">
-                  <span className="scrape-part-label">{opt.label}</span>
-                  <span className="scrape-part-desc">{opt.desc}</span>
-                </span>
-              </label>
-            );
-          })}
+        <div className="scrape-parts-group">
+          <div className="scrape-parts-group-title">元数据字段</div>
+          <div className="scrape-parts-grid">
+            {metaPartOptions.map((opt) => {
+              const checked = parts.has(opt.id);
+              return (
+                <label key={opt.id} className={'scrape-part' + (checked ? ' checked' : '')}>
+                  <input type="checkbox" checked={checked} onChange={() => togglePart(opt.id)} disabled={busy} />
+                  <span className="scrape-part-text">
+                    <span className="scrape-part-label">{opt.label}</span>
+                    <span className="scrape-part-desc">{opt.desc}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+        <div className="scrape-parts-group">
+          <div className="scrape-parts-group-title">演职人员与图片</div>
+          <div className="scrape-parts-grid">
+            {extraPartOptions.map((opt) => {
+              const checked = parts.has(opt.id);
+              return (
+                <label key={opt.id} className={'scrape-part' + (checked ? ' checked' : '')}>
+                  <input type="checkbox" checked={checked} onChange={() => togglePart(opt.id)} disabled={busy} />
+                  <span className="scrape-part-text">
+                    <span className="scrape-part-label">{opt.label}</span>
+                    <span className="scrape-part-desc">{opt.desc}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -1518,7 +1592,7 @@ export function ItemRescrapeDialog({
         <span className="hint">
           {selected
             ? selectedPartIds.length > 0
-              ? '将按「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」更新：' + selectedPartLabels.join('、')
+              ? '将按「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」更新：' + selectionSummary
               : '请至少选择一项刮削内容'
             : '请搜索并选择目标影视'}
         </span>

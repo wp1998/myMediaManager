@@ -6,12 +6,24 @@ import type { GenreMap } from './genres';
 import type { ParsedNfo } from './nfo-parse';
 
 export interface NfoBuildOptions {
-  /** 重选刮削未选择「基本信息」时，沿用旧 NFO 的基本元数据 */
-  preserveBasic?: ParsedNfo | null;
-  /** 重选刮削未选择「演职人员」时，沿用旧 NFO 的演员 / 导演 / 编剧 */
-  preserveCredits?: ParsedNfo | null;
-  /** 重选刮削时沿用旧 NFO 的观看状态，避免清空用户观看记录 */
-  preserveWatched?: ParsedNfo | null;
+  /** 重选刮削时的旧 NFO 解析结果；未选字段沿用旧值，watched/playcount 始终保留 */
+  oldNfo?: ParsedNfo | null;
+  /**
+   * 本次要使用 TMDB 新值的字段集合（元数据字段与 credits）；
+   * 不传表示全部使用新值；旧 NFO 缺失或校验无效时始终全部使用新值。
+   */
+  selectedFields?: ReadonlySet<string> | null;
+}
+
+function pickNfoValue<T>(
+  old: ParsedNfo | null,
+  selected: ReadonlySet<string> | null,
+  field: string,
+  fresh: () => T,
+  fromOld: (o: ParsedNfo) => T,
+): T {
+  if (old && selected && !selected.has(field)) return fromOld(old);
+  return fresh();
 }
 
 function esc(v: unknown): string {
@@ -37,27 +49,27 @@ export function buildMovieNfo(
   genreMap?: GenreMap | null,
   options?: NfoBuildOptions,
 ): string {
-  const keepBasic = options?.preserveBasic || null;
-  const keepCredits = options?.preserveCredits || null;
-  const keepWatched = options?.preserveWatched || null;
-  const year = keepBasic ? keepBasic.year ?? 0 : m.release_date ? Number(m.release_date.slice(0, 4)) : 0;
-  const title = keepBasic ? keepBasic.title : m.title || m.original_title || 'Untitled';
-  const original = keepBasic ? keepBasic.original_title : m.original_title || title;
-  const sortTitle = keepBasic ? keepBasic.sort_title : original;
-  const ratingValue: number | string = keepBasic ? keepBasic.rating ?? '' : m.vote_average ?? '';
-  const ratingVotes: number | string = keepBasic ? keepBasic.votes ?? '' : m.vote_count ?? '';
-  const overview = keepBasic ? keepBasic.overview : m.overview || '';
-  const tagline = keepBasic ? keepBasic.tagline : m.tagline || '';
-  const runtime: number | string = keepBasic ? keepBasic.runtime ?? '' : m.runtime ?? '';
-  const imdbId = keepBasic ? keepBasic.imdb_id : m.imdb_id || '';
-  const tmdbId = keepBasic ? keepBasic.tmdb_id : String(m.id);
-  const countries = keepBasic ? keepBasic.countries : (m.production_countries || []).map((c) => c.name);
-  const status = keepBasic ? keepBasic.status : m.status || '';
-  const premiered = keepBasic ? keepBasic.premiered : m.release_date || '';
-  const genres = keepBasic ? keepBasic.genres : translateGenres((m.genres || []).map((x) => x.name), genreMap);
-  const studios = keepBasic ? keepBasic.studios : (m.production_companies || []).map((s) => s.name);
-  const watched = keepWatched ? keepWatched.watched !== 0 : false;
-  const playCount = keepWatched ? keepWatched.play_count : 0;
+  const old = options?.oldNfo && options.oldNfo.ok ? options.oldNfo : null;
+  const selected = options?.selectedFields || null;
+  const keepCredits = old && selected && !selected.has('credits') ? old : null;
+  const year = pickNfoValue(old, selected, 'year', () => (m.release_date ? Number(m.release_date.slice(0, 4)) : 0), (o) => o.year ?? 0);
+  const title = pickNfoValue(old, selected, 'title', () => m.title || m.original_title || 'Untitled', (o) => o.title);
+  const original = pickNfoValue(old, selected, 'title', () => m.original_title || title, (o) => o.original_title);
+  const sortTitle = pickNfoValue(old, selected, 'title', () => original, (o) => o.sort_title);
+  const ratingValue: number | string = pickNfoValue(old, selected, 'rating', () => m.vote_average ?? '', (o) => o.rating ?? '');
+  const ratingVotes: number | string = pickNfoValue(old, selected, 'rating', () => m.vote_count ?? '', (o) => o.votes ?? '');
+  const overview = pickNfoValue(old, selected, 'plot', () => m.overview || '', (o) => o.overview);
+  const tagline = pickNfoValue(old, selected, 'tagline', () => m.tagline || '', (o) => o.tagline);
+  const runtime: number | string = pickNfoValue(old, selected, 'runtime', () => m.runtime ?? '', (o) => o.runtime ?? '');
+  const imdbId = pickNfoValue(old, selected, 'ids', () => m.imdb_id || '', (o) => o.imdb_id);
+  const tmdbId = pickNfoValue(old, selected, 'ids', () => String(m.id), (o) => o.tmdb_id);
+  const countries = pickNfoValue(old, selected, 'countries', () => (m.production_countries || []).map((c) => c.name), (o) => o.countries);
+  const status = pickNfoValue(old, selected, 'status', () => m.status || '', (o) => o.status);
+  const premiered = pickNfoValue(old, selected, 'year', () => m.release_date || '', (o) => o.premiered);
+  const genres = pickNfoValue(old, selected, 'genres', () => translateGenres((m.genres || []).map((x) => x.name), genreMap), (o) => o.genres);
+  const studios = pickNfoValue(old, selected, 'companies', () => (m.production_companies || []).map((s) => s.name), (o) => o.studios);
+  const watched = old ? old.watched !== 0 : false;
+  const playCount = old ? old.play_count : 0;
   const lines: string[] = [];
   lines.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   lines.push('<!--created by myMediaManager P0 - TMDB-->');
@@ -179,30 +191,34 @@ export function buildTvShowNfo(
   genreMap?: GenreMap | null,
   options?: NfoBuildOptions,
 ): string {
-  const keepBasic = options?.preserveBasic || null;
-  const keepCredits = options?.preserveCredits || null;
-  const keepWatched = options?.preserveWatched || null;
-  const year = keepBasic ? keepBasic.year ?? 0 : tv.first_air_date ? Number(tv.first_air_date.slice(0, 4)) || 0 : 0;
-  const title = keepBasic ? keepBasic.title : tv.name || tv.original_name || 'Untitled';
-  const original = keepBasic ? keepBasic.original_title : tv.original_name || title;
-  const sortTitle = keepBasic ? keepBasic.sort_title : original;
-  const ratingValue: number | string = keepBasic ? keepBasic.rating ?? '' : tv.vote_average ?? '';
-  const ratingVotes: number | string = keepBasic ? keepBasic.votes ?? '' : tv.vote_count ?? '';
-  const overview = keepBasic ? keepBasic.overview : tv.overview || '';
-  const tagline = keepBasic ? keepBasic.tagline : tv.tagline || '';
-  const mpaa = keepBasic ? keepBasic.mpaa : (tv.content_ratings?.results || []).find((r) => r.iso_3166_1 === 'US')?.rating || '';
-  const imdb = keepBasic ? keepBasic.imdb_id : tv.external_ids?.imdb_id || '';
-  const tvdb = keepBasic ? keepBasic.tvdb_id : tv.external_ids?.tvdb_id != null ? String(tv.external_ids.tvdb_id) : '';
-  const tmdbId = keepBasic ? keepBasic.tmdb_id : String(tv.id);
-  const countries = keepBasic ? keepBasic.countries : (tv.production_countries || []).map((c) => c.name);
-  const status = keepBasic ? keepBasic.status : tv.status || '';
-  const premiered = keepBasic ? keepBasic.premiered : tv.first_air_date || '';
-  const genres = keepBasic ? keepBasic.genres : translateGenres((tv.genres || []).map((x) => x.name), genreMap);
-  const studios = keepBasic
-    ? keepBasic.studios
-    : [...(tv.networks || []).map((s) => s.name), ...(tv.production_companies || []).map((s) => s.name)];
-  const watched = keepWatched ? keepWatched.watched !== 0 : false;
-  const playCount = keepWatched ? keepWatched.play_count : 0;
+  const old = options?.oldNfo && options.oldNfo.ok ? options.oldNfo : null;
+  const selected = options?.selectedFields || null;
+  const keepCredits = old && selected && !selected.has('credits') ? old : null;
+  const year = pickNfoValue(old, selected, 'year', () => (tv.first_air_date ? Number(tv.first_air_date.slice(0, 4)) || 0 : 0), (o) => o.year ?? 0);
+  const title = pickNfoValue(old, selected, 'title', () => tv.name || tv.original_name || 'Untitled', (o) => o.title);
+  const original = pickNfoValue(old, selected, 'title', () => tv.original_name || title, (o) => o.original_title);
+  const sortTitle = pickNfoValue(old, selected, 'title', () => original, (o) => o.sort_title);
+  const ratingValue: number | string = pickNfoValue(old, selected, 'rating', () => tv.vote_average ?? '', (o) => o.rating ?? '');
+  const ratingVotes: number | string = pickNfoValue(old, selected, 'rating', () => tv.vote_count ?? '', (o) => o.votes ?? '');
+  const overview = pickNfoValue(old, selected, 'plot', () => tv.overview || '', (o) => o.overview);
+  const tagline = pickNfoValue(old, selected, 'tagline', () => tv.tagline || '', (o) => o.tagline);
+  const mpaa = pickNfoValue(old, selected, 'mpaa', () => (tv.content_ratings?.results || []).find((r) => r.iso_3166_1 === 'US')?.rating || '', (o) => o.mpaa);
+  const imdb = pickNfoValue(old, selected, 'ids', () => tv.external_ids?.imdb_id || '', (o) => o.imdb_id);
+  const tvdb = pickNfoValue(old, selected, 'ids', () => (tv.external_ids?.tvdb_id != null ? String(tv.external_ids.tvdb_id) : ''), (o) => o.tvdb_id);
+  const tmdbId = pickNfoValue(old, selected, 'ids', () => String(tv.id), (o) => o.tmdb_id);
+  const countries = pickNfoValue(old, selected, 'countries', () => (tv.production_countries || []).map((c) => c.name), (o) => o.countries);
+  const status = pickNfoValue(old, selected, 'status', () => tv.status || '', (o) => o.status);
+  const premiered = pickNfoValue(old, selected, 'year', () => tv.first_air_date || '', (o) => o.premiered);
+  const genres = pickNfoValue(old, selected, 'genres', () => translateGenres((tv.genres || []).map((x) => x.name), genreMap), (o) => o.genres);
+  const studios = pickNfoValue(
+    old,
+    selected,
+    'companies',
+    () => [...(tv.networks || []).map((s) => s.name), ...(tv.production_companies || []).map((s) => s.name)],
+    (o) => o.studios,
+  );
+  const watched = old ? old.watched !== 0 : false;
+  const playCount = old ? old.play_count : 0;
   const lines: string[] = [];
   lines.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   lines.push('<!--created by myMediaManager - TMDB-->');

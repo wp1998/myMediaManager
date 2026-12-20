@@ -71,7 +71,7 @@ export interface ManageConfig {
   dir?: string;
   uploadPath?: string;
   uploadName?: string;
-  /** 重选刮削指定内容：basic / credits / poster / fanart / seasonPosters */
+  /** 重选刮削指定内容：元数据字段（title/year/rating/...）、credits、poster、fanart、seasonPosters；兼容旧值 basic */
   parts?: unknown;
 }
 
@@ -108,27 +108,40 @@ function uniqueNames(list: Array<{ name?: string | null }> | null | undefined): 
   return out;
 }
 
-const RESCRAPE_PARTS_MOVIE = ['basic', 'credits', 'poster', 'fanart'] as const;
-const RESCRAPE_PARTS_TV = ['basic', 'credits', 'poster', 'fanart', 'seasonPosters'] as const;
-type RescrapePart = (typeof RESCRAPE_PARTS_TV)[number];
+const RESCRAPE_META_MOVIE = ['title', 'year', 'rating', 'plot', 'tagline', 'runtime', 'genres', 'countries', 'companies', 'status', 'ids'] as const;
+const RESCRAPE_META_TV = ['title', 'year', 'rating', 'plot', 'tagline', 'mpaa', 'genres', 'countries', 'companies', 'status', 'ids'] as const;
+const RESCRAPE_PARTS_MOVIE = [...RESCRAPE_META_MOVIE, 'credits', 'poster', 'fanart'] as const;
+const RESCRAPE_PARTS_TV = [...RESCRAPE_META_TV, 'credits', 'poster', 'fanart', 'seasonPosters'] as const;
+type RescrapePartMovie = (typeof RESCRAPE_PARTS_MOVIE)[number];
+type RescrapePartTv = (typeof RESCRAPE_PARTS_TV)[number];
+type RescrapePart = RescrapePartMovie | RescrapePartTv;
 
 function resolveRescrapeParts(raw: unknown, mediaType: 'movie' | 'tv'): Set<RescrapePart> {
-  const applicable: RescrapePart[] = mediaType === 'tv' ? [...RESCRAPE_PARTS_TV] : [...RESCRAPE_PARTS_MOVIE];
-  if (raw === undefined || raw === null) return new Set(applicable);
+  const applicable: string[] = mediaType === 'tv' ? [...RESCRAPE_PARTS_TV] : [...RESCRAPE_PARTS_MOVIE];
+  const metaFields: readonly string[] = mediaType === 'tv' ? RESCRAPE_META_TV : RESCRAPE_META_MOVIE;
+  if (raw === undefined || raw === null) return new Set(applicable as RescrapePart[]);
   if (!Array.isArray(raw)) throw new ManageError('parts 必须是数组', 'bad_parts');
-  const chosen = new Set<RescrapePart>();
+  const chosen = new Set<string>();
   for (const item of raw) {
     if (typeof item !== 'string') continue;
     const v = item.trim();
-    if ((applicable as string[]).includes(v)) chosen.add(v as RescrapePart);
+    if (!v) continue;
+    if (v === 'basic') {
+      // 兼容旧调用：basic 等价于全部元数据字段
+      for (const m of metaFields) chosen.add(m);
+    } else if (applicable.includes(v)) {
+      chosen.add(v);
+    }
   }
   if (chosen.size === 0) throw new ManageError('请至少选择一项要刮削的内容', 'bad_parts');
   const ordered = new Set<RescrapePart>();
   for (const p of applicable) {
-    if (chosen.has(p)) ordered.add(p);
+    if (chosen.has(p)) ordered.add(p as RescrapePart);
   }
   return ordered;
 }
+
+const RESCRAPE_IMAGE_PARTS = new Set(['poster', 'fanart', 'seasonPosters']);
 
 function extractNfoPosterUrl(xml: string): string {
   const m = /<thumb[^>]*\baspect=["']poster["'][^>]*>([\s\S]*?)<\/thumb>/i.exec(xml);
@@ -2395,7 +2408,7 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
   const genreMap = loadGenreMap(db.raw);
   const mediaType: 'movie' | 'tv' = row.type === 'tv' ? 'tv' : 'movie';
   const parts = resolveRescrapeParts(cfg.parts, mediaType);
-  const writeNfo = parts.has('basic') || parts.has('credits');
+  const writeNfo = Array.from(parts).some((p) => !RESCRAPE_IMAGE_PARTS.has(p));
   const nfoPathCheck = row.nfo_path ? path.resolve(String(row.nfo_path)) : '';
   const imagesToDownload: Array<{ name: string; url: string }> = [];
   const missingImages: string[] = [];
@@ -2438,7 +2451,7 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
       }
     }
     const details = await tmdb.getMovie(tmdbId);
-    if (parts.has('basic')) {
+    if (parts.has('companies')) {
       companyData = { productionCompanies: uniqueNames(details.production_companies), networks: [] };
     }
     const newPosterUrl = details.poster_path ? tmdbImageUrl('w500', details.poster_path) : '';
@@ -2453,9 +2466,8 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
         probed = null;
       }
       xml = buildMovieNfo(details, posterUrl, fanartUrl, probed, genreMap, {
-        preserveBasic: parts.has('basic') ? null : oldParsed,
-        preserveCredits: parts.has('credits') ? null : oldParsed,
-        preserveWatched: oldParsed,
+        oldNfo: oldParsed,
+        selectedFields: parts,
       });
       expectedRoot = 'movie';
       if (oldXml) {
@@ -2497,7 +2509,7 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
       }
     }
     const details = await tmdb.getTv(tmdbId);
-    if (parts.has('basic')) {
+    if (parts.has('companies')) {
       companyData = { productionCompanies: uniqueNames(details.production_companies), networks: uniqueNames(details.networks) };
     }
     const newPosterUrl = details.poster_path ? tmdbImageUrl('w500', details.poster_path) : '';
@@ -2506,9 +2518,8 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
     const fanartUrl = parts.has('fanart') && newFanartUrl ? newFanartUrl : extractNfoFanartUrl(oldXml);
     if (writeNfo) {
       xml = buildTvShowNfo(details, posterUrl, fanartUrl, genreMap, {
-        preserveBasic: parts.has('basic') ? null : oldParsed,
-        preserveCredits: parts.has('credits') ? null : oldParsed,
-        preserveWatched: oldParsed,
+        oldNfo: oldParsed,
+        selectedFields: parts,
       });
       expectedRoot = 'tvshow';
       if (oldXml) {
@@ -2596,7 +2607,7 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
     if (e instanceof ManageError) throw e;
     throw new ManageError('重选刮削写入失败：' + errMsg(e), 'write_failed');
   }
-  if (parts.has('basic')) updateItemCompaniesById(db, row.id, companyData.productionCompanies, companyData.networks);
+  if (parts.has('companies')) updateItemCompaniesById(db, row.id, companyData.productionCompanies, companyData.networks);
   return {
     ok: true,
     action: 'item_rescrape',
@@ -2610,7 +2621,7 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
     updatedParts: Array.from(parts),
     missingImages,
     images: { downloaded, failed },
-    ...(parts.has('basic') ? { productionCompanies: companyData.productionCompanies, networks: companyData.networks } : {}),
+    ...(parts.has('companies') ? { productionCompanies: companyData.productionCompanies, networks: companyData.networks } : {}),
   };
 }
 

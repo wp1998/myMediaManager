@@ -1295,3 +1295,24 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
   - `npm run build` 通过；部署后 `npm run verify` 37 项通过 / 0 失败。
   - 线上真实浏览器只读检查电影与电视剧详情页弹窗：电影 4 项、电视剧 5 项（含季海报），默认全选并可全选/取消/单项切换，空选时提交禁用并提示「请至少选择一项刮削内容」，选中后底部提示列出待更新内容，取消关闭正常，控制台 0 报错；未点击提交、未写真实媒体。
 
+---
+
+## 53. 重选刮削按字段拆分（2026-12-20）
+
+- 目标：把原「基本信息」整组拆分为可独立勾选的字段，支持只更新评分等单个字段；本次仅针对电影/电视剧详情页的「重选刮削」，不改分集「削刮单集」弹窗。
+- 字段清单（`parts`）：
+  - 元数据字段：`title` 标题（片名/剧名、原名、排序标题）、`year` 年份与首映（年份、首映/首播日期）、`rating` 评分（TMDB 评分与票数）、`plot` 剧情简介（`plot`/`outline`）、`tagline` 标语、`runtime` 时长（仅电影）、`mpaa` 分级（仅电视剧）、`genres` 类型、`countries` 国家/地区、`companies` 制作公司 / 播放平台、`status` 状态、`ids` 外部 ID（TMDB / IMDb / TVDB）。
+  - 演职人员与图片：`credits` 演职人员、`poster` 海报、`fanart` 同人画、`seasonPosters` 季海报（仅电视剧）。
+  - 兼容：不传 `parts` 或传 null 仍按全选处理；旧值 `basic` 展开为当前媒体类型的全部元数据字段；空选、非数组、无效项组合或传不适用于当前媒体类型的字段（如电影 `mpaa`/`seasonPosters`、电视剧 `runtime`）返回 `bad_parts`（与有效项同时出现时忽略无效项）。
+- 前端（`src/ManageDialogs.tsx`、`src/styles.css`）：
+  - 电影 14 项、电视剧 15 项（多「分级」与「季海报」）；弹窗内分「元数据字段」与「演职人员与图片」两组展示，默认全选，全选框支持 indeterminate；空选禁用提交并提示「请至少选择一项刮削内容」。
+  - 底部提示按所选内容生成（全选显示「全部内容（N 项）」，仅选评分显示「评分」）；提交结果根据 `updatedParts` 显示「已更新：…」，并保留 NFO 重写/备份、图片下载/失败/缺失信息。
+- 引擎（`engine/nfo.ts`、`engine/manage.ts`）：
+  - `NfoBuildOptions` 改为 `oldNfo` + `selectedFields`：`pickNfoValue` 仅对选中字段使用 TMDB 新值，未选字段沿用旧 NFO 值；`credits` 未选时保留旧演员/导演/编剧；`watched`/`playcount`、旧 `<thumb>`/`<fanart>` URL 与 `<fileinfo>` 始终保留。旧 NFO 不存在或无效时回退为完整生成。
+  - 仅选图片时不写 NFO、不备份 NFO、不探测视频；选中任一元数据字段或 `credits` 时重写并备份 NFO。仅选 `companies` 时更新数据库 `production_companies`/`networks` 并回传字段；仅选 `ids` 时由 PHP 触发电影系列刷新；其余组合不额外刷新系列。
+  - 刷新仍只定向重扫当前影视目录；因 NFO 中未选字段保持旧值，数据库刷新后未选字段不变（电视剧制作公司/平台仍由既有逻辑保留）。
+- 验证（2026-12-20）：
+  - 本地临时夹具 + mock TMDB **117 项断言全部通过**：电影仅评分（新评分/票数，旧标题/年份/简介/标语/时长/类型/国家/公司/状态/ID/演职人员/图片 URL、watched/fileinfo 全部保留，备份仅 NFO，刷新后 DB 仅评分变化且公司不变）、电影全选/旧 `basic` 兼容、仅 `ids`、仅 `companies`、仅 `title+year`、仅 `credits`、仅海报、无旧 NFO 回退、非法参数；电视剧仅评分、仅 `mpaa`、旧 `basic` 兼容、全选、仅季海报、`basic+poster` 组合、非法 `runtime`。
+  - `npm run build` 通过；部署后 `npm run verify` **37 项通过 / 0 失败**。
+  - 线上真实浏览器只读检查：电影弹窗 14 项（11 元数据 + 3 演职/图片）、电视剧弹窗 15 项（多分级/季海报）；默认全选、空选禁用并提示、仅选「评分」时全选半选且底部显示「将按「…」更新：评分」，取消关闭正常，控制台 0 报错；未点击提交、未写真实媒体。
+
