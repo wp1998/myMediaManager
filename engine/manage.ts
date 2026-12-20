@@ -73,6 +73,8 @@ export interface ManageConfig {
   uploadName?: string;
   /** 重选刮削指定内容：元数据字段（title/year/rating/...）、credits、poster、fanart、seasonPosters；兼容旧值 basic */
   parts?: unknown;
+  /** 待整理刮削时，同 TMDB 已在库仍要作为单独条目继续（需前端明确确认后传 true） */
+  allowExisting?: boolean;
 }
 
 export interface ManageResult {
@@ -947,6 +949,15 @@ async function handleRename(cfg: ManageConfig, db: AppDb): Promise<ManageResult>
   };
 }
 
+interface ExistingLibraryItem {
+  id: string;
+  title: string | null;
+  year: number | null;
+  folder_path: string;
+  resolution: string | null;
+  state: string | null;
+}
+
 interface TmdbCandidate {
   id: number;
   title: string;
@@ -956,6 +967,8 @@ interface TmdbCandidate {
   vote_average: number | null;
   poster_path: string | null;
   score?: number;
+  in_library?: boolean;
+  existing_items?: ExistingLibraryItem[];
 }
 
 function normalizeMatchText(v: string): string {
@@ -1015,6 +1028,77 @@ function searchQueryAndYear(cfg: ManageConfig, row: PendingRow): { query: string
             : row.title || '',
         ).trim();
   return { query: q, year };
+}
+
+function sameFsPath(a: string, b: string): boolean {
+  const na = path.resolve(String(a || '')).replace(/[\\/]+$/, '').toLowerCase();
+  const nb = path.resolve(String(b || '')).replace(/[\\/]+$/, '').toLowerCase();
+  return na !== '' && na === nb;
+}
+
+/** 待整理项自身已对应的库内目录（避免把自身标成重复）；单集取所属电视剧目录 */
+async function pendingOwnLibraryDir(cfg: ManageConfig, row: PendingRow): Promise<string> {
+  const guessed = String(row.guessed_type || '');
+  const raw = String(row.source_path || '').trim();
+  if (!raw) return '';
+  try {
+    const real = await fs.realpath(raw);
+    if (guessed === 'episode') {
+      const tvRaw = String(cfg.roots?.tv || '').trim();
+      if (!tvRaw) return '';
+      let tvReal = tvRaw;
+      try {
+        tvReal = await fs.realpath(tvRaw);
+      } catch {
+        // 根目录不可解析时按原路径比较
+      }
+      const rel = path.relative(tvReal, real);
+      if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) return '';
+      const segs = rel.split(path.sep).filter(Boolean);
+      return segs.length >= 2 ? path.join(tvReal, segs[0]) : '';
+    }
+    if (guessed === 'movie' || guessed === 'tv') return real;
+  } catch {
+    // 路径不存在等情况下退化为不排除
+  }
+  return '';
+}
+
+function findExistingLibraryItems(
+  db: AppDb,
+  mediaType: 'movie' | 'tv',
+  tmdbId: number | string,
+  excludePath = '',
+): ExistingLibraryItem[] {
+  const tid = String(tmdbId ?? '').trim();
+  if (!/^\d+$/.test(tid)) return [];
+  const rows = db.raw
+    .prepare(
+      "SELECT id, title, year, folder_path, resolution, state FROM items WHERE type = ? AND TRIM(COALESCE(tmdb_id, '')) = ? ORDER BY folder_path",
+    )
+    .all(mediaType, tid) as Array<{
+    id: string;
+    title: string | null;
+    year: number | string | null;
+    folder_path: string | null;
+    resolution: string | null;
+    state: string | null;
+  }>;
+  const out: ExistingLibraryItem[] = [];
+  for (const r of rows) {
+    const folderPath = String(r.folder_path || '').trim();
+    if (!folderPath) continue;
+    if (excludePath && sameFsPath(folderPath, excludePath)) continue;
+    out.push({
+      id: r.id,
+      title: r.title,
+      year: r.year != null && Number.isFinite(Number(r.year)) ? Number(r.year) : null,
+      folder_path: folderPath,
+      resolution: r.resolution || null,
+      state: r.state || null,
+    });
+  }
+  return out;
 }
 
 async function searchTmdb(
@@ -1225,6 +1309,13 @@ async function handleTmdbSearch(cfg: ManageConfig, db: AppDb): Promise<ManageRes
   if (!query) throw new ManageError('搜索关键词为空', 'bad_query');
   const pendingYear = row.year != null ? Number(row.year) : null;
   const candidates = await searchTmdb(tmdb, mediaType, query, pendingYear != null ? pendingYear : year, pendingYear);
+  // 标出同 TMDB 已入库的候选（排除待整理项自身目录/所属剧），供前端提示并阻止误刮
+  const ownDir = await pendingOwnLibraryDir(cfg, row);
+  for (const c of candidates) {
+    const existing = findExistingLibraryItems(db, mediaType, c.id, ownDir);
+    c.in_library = existing.length > 0;
+    if (existing.length > 0) c.existing_items = existing;
+  }
   return { ok: true, action: 'tmdb_search', mediaType, query, year, candidates };
 }
 
@@ -1840,6 +1931,17 @@ async function handleScrapeRename(cfg: ManageConfig, db: AppDb): Promise<ManageR
   if (rp.kind !== 'dir') throw new ManageError('仅支持对待整理影视目录执行刮削', 'not_dir');
   const dir = rp.path;
   const originalDirName = path.basename(dir);
+  // 同 TMDB 已入库时默认阻止（排除待整理项自身目录）；需显式传入 allowExisting: true 才能作为单独条目继续
+  const existingLibraryItems = findExistingLibraryItems(db, guessed === 'tv' ? 'tv' : 'movie', tmdbId, dir);
+  if (existingLibraryItems.length > 0 && cfg.allowExisting !== true) {
+    const first = existingLibraryItems[0];
+    const label = (first.title || 'TMDB ' + tmdbId) + (first.year ? ' (' + first.year + ')' : '');
+    const extra = existingLibraryItems.length > 1 ? ' 等 ' + existingLibraryItems.length + ' 条' : '';
+    throw new ManageError(
+      '该 TMDB 已在库中：' + label + '（目录：' + first.folder_path + extra + '），如仍要作为单独条目刮削请明确确认',
+      'already_in_library',
+    );
+  }
   const renames: Array<{ from: string; to: string }> = [];
   let newDirName = originalDirName;
   let tmdbSummary: { id: number; title: string; originalTitle: string; year: number | null; mediaType: 'movie' | 'tv' };

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { apiGet, apiPost, apiUpload, imageUrl, useFetch } from './api';
+import { ApiError, apiGet, apiPost, apiUpload, imageUrl, useFetch } from './api';
 import { EmptyState, ErrorBox, Loading, episodeCode, formatRating, formatSize } from './components';
 import { FileTypeIcon, FolderTypeIcon } from './DetailShared';
 import type {
@@ -368,6 +368,8 @@ export function ScrapeDialog({
   const [searched, setSearched] = useState(false);
   const [candidates, setCandidates] = useState<TmdbCandidate[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [allowExisting, setAllowExisting] = useState(false);
+  const [serverDupMessage, setServerDupMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const started = useRef(false);
@@ -400,6 +402,8 @@ export function ScrapeDialog({
       setSearched(false);
       setCandidates([]);
       setSelectedId(null);
+      setAllowExisting(false);
+      setServerDupMessage('');
       try {
         const r = await apiGet<TmdbSearchData>('manage.php', {
           action: 'tmdb_search',
@@ -428,13 +432,21 @@ export function ScrapeDialog({
   }, []);
 
   const selected = candidates.find((c) => c.id === selectedId) || null;
+  const existingItems = selected?.existing_items || [];
+  const isExisting = existingItems.length > 0 || selected?.in_library === true;
+  const needsExistingConfirm = isExisting || serverDupMessage !== '';
 
   async function confirmScrape(): Promise<void> {
-    if (!selected || busy) return;
+    if (!selected || busy || (needsExistingConfirm && !allowExisting)) return;
     setBusy(true);
     setError('');
     try {
-      const r = await apiPost<ManageResult>('manage.php', { action: 'scrape_rename', id: item.id, tmdbId: selected.id });
+      const r = await apiPost<ManageResult>('manage.php', {
+        action: 'scrape_rename',
+        id: item.id,
+        tmdbId: selected.id,
+        ...(needsExistingConfirm && allowExisting ? { allowExisting: true } : {}),
+      });
       const info = r.tmdb;
       const tvCaseLabel = typeof r.tvCaseLabel === 'string' && r.tvCaseLabel ? '（' + r.tvCaseLabel + '）' : '';
       const parts = ['已刮削并重命名' + tvCaseLabel + (info ? '：' + info.title + (info.year ? ' (' + info.year + ')' : '') : '')];
@@ -445,7 +457,12 @@ export function ScrapeDialog({
       if (imgs.length > 0) parts.push('已下载图片 ' + imgs.length + ' 张');
       onDone(parts.join('，'));
     } catch (e) {
-      setError(msg(e));
+      if (e instanceof ApiError && e.code === 'already_in_library') {
+        setAllowExisting(false);
+        setServerDupMessage(e.message);
+      } else {
+        setError(msg(e));
+      }
       setBusy(false);
     }
   }
@@ -495,13 +512,22 @@ export function ScrapeDialog({
                 type="button"
                 key={c.id}
                 className={'scrape-result' + (c.id === selectedId ? ' active' : '')}
-                onClick={() => setSelectedId(c.id)}
+                onClick={() => {
+                  setSelectedId(c.id);
+                  setAllowExisting(false);
+                  setServerDupMessage('');
+                }}
                 role="option"
                 aria-selected={c.id === selectedId}
                 disabled={busy}
               >
                 <span className="scrape-result-title">
-                  {c.title}
+                  <span className="scrape-result-name">
+                    <span>{c.title}</span>
+                    {c.in_library || (c.existing_items && c.existing_items.length > 0) ? (
+                      <span className="scrape-inlib-badge">已入库</span>
+                    ) : null}
+                  </span>
                   {c.original_title && c.original_title !== c.title ? <small>{c.original_title}</small> : null}
                 </span>
                 <span>{c.year || '—'}</span>
@@ -539,6 +565,23 @@ export function ScrapeDialog({
                       <span className="rating-text">★ {formatRating(selected.vote_average)}</span>
                     ) : null}
                   </div>
+                  {isExisting ? (
+                    <div className="warn-box scrape-existing-box">
+                      <strong>该 TMDB 已在库中</strong>
+                      {existingItems.length > 0 ? (
+                        <ul className="scrape-existing-list">
+                          {existingItems.map((it) => (
+                            <li key={it.id}>
+                              {(it.title || '未命名') + (it.year ? ' (' + it.year + ')' : '')}
+                              <span className="scrape-existing-path">{it.folder_path}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div>库内已有相同 TMDB ID 的条目，请重新搜索确认详情。</div>
+                      )}
+                    </div>
+                  ) : null}
                   <p className="scrape-overview">{selected.overview || '暂无简介。'}</p>
                 </div>
               </>
@@ -549,16 +592,41 @@ export function ScrapeDialog({
         </div>
       ) : null}
 
+      {needsExistingConfirm ? (
+        <div className="warn-box scrape-existing-confirm">
+          {serverDupMessage && !isExisting ? <div>{serverDupMessage}</div> : null}
+          <label>
+            <input
+              type="checkbox"
+              checked={allowExisting}
+              onChange={(e) => setAllowExisting(e.target.checked)}
+              disabled={busy}
+            />
+            <span>我已知晓该影视已在库中，仍要作为单独条目刮削</span>
+          </label>
+          <div className="hint">继续后不会覆盖已有目录；若目标目录同名，仍会被文件系统冲突保护阻止。</div>
+        </div>
+      ) : null}
+
       <div className="modal-foot">
         <span className="hint">
           {selected
-            ? '将按「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」元数据刮削并自动重命名'
+            ? needsExistingConfirm
+              ? allowExisting
+                ? '将作为单独条目刮削并重命名：「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」'
+                : '该 TMDB 已在库中，请先勾选确认后再继续'
+              : '将按「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」元数据刮削并自动重命名'
             : '请搜索并选择目标影视'}
         </span>
         <div className="modal-buttons">
           <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
-          <button type="button" className="btn primary" onClick={() => void confirmScrape()} disabled={!selected || busy || searching}>
-            {busy ? '正在刮削并重命名...' : '刮削并重命名'}
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => void confirmScrape()}
+            disabled={!selected || busy || searching || (needsExistingConfirm && !allowExisting)}
+          >
+            {busy ? '正在刮削并重命名...' : needsExistingConfirm ? '仍要单独整理' : '刮削并重命名'}
           </button>
         </div>
       </div>

@@ -682,6 +682,15 @@ export interface ImageCandidatesData {
   code?: string;
 }
 
+export interface ExistingLibraryItem {
+  id: string;
+  title: string | null;
+  year: number | null;
+  folder_path: string;
+  resolution?: string | null;
+  state?: string | null;
+}
+
 export interface TmdbCandidate {
   id: number;
   title: string;
@@ -691,6 +700,8 @@ export interface TmdbCandidate {
   vote_average?: number | null;
   poster_path?: string | null;
   score?: number;
+  in_library?: boolean;
+  existing_items?: ExistingLibraryItem[];
 }
 
 export interface TmdbSearchData {

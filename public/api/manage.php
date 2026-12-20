@@ -103,6 +103,9 @@ if ($method === 'GET') {
     if (isset($body['tmdbId']) && is_numeric($body['tmdbId'])) {
         $cfg['tmdbId'] = (int)$body['tmdbId'];
     }
+    if (isset($body['allowExisting']) && $body['allowExisting'] === true) {
+        $cfg['allowExisting'] = true;
+    }
     if (array_key_exists('renames', $body)) {
         if (!is_array($body['renames'])) {
             json_error('renames 必须是数组', 400, 'bad_request');

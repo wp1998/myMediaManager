@@ -1341,3 +1341,23 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
   - 线上实测两次扫描：`scan_20261220_135521_85192c` 首次全量回填耗时 159.7s（2179 电影 / 311 电视剧 / 10154 集 / 待整理 4 / 异常 0 / 类型 21 / FTS 12644，未变动跳过 0）；`scan_20261220_135804_2e2fbe` 二次增量耗时 3.2s，未变动跳过电影 2179、电视剧 311 部，其余计数完全一致。
   - 真实浏览器仪表盘显示「未变动跳过 2179」「未变动跳过 311 部」、耗时 3 秒，控制台 0 报错。
 
+---
+
+## 55. 待整理刮削标出并阻止同 TMDB 已入库（2026-12-20）
+
+- 目标：待整理项（电影/电视剧目录）刮削时，对同 TMDB ID 已在库的候选只标出并默认阻止误刮；用户明确确认后才允许继续作为单独条目刮削，不做多版本询问，不改「重建 NFO」弹窗与扫描去重。
+- 后端（`engine/manage.ts`）：
+  - 新增 `ExistingLibraryItem`（`id/title/year/folder_path/resolution/state`）、`sameFsPath`、`pendingOwnLibraryDir`、`findExistingLibraryItems`；按 `type` + `TRIM(COALESCE(tmdb_id,''))` 匹配 `items`。
+  - `handleTmdbSearch` 待整理分支为每个候选附加 `in_library`；命中时附带 `existing_items`。排除待整理项自身目录（电影/电视剧真实目录，单集按电视剧根目录下首段所属剧目录），避免把自身或所属剧误标为重复。
+  - `handleScrapeRename` 在取得待整理目录后、刮削/重命名/NFO/图片之前检查重复：电影/电视剧目录命中且未显式传 `allowExisting: true` 时抛出 `already_in_library`，提示包含已有条目标题、年份、目录及条数；抛出前不产生任何文件或数据库改动。单集待整理不走重复拦截，保留原有 `tmdb_mismatch` 与新增季/集逻辑。
+  - 显式 `allowExisting: true` 仅跳过重复拦截，仍保留同父目录同名 `target_exists` 文件系统冲突保护，不覆盖已有目录。
+- PHP（`public/api/manage.php`）：POST 仅当 `allowExisting === true`（严格布尔）时透传至引擎配置，其余值不生效。
+- 前端（`src/types.ts`、`src/ManageDialogs.tsx`、`src/styles.css`）：
+  - 搜索结果行显示「已入库」徽标；预览区显示已有条目标题、年份、目录列表警告。
+  - 警告框提供默认未勾选的确认复选框「我已知晓该影视已在库中，仍要作为单独条目刮削」；未勾选时禁用提交并改按钮为「仍要单独整理」，勾选后 POST 附带 `allowExisting: true`。
+  - 切换候选或重新搜索重置勾选与警告；若搜索后库内新增同 TMDB 条目导致后端返回 `already_in_library`，前端显示服务端消息并转为确认状态，允许勾选确认后重试。
+- 验证（2026-12-20）：
+  - 本地临时夹具 + mock TMDB 全部断言通过：已入库电影/电视剧候选带 `in_library`/`existing_items`；未入库候选不标记；仅自身目录或单集所属剧不误标/不拦截；无确认时 `already_in_library` 且磁盘目录、待整理目录内文件、`items`/`pending_items`/`operations` 均无变化；非布尔 `allowExisting` 仍阻止；确认后允许刮削且不覆盖已有目录，同名目录仍被 `target_exists` 阻止；单集待整理正常重命名并写 NFO。
+  - `npm run build` 通过；部署后 `npm run verify` **37 项通过 / 0 失败**。
+  - 真实浏览器待整理页「刮削电影」搜索已入库影片：《生化危机6：终章》候选显示「已入库」徽标与已有目录警告，确认框默认未勾选、提交按钮禁用；切换候选/重新搜索后重置；勾选后按钮启用；全程未提交、未写真实媒体，控制台 0 报错。
+
