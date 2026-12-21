@@ -930,6 +930,76 @@ if ($action === 'pending') {
     );
     $stmt->execute($args);
     $items = $stmt->fetchAll();
+
+    // 分集待整理分组：同剧同季且该季尚无已整理分集时视为「整季待整理」，前端合并为一行
+    $tvRows = $db->query("SELECT id, title, year, folder_path FROM items WHERE type = 'tv'")->fetchAll();
+    $showByDir = [];
+    foreach ($tvRows as $tvRow) {
+        $dirKey = rtrim(str_replace('\\', '/', (string)($tvRow['folder_path'] ?? '')), '/');
+        if ($dirKey !== '') $showByDir[$dirKey] = $tvRow;
+    }
+    $okCounts = [];
+    foreach ($db->query("SELECT show_id, season, COUNT(*) AS c FROM episodes WHERE state = 'ok' AND season IS NOT NULL GROUP BY show_id, season") as $r) {
+        $okCounts[(string)$r['show_id']][(int)$r['season']] = (int)$r['c'];
+    }
+    $episodeContext = static function (array $prow) use ($showByDir, $okCounts): array {
+        $norm = rtrim(str_replace('\\', '/', (string)($prow['source_path'] ?? '')), '/');
+        $parent = preg_replace('#/[^/]+$#', '', $norm);
+        if (!is_string($parent)) $parent = $norm;
+        $parentName = basename($parent);
+        $seasonDir = preg_match('/^(?:season|s)\s*(\d{1,2})$/i', $parentName) ? $parent : null;
+        $showDir = $seasonDir !== null ? preg_replace('#/[^/]+$#', '', $seasonDir) : $parent;
+        if (!is_string($showDir)) $showDir = $parent;
+        $season = isset($prow['season']) && $prow['season'] !== null ? (int)$prow['season'] : null;
+        if ($season === null && $seasonDir !== null && preg_match('/^(?:season|s)\s*(\d{1,2})$/i', $parentName, $m)) {
+            $season = (int)$m[1];
+        }
+        if ($season === null && preg_match('/(?:^|[^a-z0-9])s(\d{1,2})e\d{1,3}/i', basename($norm), $m)) {
+            $season = (int)$m[1];
+        }
+        $show = $showByDir[$showDir] ?? null;
+        $showId = $show ? (string)$show['id'] : '';
+        $okCount = ($showId !== '' && $season !== null && isset($okCounts[$showId][$season])) ? (int)$okCounts[$showId][$season] : 0;
+        $newSeason = $season !== null && $okCount === 0;
+        return [
+            'show_dir' => $showDir,
+            'show_title' => $show ? (string)($show['title'] ?? '') : (string)($prow['show_hint'] ?? ''),
+            'show_year' => $show && $show['year'] !== null ? (int)$show['year'] : (isset($prow['year']) && $prow['year'] !== null ? (int)$prow['year'] : null),
+            'season' => $season,
+            'season_dir' => $seasonDir,
+            'season_ok_count' => $okCount,
+            'new_season' => $newSeason,
+            'group_key' => $season !== null ? $showDir . '|' . $season : null,
+        ];
+    };
+    $allPendingEpisodes = $db->query(
+        "SELECT id, source_path, title, year, season, episode, show_hint
+         FROM pending_items WHERE guessed_type = 'episode' AND status IN ('pending','anomaly') ORDER BY source_path ASC"
+    )->fetchAll();
+    $groupCounts = [];
+    $groupMembers = [];
+    foreach ($allPendingEpisodes as $erow) {
+        $ctx = $episodeContext($erow);
+        if ($ctx['group_key'] === null) continue;
+        $gk = $ctx['group_key'];
+        $groupCounts[$gk] = ($groupCounts[$gk] ?? 0) + 1;
+        $groupMembers[$gk][] = [
+            'id' => (int)$erow['id'],
+            'season' => $erow['season'] !== null ? (int)$erow['season'] : $ctx['season'],
+            'episode' => $erow['episode'] !== null ? (int)$erow['episode'] : null,
+            'title' => $erow['title'] !== null ? (string)$erow['title'] : '',
+            'source_path' => (string)$erow['source_path'],
+        ];
+    }
+    foreach ($groupMembers as &$members) {
+        usort($members, static function ($a, $b) {
+            return (($a['season'] ?? 0) <=> ($b['season'] ?? 0))
+                ?: (($a['episode'] ?? 0) <=> ($b['episode'] ?? 0))
+                ?: strcmp((string)$a['source_path'], (string)$b['source_path']);
+        });
+    }
+    unset($members);
+
     foreach ($items as &$prow) {
         $sp = isset($prow['source_path']) ? (string)$prow['source_path'] : '';
         if ($sp !== '' && @is_dir($sp)) {
@@ -938,6 +1008,20 @@ if ($action === 'pending') {
             $prow['kind'] = 'file';
         } else {
             $prow['kind'] = 'missing';
+        }
+        if (($prow['guessed_type'] ?? '') === 'episode') {
+            $ctx = $episodeContext($prow);
+            $gk = $ctx['group_key'];
+            $prow['tv_show_dir'] = $ctx['show_dir'];
+            $prow['tv_show_title'] = $ctx['show_title'];
+            $prow['tv_show_year'] = $ctx['show_year'];
+            $prow['tv_season'] = $ctx['season'];
+            $prow['tv_season_dir'] = $ctx['season_dir'];
+            $prow['tv_season_ok_count'] = $ctx['season_ok_count'];
+            $prow['tv_group_mode'] = $ctx['season'] === null ? 'episode' : ($ctx['new_season'] ? 'new_season' : 'existing_season');
+            $prow['tv_group_key'] = $gk;
+            $prow['tv_group_count'] = $gk !== null ? (int)($groupCounts[$gk] ?? 1) : 1;
+            $prow['tv_group_members'] = $gk !== null ? ($groupMembers[$gk] ?? []) : [];
         }
     }
     unset($prow);

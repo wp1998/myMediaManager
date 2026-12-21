@@ -1732,82 +1732,140 @@ async function handleScrapeEpisodePending(
   const stillUrlFor = (still: string | null | undefined): string => (still ? tmdbImageUrl('w780', still) : '');
 
   if (tvCase === 3) {
-    // case 3：已有季中新增单集 —— 只请求该集 TMDB 数据，只重命名/写入该集文件
-    const epData = await tmdb.getTvEpisode(tmdbId, season, episode);
-    let epTitle = String(epData.name || epData.original_name || '').trim();
-    const ext = path.extname(episodeFileName);
-    const oldStem = ext ? episodeFileName.slice(0, -ext.length) : episodeFileName;
-    if (!epTitle) {
-      try {
-        const parsedOld = parseEpisodeNfo(await fs.readFile(path.join(path.dirname(rp.path), oldStem + '.nfo'), 'utf8'));
-        if (parsedOld.ok) epTitle = parsedOld.title;
-      } catch {
-        // ignore
-      }
+    // case 3：已有季中缺失 NFO 的分集（含单集/同季多集）——
+    // 仅处理本季目录中缺失 NFO 的分集文件，已有分集 NFO/其他季/tvshow.nfo 均不修改
+    const seasonDir3 = path.dirname(rp.path);
+    const seasonDetails3 = await tmdb.getTvSeason(tmdbId, season);
+    const seasonEpisodes3 = new Map<number, import('./tmdb').TmdbTvSeasonEpisode>();
+    for (const e of seasonDetails3.episodes || []) {
+      if (typeof e.episode_number === 'number') seasonEpisodes3.set(e.episode_number, e);
     }
-    if (!epTitle) epTitle = titleFromEpisodeName(episodeFileName);
-    epTitle = epTitle ? safeNamePart(epTitle) : '';
-    const resMatch = /(?:^|[ .\-_])(\d{3,4}p)(?=[ .\-_]|$)/i.exec(oldStem) || /(?:^|[ .\-_])(\d{3,4}p)/i.exec(oldStem);
-    const resolution = resMatch ? resMatch[1].toLowerCase() : '';
-    const newStem = episodeStem(showTitle, season, episode, epTitle, resolution);
-    const dirAbs = path.dirname(rp.path);
-    let siblings: string[] = [];
+    let seasonFiles3: string[] = [];
     try {
-      siblings = (await fs.readdir(dirAbs, { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name);
+      seasonFiles3 = (await fs.readdir(seasonDir3, { withFileTypes: true }))
+        .filter((e) => e.isFile() && !isSkippedName(e.name))
+        .map((e) => e.name);
     } catch {
-      siblings = [];
+      seasonFiles3 = [];
     }
-    const oldStemLower = oldStem.toLowerCase();
-    for (const f of siblings) {
-      const fLower = f.toLowerCase();
-      if (f === episodeFileName) {
-        const target = newStem + ext;
-        if (target !== f) auxRenames.push({ from: f, to: target });
-      } else if (fLower.startsWith(oldStemLower) && (fLower.length === oldStemLower.length || fLower[oldStemLower.length] === '.' || fLower[oldStemLower.length] === '-')) {
-        const target = newStem + f.slice(oldStem.length);
-        if (target !== f) auxRenames.push({ from: f, to: target });
+    const hasValidEpisodeNfo = async (fileName: string): Promise<boolean> => {
+      const ext = path.extname(fileName);
+      const stem = ext ? fileName.slice(0, -ext.length) : fileName;
+      const nfoName = seasonFiles3.find((sf) => sf.toLowerCase() === (stem + '.nfo').toLowerCase());
+      if (!nfoName) return false;
+      try {
+        const parsed = parseEpisodeNfo(await fs.readFile(path.join(seasonDir3, nfoName), 'utf8'));
+        return parsed.ok;
+      } catch {
+        return false;
       }
+    };
+    const targetFiles3: string[] = [];
+    for (const f of seasonFiles3) {
+      if (!VIDEO_EXTS.has(path.extname(f).toLowerCase())) continue;
+      const code = parseEpisodeCodeFromName(f);
+      if (code.season != null && code.season !== season) continue;
+      if (f === episodeFileName || !(await hasValidEpisodeNfo(f))) targetFiles3.push(f);
     }
-    let renameResult: ManageResult | null = null;
-    if (auxRenames.length > 0) {
-      renameResult = await handleRename({ ...cfg, pendingId: row.id, dirName: undefined, renames: auxRenames, deletes: undefined, tmdbId }, db);
-      if (typeof renameResult.sourcePath === 'string') finalEpisodePath = renameResult.sourcePath;
+    if (targetFiles3.length === 0) throw new ManageError('没有可刮削的待整理分集', 'no_episode_files');
+    interface SeasonWriteTask3 {
+      oldFile: string;
+      newStem: string;
+      episode: number;
+      epData: import('./tmdb').TmdbTvSeasonEpisode | null;
+      epTitle: string;
     }
-    const finalDir = path.dirname(finalEpisodePath);
-    nfoPath = path.join(finalDir, newStem + '.nfo');
-    const nfoXml = buildEpisodeNfo({
-      showTitle: showTitleRaw,
-      season,
-      episode,
-      title: String(epData.name || epTitle || 'Episode ' + episode),
-      originalTitle: epData.original_name || undefined,
-      overview: epData.overview || '',
-      airDate: epData.air_date || undefined,
-      rating: epData.vote_average ?? null,
-      votes: epData.vote_count ?? null,
-      runtime: epData.runtime ?? null,
-      stillPath: epData.still_path || null,
+    const tasks3: SeasonWriteTask3[] = [];
+    for (const f of targetFiles3) {
+      const ext = path.extname(f);
+      const oldStem = f.slice(0, -ext.length);
+      const code = parseEpisodeCodeFromName(f);
+      const epNum = code.episode ?? (f === episodeFileName ? episode : null);
+      if (epNum == null) continue;
+      let epData = seasonEpisodes3.get(epNum) || null;
+      if (!epData) {
+        try {
+          epData = await tmdb.getTvEpisode(tmdbId, season, epNum);
+        } catch {
+          epData = null;
+        }
+      }
+      let epTitle = String(epData?.name || epData?.original_name || '').trim();
+      if (!epTitle) {
+        try {
+          const parsedOld = parseEpisodeNfo(await fs.readFile(path.join(seasonDir3, oldStem + '.nfo'), 'utf8'));
+          if (parsedOld.ok) epTitle = parsedOld.title;
+        } catch {
+          // ignore
+        }
+      }
+      if (!epTitle) epTitle = titleFromEpisodeName(f);
+      epTitle = epTitle ? safeNamePart(epTitle) : '';
+      const resMatch = /(?:^|[ .\-_])(\d{3,4}p)(?=[ .\-_]|$)/i.exec(oldStem) || /(?:^|[ .\-_])(\d{3,4}p)/i.exec(oldStem);
+      const resolution = resMatch ? resMatch[1].toLowerCase() : '';
+      const newStem = episodeStem(showTitle, season, epNum, epTitle, resolution);
+      const oldStemLower = oldStem.toLowerCase();
+      for (const sf of seasonFiles3) {
+        const fLower = sf.toLowerCase();
+        if (sf === f) {
+          const target = newStem + ext;
+          if (target !== sf) auxRenames.push({ from: sf, to: target });
+        } else if (fLower.startsWith(oldStemLower) && (fLower.length === oldStemLower.length || fLower[oldStemLower.length] === '.' || fLower[oldStemLower.length] === '-')) {
+          const target = newStem + sf.slice(oldStem.length);
+          if (target !== sf) auxRenames.push({ from: sf, to: target });
+        }
+      }
+      tasks3.push({ oldFile: f, newStem, episode: epNum, epData, epTitle });
+    }
+    if (tasks3.length === 0) throw new ManageError('没有可刮削的待整理分集', 'no_episode_files');
+    // 同季多集时去重重命名源（避免不同目标重复加入）
+    const seenRenameFrom = new Set<string>();
+    const renameList3 = auxRenames.filter((r) => {
+      if (seenRenameFrom.has(r.from)) return false;
+      seenRenameFrom.add(r.from);
+      return true;
     });
-    await writer.writeText(nfoPath, nfoXml);
-    if (epData.still_path && !(await hasEpisodeImage(finalDir, newStem))) {
-      const relImg = path.posix.join(path.basename(finalDir), newStem + '-thumb.jpg');
-      await writer.downloadImage(tmdb, stillUrlFor(epData.still_path), path.join(finalDir, newStem + '-thumb.jpg'), relImg);
+    let renameResult3: ManageResult | null = null;
+    if (renameList3.length > 0) {
+      renameResult3 = await handleRename({ ...cfg, pendingId: row.id, dirName: undefined, renames: renameList3, deletes: undefined, tmdbId }, db);
+    }
+    for (const task of tasks3) {
+      const epData = task.epData;
+      const nfoXml = buildEpisodeNfo({
+        showTitle: showTitleRaw,
+        season,
+        episode: task.episode,
+        title: String(epData?.name || task.epTitle || 'Episode ' + task.episode),
+        originalTitle: epData?.original_name || undefined,
+        overview: epData?.overview || '',
+        airDate: epData?.air_date || undefined,
+        rating: epData?.vote_average ?? null,
+        votes: epData?.vote_count ?? null,
+        runtime: epData?.runtime ?? null,
+        stillPath: epData?.still_path || null,
+      });
+      await writer.writeText(path.join(seasonDir3, task.newStem + '.nfo'), nfoXml);
+      if (epData?.still_path && !(await hasEpisodeImage(seasonDir3, task.newStem))) {
+        const relImg = path.posix.join(path.basename(seasonDir3), task.newStem + '-thumb.jpg');
+        await writer.downloadImage(tmdb, stillUrlFor(epData.still_path), path.join(seasonDir3, task.newStem + '-thumb.jpg'), relImg);
+      }
     }
     writer.finish();
     return {
       ok: true,
       action: 'scrape_rename',
       tvCase: 3,
-      tvCaseLabel: '已有电视剧新增单集（仅处理新增分集）',
-      operationId: renameResult?.operationId || null,
+      tvCaseLabel: '已有电视剧本季缺失分集（仅处理待整理 ' + tasks3.length + ' 集）',
+      operationId: renameResult3?.operationId || null,
       sourcePath: showDir,
       newRoot: showDir,
       dirName: path.basename(showDir),
       previousPath: row.source_path,
-      renamed: renameResult?.renamed || [],
+      renamed: renameResult3?.renamed || [],
       tmdb: tmdbSummary,
-      nfoRebuild: { ok: true, nfoPath, episodeNfo: true },
+      nfoRebuild: { ok: true, episodeNfos: writer.nfoPaths.length, existingShowNfo: true },
       episodeNfos: writer.nfoPaths,
+      handledEpisodes: tasks3.length,
       images: { downloaded: writer.downloaded },
     };
   }

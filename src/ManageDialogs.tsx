@@ -378,7 +378,13 @@ export function ScrapeDialog({
   onDone: (message: string) => void;
 }) {
   const mediaType = item.guessed_type === 'tv' || item.guessed_type === 'episode' ? 'tv' : 'movie';
-  const label = mediaType === 'tv' ? '刮削电视剧' : '刮削电影';
+  const isEpisode = item.guessed_type === 'episode';
+  const episodeSeason = item.tv_season ?? item.season;
+  const groupCount = Math.max(item.tv_group_count || 0, (item.tv_group_members || []).length, 1);
+  const isNewSeason = isEpisode && (item.tv_group_mode === 'new_season' || (item.tv_season_ok_count ?? 0) === 0);
+  const isSeasonGroup = isEpisode && !!item.tv_group_key && (isNewSeason || groupCount > 1);
+  const episodeShowTitle = item.tv_show_title || item.show_hint || '该剧';
+  const label = isNewSeason ? '刮削新季' : isSeasonGroup ? '刮削本季' : isEpisode ? '刮削本集' : mediaType === 'tv' ? '刮削电视剧' : '刮削电影';
   const pathSegs = String(item.source_path || '').split(/[\\/]/).filter(Boolean);
   const initialQuery = (() => {
     if (item.guessed_type === 'episode') {
@@ -404,6 +410,10 @@ export function ScrapeDialog({
     [item.id],
   );
   const subtitlePath = (() => {
+    if (isSeasonGroup) {
+      const dir = item.tv_season_dir || String(item.source_path || '').replace(/[\\/][^\\/]+$/, '');
+      if (dir) return dir;
+    }
     if (item.guessed_type === 'movie' && item.kind === 'dir') {
       const entries = inspect.data?.entries || [];
       const videos = entries
@@ -495,10 +505,22 @@ export function ScrapeDialog({
 
   return (
     <Modal title={label} subtitle={subtitlePath} onClose={onClose} wide bodyClass="scrape-modal-body">
-      <div className="hint">
-        根据目录名、片名或 IMDb ID（如 tt0068646）搜索 TMDB；选择目标后将按该影视元数据写入 NFO、下载海报/背景，并按命名规范自动重命名目录与视频文件（覆盖前自动备份）。
-        {mediaType === 'tv' ? ' 电视剧会自动区分：全新电视剧完整刮削；已有电视剧新增季仅处理新增季；已有季中新增集仅处理新增分集。' : ''}
-      </div>
+      {isSeasonGroup ? (
+        <div className="hint">
+          {isNewSeason
+            ? `将使用 TMDB 数据整理《${episodeShowTitle}》第 ${episodeSeason ?? '?'} 季共 ${groupCount} 集（整季待整理）；不会修改已入库的其他季与 tvshow.nfo，覆盖前自动备份。`
+            : `将使用 TMDB 数据仅整理《${episodeShowTitle}》第 ${episodeSeason ?? '?'} 季中待整理的 ${groupCount} 集（已有分集、其他季与 tvshow.nfo 保持不变），覆盖前自动备份。`}
+        </div>
+      ) : isEpisode ? (
+        <div className="hint">
+          仅处理当前单集 {episodeCode(item.season, item.episode)}，不改动同季其他分集；选择目标后将按 TMDB 元数据写入 NFO、下载剧照并自动重命名（覆盖前自动备份）。
+        </div>
+      ) : (
+        <div className="hint">
+          根据目录名、片名或 IMDb ID（如 tt0068646）搜索 TMDB；选择目标后将按该影视元数据写入 NFO、下载海报/背景，并按命名规范自动重命名目录与视频文件（覆盖前自动备份）。
+          {mediaType === 'tv' ? ' 全新电视剧会完整刮削。' : ''}
+        </div>
+      )}
       <form
         className="filter-form tmdb-search-form scrape-search-form"
         onSubmit={(e) => {
@@ -639,9 +661,19 @@ export function ScrapeDialog({
           {selected
             ? needsExistingConfirm
               ? allowExisting
-                ? '将作为单独条目刮削并重命名：「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」'
+                ? (isSeasonGroup
+                    ? (isNewSeason
+                        ? '将整理《' + episodeShowTitle + '》第 ' + (episodeSeason ?? '?') + ' 季共 ' + groupCount + ' 集'
+                        : '将整理《' + episodeShowTitle + '》第 ' + (episodeSeason ?? '?') + ' 季待整理的 ' + groupCount + ' 集')
+                    : isEpisode
+                      ? '将刮削当前单集并重命名'
+                      : '将作为单独条目刮削并重命名：「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」')
                 : '该 TMDB 已在库中，请先勾选确认后再继续'
-              : '将按「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」元数据刮削并自动重命名'
+              : isSeasonGroup
+                ? '将按「' + selected.title + '」元数据整理《' + episodeShowTitle + '》第 ' + (episodeSeason ?? '?') + ' 季' + (isNewSeason ? '共 ' : '待整理的 ') + groupCount + ' 集'
+                : isEpisode
+                  ? '将按「' + selected.title + '」元数据刮削并重命名当前单集'
+                  : '将按「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」元数据刮削并自动重命名'
             : '请搜索并选择目标影视'}
         </span>
         <div className="modal-buttons">
@@ -652,7 +684,15 @@ export function ScrapeDialog({
             onClick={() => void confirmScrape()}
             disabled={!selected || busy || searching || (needsExistingConfirm && !allowExisting)}
           >
-            {busy ? '正在刮削并重命名...' : needsExistingConfirm ? '仍要单独整理' : '刮削并重命名'}
+            {busy
+              ? '正在刮削并重命名...'
+              : needsExistingConfirm
+                ? '仍要单独整理'
+                : isSeasonGroup
+                  ? (isNewSeason ? '刮削整季并重命名' : '刮削本季并重命名')
+                  : isEpisode
+                    ? '刮削本集并重命名'
+                    : '刮削并重命名'}
           </button>
         </div>
       </div>

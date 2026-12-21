@@ -418,6 +418,14 @@ export interface NfoData {
 }
 
 
+export interface PendingEpisodeGroupMember {
+  id: number;
+  season: number | null;
+  episode: number | null;
+  title: string;
+  source_path: string;
+}
+
 export interface PendingItem {
   id: number;
   source_path: string;
@@ -431,6 +439,16 @@ export interface PendingItem {
   reason: string | null;
   status: 'pending' | 'anomaly' | 'ignored';
   kind?: 'dir' | 'file' | 'missing';
+  tv_show_dir?: string | null;
+  tv_show_title?: string | null;
+  tv_show_year?: number | null;
+  tv_season?: number | null;
+  tv_season_dir?: string | null;
+  tv_season_ok_count?: number;
+  tv_group_mode?: 'new_season' | 'existing_season' | 'episode';
+  tv_group_key?: string | null;
+  tv_group_count?: number;
+  tv_group_members?: PendingEpisodeGroupMember[];
   created_at?: string;
   updated_at?: string;
 }

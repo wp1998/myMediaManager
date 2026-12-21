@@ -780,7 +780,7 @@ function PendingRow({
             <div className="pending-actions-main">
               {(isDir && mediaType) || p.guessed_type === 'episode' ? (
                 <button type="button" className="btn small" onClick={() => onScrape(p)}>
-                  {p.guessed_type === 'movie' ? '刮削电影' : '刮削电视剧'}
+                  {p.guessed_type === 'movie' ? '刮削电影' : p.guessed_type === 'episode' ? '刮削本集' : '刮削电视剧'}
                 </button>
               ) : null}
               <button type="button" className="btn small" onClick={() => onRename(p)}>
@@ -801,7 +801,68 @@ function PendingRow({
   );
 }
 
+function PendingSeasonGroupRow({
+  p,
+  onScrape,
+}: {
+  p: PendingItem;
+  onScrape: (p: PendingItem) => void;
+}) {
+  const showTitle = p.tv_show_title || p.show_hint || p.title || '未命名';
+  const showYear = p.tv_show_year ?? p.year;
+  const season = p.tv_season ?? p.season;
+  const members = p.tv_group_members || [];
+  const count = Math.max(p.tv_group_count || 0, members.length, 1);
+  const codes = members
+    .map((m) => episodeCode(m.season ?? season, m.episode))
+    .filter((x) => x && x !== 'S??E??');
+  const preview = codes.slice(0, 8).join('、') + (codes.length > 8 ? ' 等' : '');
+  const seasonDir = p.tv_season_dir || p.source_path.replace(/[\\/][^\\/]+$/, '');
+  const missing = p.kind === 'missing';
+  const newSeason = p.tv_group_mode === 'new_season' || (p.tv_season_ok_count ?? 0) === 0;
+  const actionLabel = newSeason ? '刮削新季' : '刮削本季';
+  return (
+    <div className={'pending-row ' + p.status}>
+      <div className="pending-status">
+        <StatePill state={p.status} />
+      </div>
+      <div className="pending-main">
+        <div className="pending-head">
+          <div className="pending-title">
+            {showTitle}
+            {showYear ? <span className="hint"> ({showYear})</span> : null}
+            <span className="chip small">{season === 0 ? '特别篇' : '第 ' + (season ?? '?') + ' 季'}</span>
+          </div>
+          <div className="pending-meta">
+            <span className="chip small">电视剧</span>
+            <span className="hint">待整理 {count} 集</span>
+            {p.confidence ? <span className="hint">置信度 {Math.round(p.confidence * 100)}%</span> : null}
+          </div>
+        </div>
+        <div className="pending-reason">
+          {newSeason ? '整季缺少 NFO' : '本季部分分集缺少 NFO'}（待整理 {count} 集{preview ? '：' + preview : ''}）
+        </div>
+        <div className="pending-path">{seasonDir || p.source_path}</div>
+        {missing ? (
+          <div className="pending-actions">
+            <span className="hint">路径不存在（重新扫描后清除）</span>
+          </div>
+        ) : (
+          <div className="pending-actions">
+            <div className="pending-actions-main">
+              <button type="button" className="btn small primary" onClick={() => onScrape(p)}>
+                {actionLabel}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 type DialogState = { kind: 'scrape' | 'rename' | 'delete'; item: PendingItem } | null;
+type PendingDisplayRow = { key: string; item: PendingItem; group: PendingItem[] | null };
 
 export function PendingPage({
   route,
@@ -870,9 +931,16 @@ export function PendingPage({
     onDialogActive?.(false);
   };
   const finishManaged = (item: PendingItem, message: string): void => {
+    const groupKey = item.guessed_type === 'episode' ? item.tv_group_key || '' : '';
     setHandledIds((prev) => {
       const next = new Set(prev);
       next.add(item.id);
+      if (groupKey) {
+        for (const p of data?.items || []) {
+          if (p.tv_group_key === groupKey) next.add(p.id);
+        }
+        for (const m of item.tv_group_members || []) next.add(m.id);
+      }
       return next;
     });
     setDialog(null);
@@ -883,6 +951,26 @@ export function PendingPage({
   const summary = data?.summary || { pending: 0, anomaly: 0 };
   const total = summary.pending + summary.anomaly;
   const items = (data?.items || []).filter((p) => !handledIds.has(p.id));
+  const displayRows = useMemo<PendingDisplayRow[]>(() => {
+    const rows: PendingDisplayRow[] = [];
+    const groupIndex = new Map<string, number>();
+    for (const p of items) {
+      const groupable = p.guessed_type === 'episode' && p.tv_group_key && (p.tv_group_mode === 'new_season' || (p.tv_group_count ?? 0) > 1);
+      if (groupable && p.tv_group_key) {
+        const key = p.tv_group_key;
+        const existing = groupIndex.get(key);
+        if (existing !== undefined) {
+          rows[existing].group?.push(p);
+          continue;
+        }
+        groupIndex.set(key, rows.length);
+        rows.push({ key: 'group:' + key, item: p, group: [p] });
+      } else {
+        rows.push({ key: String(p.id), item: p, group: null });
+      }
+    }
+    return rows;
+  }, [items]);
 
   return (
     <div className="page">
@@ -938,24 +1026,32 @@ export function PendingPage({
       {error && !data ? <ErrorBox message={error} onRetry={reload} /> : null}
       {loading && !data ? <Loading /> : null}
       {data && data.initialized === false ? <EmptyState title="数据库尚未初始化" hint="请先点击右上角「立即扫描」。" /> : null}
-      {data && data.initialized !== false && items.length === 0 && !loading ? (
+      {data && data.initialized !== false && displayRows.length === 0 && !loading ? (
         handledIds.size > 0 ? (
           <EmptyState title="已处理的条目等待重新扫描" hint="稍后将自动重新扫描更新分类；完成后列表会自动刷新。" />
         ) : (
           <EmptyState title="没有待整理或异常项" hint="媒体库目录结构完整。" />
         )
       ) : null}
-      {items.length > 0 ? (
+      {displayRows.length > 0 ? (
         <div className="pending-list">
-          {items.map((p) => (
-            <PendingRow
-              key={p.id}
-              p={p}
-              onScrape={(it) => openDialog('scrape', it)}
-              onRename={(it) => openDialog('rename', it)}
-              onDelete={(it) => openDialog('delete', it)}
-            />
-          ))}
+          {displayRows.map((row) =>
+            row.group ? (
+              <PendingSeasonGroupRow
+                key={row.key}
+                p={row.item}
+                onScrape={(it) => openDialog('scrape', it)}
+              />
+            ) : (
+              <PendingRow
+                key={row.key}
+                p={row.item}
+                onScrape={(it) => openDialog('scrape', it)}
+                onRename={(it) => openDialog('rename', it)}
+                onDelete={(it) => openDialog('delete', it)}
+              />
+            ),
+          )}
           {data && data.total > (data.items?.length || 0) ? <div className="hint">仅显示前 {data.items?.length || 0} 条，共 {data.total} 条。</div> : null}
         </div>
       ) : null}
