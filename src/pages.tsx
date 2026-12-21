@@ -225,7 +225,8 @@ function highlightMatch(text: string, query: string) {
   );
 }
 
-const DEFAULT_SORT = 'added';
+const DEFAULT_SORT_MOVIE = 'added';
+const DEFAULT_SORT_TV = 'updated';
 const defaultOrderFor = (sort: string): 'asc' | 'desc' => (sort === 'title' ? 'asc' : 'desc');
 
 const ORG_OPTION_LIMIT = 50;
@@ -437,7 +438,8 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
   const year = params.get('year') || '';
   const org = params.get('org') || '';
   const seasons = type === 'tv' ? params.get('seasons') || '' : '';
-  const sort = params.get('sort') || DEFAULT_SORT;
+  const defaultSort = type === 'tv' ? DEFAULT_SORT_TV : DEFAULT_SORT_MOVIE;
+  const sort = params.get('sort') || defaultSort;
   const defaultOrder = defaultOrderFor(sort);
   const orderParam = params.get('order');
   const effectiveOrder = orderParam === 'asc' || orderParam === 'desc' ? orderParam : defaultOrder;
@@ -522,7 +524,7 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
   const facets = useFetch(() => apiGet<FacetsData>('library.php', { action: 'facets', type }), [type, refreshKey]);
 
   const go = (patch: Record<string, string | undefined>, resetPage = true): void => {
-    const nSort = patch.sort !== undefined ? patch.sort || DEFAULT_SORT : sort;
+    const nSort = patch.sort !== undefined ? patch.sort || defaultSort : sort;
     const nOrder = patch.order !== undefined ? patch.order || '' : effectiveOrder;
     const nDef = defaultOrderFor(nSort);
     const nPage = resetPage ? undefined : patch.page !== undefined ? patch.page : page > 1 ? String(page) : undefined;
@@ -533,7 +535,7 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
         year: patch.year !== undefined ? patch.year : year,
         org: patch.org !== undefined ? patch.org : org,
         seasons: type === 'tv' ? (patch.seasons !== undefined ? patch.seasons : seasons) : undefined,
-        sort: nSort === DEFAULT_SORT ? undefined : nSort,
+        sort: nSort === defaultSort ? undefined : nSort,
         order: nOrder === nDef ? undefined : nOrder,
         page: nPage,
       }),
