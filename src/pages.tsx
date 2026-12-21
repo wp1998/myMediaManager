@@ -436,6 +436,7 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
   const genre = params.get('genre') || '';
   const year = params.get('year') || '';
   const org = params.get('org') || '';
+  const seasons = type === 'tv' ? params.get('seasons') || '' : '';
   const sort = params.get('sort') || DEFAULT_SORT;
   const defaultOrder = defaultOrderFor(sort);
   const orderParam = params.get('order');
@@ -511,10 +512,11 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
         genre: genre || undefined,
         year: year || undefined,
         org: org || undefined,
+        seasons: type === 'tv' && seasons ? seasons : undefined,
         sort,
         order: effectiveOrder,
       }),
-    [type, page, pageSize, q, genre, year, org, sort, effectiveOrder, refreshKey],
+    [type, page, pageSize, q, genre, year, org, seasons, sort, effectiveOrder, refreshKey],
   );
   const facets = useFetch(() => apiGet<FacetsData>('library.php', { action: 'facets', type }), [type, refreshKey]);
 
@@ -529,6 +531,7 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
         genre: patch.genre !== undefined ? patch.genre : genre,
         year: patch.year !== undefined ? patch.year : year,
         org: patch.org !== undefined ? patch.org : org,
+        seasons: type === 'tv' ? (patch.seasons !== undefined ? patch.seasons : seasons) : undefined,
         sort: nSort === DEFAULT_SORT ? undefined : nSort,
         order: nOrder === nDef ? undefined : nOrder,
         page: nPage,
@@ -541,7 +544,7 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
     go({ q: searchText.trim() });
   };
 
-  const hasFilter = !!(q || genre || year || org);
+  const hasFilter = !!(q || genre || year || org || seasons);
   const label = type === 'movie' ? '电影' : '电视剧';
   const data = list.data;
   const items: ItemSummary[] = data ? data.items : [];
@@ -555,6 +558,7 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
             {data && data.ok ? '共 ' + data.total + ' ' + (type === 'movie' ? '部' : '部电视剧') : '浏览媒体库'}
             {q ? ' · 筛选「' + q + '」' : ''}
             {org ? ' · ' + (type === 'movie' ? '制作公司「' : '公司 / 平台「') + org + '」' : ''}
+            {seasons === 'missing' ? ' · 季缺失' : seasons === 'complete' ? ' · 季完整' : ''}
           </p>
         </div>
       </div>
@@ -658,6 +662,17 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
             options={facets.data?.orgs || []}
             onSelect={(v) => go({ org: v })}
           />
+          {type === 'tv' ? (
+            <select className="input select" value={seasons} onChange={(e) => go({ seasons: e.target.value })} aria-label="季状态">
+              <option value="">全部季状态</option>
+              <option value="missing">
+                季缺失{facets.data?.seasonFilters ? ' (' + facets.data.seasonFilters.missing + ')' : ''}
+              </option>
+              <option value="complete">
+                季完整{facets.data?.seasonFilters ? ' (' + facets.data.seasonFilters.complete + ')' : ''}
+              </option>
+            </select>
+          ) : null}
           <select
             className="input select"
             value={sort}
@@ -677,7 +692,7 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
             {effectiveOrder === 'asc' ? '↑ 升序' : '↓ 降序'}
           </button>
           {hasFilter ? (
-            <button className="btn ghost" type="button" onClick={() => go({ q: '', genre: '', year: '', org: '' })}>
+            <button className="btn ghost" type="button" onClick={() => go({ q: '', genre: '', year: '', org: '', seasons: '' })}>
               清除筛选
             </button>
           ) : null}

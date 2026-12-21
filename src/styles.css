@@ -618,6 +618,19 @@ a.stat-card:hover { border-color: var(--c-3d4b5c); }
   padding: 1px 5px;
   border-radius: 5px;
 }
+.missing-season-badge {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  background: var(--c-210-153-34-0_92);
+  color: var(--c-1b1300);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
 .item-card-title {
   font-size: 13px;
   font-weight: 600;

@@ -261,6 +261,8 @@ export interface ItemSummary {
   tmdb_votes?: number | null;
   imdb_rating?: number | null;
   imdb_votes?: number | null;
+  expected_season_count?: number;
+  missing_season_count?: number;
   state: ItemState;
   has_poster: boolean;
   poster_path?: string | null;
@@ -624,6 +626,7 @@ export interface FacetsData {
   years: Array<{ year: number; count: number }>;
   states: Record<string, number>;
   orgs: Array<{ name: string; count: number }>;
+  seasonFilters?: { missing: number; complete: number; unknown: number };
 }
 
 export interface ItemData {

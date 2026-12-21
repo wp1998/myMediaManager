@@ -55,6 +55,33 @@ function decode_expected_seasons($value): array
     return $out;
 }
 
+/** 计算所有电视剧的预期季/本地季/缺失季状态（用于列表筛选与卡片标记） */
+function tv_season_status(PDO $db): array
+{
+    $rows = $db->query("SELECT id, expected_seasons_json FROM items WHERE type = 'tv'")->fetchAll();
+    $local = [];
+    foreach ($db->query('SELECT DISTINCT show_id, season FROM episodes WHERE season IS NOT NULL AND season >= 1') as $r) {
+        $local[(string)$r['show_id']][(int)$r['season']] = true;
+    }
+    $out = [];
+    foreach ($rows as $r) {
+        $id = (string)$r['id'];
+        $expected = decode_expected_seasons($r['expected_seasons_json'] ?? null);
+        $have = $local[$id] ?? [];
+        $missing = [];
+        foreach ($expected as $s) {
+            $n = (int)$s['season'];
+            if (empty($have[$n])) $missing[] = $n;
+        }
+        $out[$id] = [
+            'expected_count' => count($expected),
+            'missing_count' => count($missing),
+            'missing' => $missing,
+        ];
+    }
+    return $out;
+}
+
 function item_row(array $row): array
 {
     $row['has_poster'] = (int)($row['has_poster'] ?? 0) === 1;
@@ -393,6 +420,22 @@ if ($action === 'movies' || $action === 'tv') {
             $args[] = $yearTo;
         }
     }
+    $tvStatus = $type === 'tv' ? tv_season_status($db) : [];
+    $seasonsFilter = $type === 'tv' ? q_str('seasons') : '';
+    if ($seasonsFilter !== 'missing' && $seasonsFilter !== 'complete') $seasonsFilter = '';
+    if ($seasonsFilter !== '') {
+        $seasonIds = [];
+        foreach ($tvStatus as $sid => $st) {
+            if ($st['expected_count'] <= 0) continue;
+            if ($seasonsFilter === 'missing' && $st['missing_count'] > 0) $seasonIds[] = $sid;
+            elseif ($seasonsFilter === 'complete' && $st['missing_count'] === 0) $seasonIds[] = $sid;
+        }
+        if (count($seasonIds) === 0) {
+            json_out(['ok' => true, 'initialized' => true, 'total' => 0, 'page' => $page, 'pageSize' => $pageSize, 'items' => []]);
+        }
+        $where[] = 'i.id IN (' . implode(',', array_fill(0, count($seasonIds), '?')) . ')';
+        $args = array_merge($args, $seasonIds);
+    }
     $whereSql = implode(' AND ', $where);
 
     $sortMap = [
@@ -428,7 +471,13 @@ if ($action === 'movies' || $action === 'tv') {
     $stmt->execute($params);
     $items = [];
     foreach ($stmt as $r) {
-        $items[] = item_row($r);
+        $it = item_row($r);
+        if ($type === 'tv') {
+            $st = $tvStatus[(string)$it['id']] ?? null;
+            $it['expected_season_count'] = $st ? $st['expected_count'] : 0;
+            $it['missing_season_count'] = $st ? $st['missing_count'] : 0;
+        }
+        $items[] = $it;
     }
     json_out(['ok' => true, 'initialized' => true, 'total' => $total, 'page' => $page, 'pageSize' => $pageSize, 'items' => $items]);
 }
@@ -770,7 +819,15 @@ if ($action === 'facets') {
             $orgs = [];
         }
     }
-    json_out(['ok' => true, 'initialized' => true, 'genres' => $genres, 'years' => $years, 'states' => $states, 'orgs' => $orgs]);
+    $seasonFilters = ['missing' => 0, 'complete' => 0, 'unknown' => 0];
+    if ($type === 'tv') {
+        foreach (tv_season_status($db) as $st) {
+            if ($st['expected_count'] <= 0) $seasonFilters['unknown']++;
+            elseif ($st['missing_count'] > 0) $seasonFilters['missing']++;
+            else $seasonFilters['complete']++;
+        }
+    }
+    json_out(['ok' => true, 'initialized' => true, 'genres' => $genres, 'years' => $years, 'states' => $states, 'orgs' => $orgs, 'seasonFilters' => $seasonFilters]);
 }
 
 if ($action === 'suggest') {

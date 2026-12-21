@@ -118,6 +118,9 @@ export function ItemCard({ item }: { item: ItemSummary }) {
           </div>
         ) : null}
         {item.state === 'missing_artwork' ? <span className="state-badge">缺图</span> : null}
+        {item.type === 'tv' && item.missing_season_count && item.missing_season_count > 0 ? (
+          <span className="missing-season-badge">缺 {item.missing_season_count} 季</span>
+        ) : null}
       </div>
       <div className="item-card-title">{item.title}</div>
       <div className="item-card-sub">
