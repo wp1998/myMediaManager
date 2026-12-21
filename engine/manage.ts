@@ -2644,7 +2644,11 @@ async function handleItemRescrape(cfg: ManageConfig, db: AppDb): Promise<ManageR
       }
     }
     const details = await tmdb.getTv(tmdbId);
-    expectedSeasons = normalizeExpectedSeasons(details.seasons);
+    const existingTmdbId = String(row.tmdb_id || '').trim();
+    // 只有在本次刮削实际沿用/更新为所选 TMDB ID 时才同步预期季，避免仅更新其他字段时误写另一部剧的季信息
+    if (parts.has('ids') || existingTmdbId === '' || existingTmdbId === String(tmdbId)) {
+      expectedSeasons = normalizeExpectedSeasons(details.seasons);
+    }
     if (parts.has('companies')) {
       companyData = { productionCompanies: uniqueNames(details.production_companies), networks: uniqueNames(details.networks) };
     }
