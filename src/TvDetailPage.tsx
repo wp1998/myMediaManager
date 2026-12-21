@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { apiGet, imageUrl, useFetch } from './api';
+import { apiGet, apiPost, imageUrl, useFetch } from './api';
 import { ErrorBox, Loading, Poster, RatingPair, StatePill, episodeCode, formatSize } from './components';
 import { CastPanel, DirectoryTreeModal, NfoModal, ProductionInfoPanel, ThemeRow } from './DetailShared';
 import { aspectLabel, audioCodecInfo, channelLayout, videoCodecInfo } from './MovieDetailPage';
@@ -69,6 +69,7 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
   const [themeDialogOpen, setThemeDialogOpen] = useState(false);
   const [imageDialog, setImageDialog] = useState<TvImageDialogState | null>(null);
   const [pageNotice, setPageNotice] = useState('');
+  const [normalizingSeason, setNormalizingSeason] = useState(false);
   const [imgVer, setImgVer] = useState(0);
   const [episodeMedia, setEpisodeMedia] = useState<Record<string, MediaInfo | null>>({});
   const probedEpisodesRef = useRef<Set<string>>(new Set());
@@ -83,6 +84,7 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
     setThemeDialogOpen(false);
     setImageDialog(null);
     setPageNotice('');
+    setNormalizingSeason(false);
     setImgVer(0);
     setEpisodeMedia({});
     probedEpisodesRef.current = new Set();
@@ -172,6 +174,37 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
   const it = data.item;
   const selected = selectedSeason ? groups.find(([s]) => seasonKey(s) === selectedSeason) : undefined;
   const selectedMeta = selected && selected[0] != null ? seasonMeta.get(selected[0]) : undefined;
+  const selectedSeasonNumber = selected ? selected[0] : null;
+  const desiredSeasonDir = selectedSeasonNumber != null ? 'Season ' + selectedSeasonNumber : '';
+  const seasonDirNonStandard = !!(selectedMeta && desiredSeasonDir && selectedMeta.dir !== desiredSeasonDir);
+  async function fixSeasonDir(): Promise<void> {
+    if (normalizingSeason || !selectedMeta || !desiredSeasonDir) return;
+    const fromDir = selectedMeta.dir || '';
+    if (!window.confirm('将把季目录「' + fromDir + '」规范为「' + desiredSeasonDir + '」并刷新索引，是否继续？')) return;
+    setNormalizingSeason(true);
+    setPageNotice('正在规范季目录...');
+    try {
+      const r = await apiPost<{
+        ok: boolean;
+        changes?: Array<{ action?: string; from?: string; to?: string }>;
+        skipped?: Array<{ from?: string; to?: string; reason?: string }>;
+      }>('seasons.php', { action: 'normalize', apply: true, itemId: it.id });
+      const changes = r.changes || [];
+      const skipped = r.skipped || [];
+      if (changes.length > 0) {
+        setPageNotice('已规范季目录：' + changes.map((c) => (c.from || '') + ' → ' + (c.to || '')).join('、'));
+      } else if (skipped.length > 0) {
+        setPageNotice('未能规范季目录：' + skipped.map((s) => s.reason || '未知原因').join('；'));
+      } else {
+        setPageNotice('季目录已规范');
+      }
+      reload();
+    } catch (err) {
+      setPageNotice('规范季目录失败：' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setNormalizingSeason(false);
+    }
+  }
   const extra = it.extra || {};
   const warnings = extra.warnings || [];
   const heroStyle = it.fanart_path ? { backgroundImage: 'url("' + imageUrl(it.fanart_path, 1600) + (imgVer ? '&v=' + imgVer : '') + '")' } : undefined;
@@ -383,7 +416,10 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
                     >
                       <SeasonPoster path={season != null ? meta?.poster_path : null} title={seasonLabel(season)} version={imgVer} />
                       <span className="season-card-title">{seasonLabel(season)}</span>
-                      <span className="season-card-sub">{eps.length} 集</span>
+                      <span className="season-card-sub">
+                        {eps.length} 集
+                        {season != null && meta && meta.dir !== 'Season ' + season ? ' · 目录不规范' : ''}
+                      </span>
                     </button>
                     {authed && season != null ? (
                       <button
@@ -418,6 +454,20 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
                       <div className="season-meta-dir">
                         <span className="hint">季目录 </span>
                         <code>{(it.folder_path ? it.folder_path.replace(/[\\/]+$/, '') + '/' : '') + selectedMeta.dir}</code>
+                        {seasonDirNonStandard ? (
+                          <>
+                            <span className="pill warn season-dir-warn">命名不规范</span>
+                            <button
+                              type="button"
+                              className="btn small season-dir-fix"
+                              onClick={() => void fixSeasonDir()}
+                              disabled={normalizingSeason}
+                              title={'重命名为 ' + desiredSeasonDir}
+                            >
+                              {normalizingSeason ? '规范中...' : '规范为 ' + desiredSeasonDir}
+                            </button>
+                          </>
+                        ) : null}
                       </div>
                       <div className="season-meta-stats">
                         <span>文件 {selectedMeta.file_count ?? 0} 个</span>

@@ -72,6 +72,25 @@ $cfg = [
     'roots' => $roots,
     'apply' => $apply,
 ];
+$itemId = isset($body['itemId']) && is_string($body['itemId']) ? trim($body['itemId']) : '';
+if ($itemId !== '') {
+    $db = app_db();
+    if (!$db) json_error('数据库尚未初始化', 200, 'not_initialized');
+    $stmt = $db->prepare("SELECT folder_path FROM items WHERE id = ? AND type = 'tv'");
+    $stmt->execute([$itemId]);
+    $folderPath = trim((string)$stmt->fetchColumn());
+    if ($folderPath === '') json_error('未找到电视剧条目：' . $itemId, 200, 'not_found');
+    $tvRootRaw = isset($roots['tv']) && is_string($roots['tv']) ? trim($roots['tv']) : '';
+    $tvRootReal = $tvRootRaw !== '' ? realpath($tvRootRaw) : false;
+    $folderReal = realpath($folderPath);
+    if ($tvRootReal === false || $folderReal === false) json_error('电视剧目录不存在', 200, 'bad_path');
+    $rootNorm = rtrim(str_replace('\\', '/', $tvRootReal), '/');
+    $folderNorm = str_replace('\\', '/', $folderReal);
+    if ($folderNorm === $rootNorm || strpos($folderNorm, $rootNorm . '/') !== 0) {
+        json_error('电视剧目录不在配置的电视剧根目录内', 200, 'bad_path');
+    }
+    $cfg['targets'] = [$folderPath];
+}
 $res = engine_exec(['normalize-season-dirs'], json_encode($cfg, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 300);
 if (is_resource($lockFp)) {
     @flock($lockFp, LOCK_UN);

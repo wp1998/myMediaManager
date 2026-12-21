@@ -11,6 +11,8 @@ export interface NormalizeSeasonDirsConfig {
   dataDir?: string;
   roots?: { movie?: string; tv?: string };
   tvRoot?: string;
+  /** 仅处理指定电视剧目录（详情页单剧规范命名）；不传则处理全部电视剧 */
+  targets?: string[];
   apply?: boolean;
 }
 
@@ -194,7 +196,7 @@ export async function normalizeSeasonDirsCommand(cfg: NormalizeSeasonDirsConfig)
       .all() as Array<{ id?: unknown; folder_path?: unknown; extra_json?: unknown }>;
     const itemByPath = new Map<string, string | null>();
     const pathById = new Map<string, string>();
-    const showPaths: string[] = [];
+    let showPaths: string[] = [];
     const staleDbPaths = new Set<string>();
     const markStaleByExtra = (folderAbs: string, extraRaw: unknown): void => {
       try {
@@ -255,6 +257,13 @@ export async function normalizeSeasonDirsCommand(cfg: NormalizeSeasonDirsConfig)
       // ignore
     }
     showPaths.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const targetList = Array.isArray(cfg?.targets)
+      ? cfg.targets.map((t) => String(t ?? '').trim()).filter(Boolean).map((t) => path.resolve(t))
+      : [];
+    if (targetList.length > 0) {
+      const targetSet = new Set(targetList);
+      showPaths = showPaths.filter((p) => targetSet.has(p));
+    }
     result.staleIndexShows = showPaths.filter((p) => staleDbPaths.has(p));
 
     const allPlans: ShowPlan[] = [];
