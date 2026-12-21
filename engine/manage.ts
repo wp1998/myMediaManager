@@ -1733,12 +1733,39 @@ async function handleScrapeEpisodePending(
 
   if (tvCase === 3) {
     // case 3：已有季中缺失 NFO 的分集（含单集/同季多集）——
-    // 仅处理本季目录中缺失 NFO 的分集文件，已有分集 NFO/其他季/tvshow.nfo 均不修改
-    const seasonDir3 = path.dirname(rp.path);
+    // 仅处理本季目录中缺失 NFO 的分集文件，已有分集 NFO/其他季/tvshow.nfo 均不修改；
+    // 若季目录命名不规范（如 season3 / S03），一并规范为 Season N
+    let seasonDir3 = path.dirname(rp.path);
     const seasonDetails3 = await tmdb.getTvSeason(tmdbId, season);
     const seasonEpisodes3 = new Map<number, import('./tmdb').TmdbTvSeasonEpisode>();
     for (const e of seasonDetails3.episodes || []) {
       if (typeof e.episode_number === 'number') seasonEpisodes3.set(e.episode_number, e);
+    }
+    const inSeasonSubdir3 = path.dirname(seasonDir3) === showDir;
+    const desiredSeasonDirName3 = 'Season ' + season;
+    if (inSeasonSubdir3 && path.basename(seasonDir3) !== desiredSeasonDirName3) {
+      const oldSeasonDir = seasonDir3;
+      const newSeasonDirPath = path.join(showDir, desiredSeasonDirName3);
+      try {
+        await fs.lstat(newSeasonDirPath);
+        const sameCase = path.resolve(oldSeasonDir).toLowerCase() === path.resolve(newSeasonDirPath).toLowerCase();
+        if (!sameCase && path.basename(oldSeasonDir) !== desiredSeasonDirName3) {
+          throw new ManageError('目标季目录已存在：' + desiredSeasonDirName3, 'target_exists');
+        }
+      } catch (e) {
+        if (e instanceof ManageError) throw e;
+      }
+      await fs.rename(oldSeasonDir, newSeasonDirPath);
+      writer.addRenameStep(oldSeasonDir, newSeasonDirPath);
+      const nowRename = nowIso();
+      const pendingRows = db.raw
+        .prepare("SELECT id, source_path FROM pending_items WHERE source_path LIKE ? ESCAPE '\\'")
+        .all(likePrefix(oldSeasonDir)) as Array<{ id: number; source_path: string }>;
+      for (const pr of pendingRows) {
+        const np = newSeasonDirPath + pr.source_path.slice(oldSeasonDir.length);
+        db.raw.prepare('UPDATE pending_items SET source_path = ?, updated_at = ? WHERE id = ?').run(np, nowRename, pr.id);
+      }
+      seasonDir3 = newSeasonDirPath;
     }
     let seasonFiles3: string[] = [];
     try {
