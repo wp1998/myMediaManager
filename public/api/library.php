@@ -28,6 +28,33 @@ function split_genres($value): array
     return array_values(array_filter(array_map('trim', explode(' / ', $value)), fn($x) => $x !== ''));
 }
 
+function decode_expected_seasons($value): array
+{
+    if (!is_string($value) || trim($value) === '') return [];
+    $arr = json_decode($value, true);
+    if (!is_array($arr)) return [];
+    $out = [];
+    $seen = [];
+    foreach ($arr as $x) {
+        if (!is_array($x)) continue;
+        $season = isset($x['season']) ? (int)$x['season'] : 0;
+        if ($season < 1 || isset($seen[$season])) continue;
+        $seen[$season] = true;
+        $ec = null;
+        if (isset($x['episode_count']) && $x['episode_count'] !== null && is_numeric($x['episode_count'])) {
+            $ec = (int)$x['episode_count'];
+        }
+        $out[] = [
+            'season' => $season,
+            'name' => isset($x['name']) ? trim((string)$x['name']) : '',
+            'episode_count' => $ec,
+            'air_date' => isset($x['air_date']) && is_string($x['air_date']) && $x['air_date'] !== '' ? $x['air_date'] : null,
+        ];
+    }
+    usort($out, static fn($a, $b) => $a['season'] <=> $b['season']);
+    return $out;
+}
+
 function item_row(array $row): array
 {
     $row['has_poster'] = (int)($row['has_poster'] ?? 0) === 1;
@@ -595,6 +622,23 @@ if ($action === 'item') {
             $episodes[] = $r;
         }
     }
+    if ((string)$item['type'] === 'tv') {
+        $expectedSeasons = decode_expected_seasons($item['expected_seasons_json'] ?? null);
+        $localSeasons = [];
+        foreach ($episodes as $ep) {
+            $sn = isset($ep['season']) ? (int)$ep['season'] : 0;
+            if ($sn >= 1) $localSeasons[$sn] = true;
+        }
+        $missingSeasons = array_values(array_filter($expectedSeasons, static fn($s) => empty($localSeasons[(int)$s['season']])));
+        $item['expected_seasons'] = $expectedSeasons;
+        $item['missing_seasons'] = $missingSeasons;
+        $item['missing_season_count'] = count($missingSeasons);
+    } else {
+        $item['expected_seasons'] = [];
+        $item['missing_seasons'] = [];
+        $item['missing_season_count'] = 0;
+    }
+    unset($item['expected_seasons_json']);
     json_out(['ok' => true, 'item' => $item, 'episodes' => $episodes]);
 }
 

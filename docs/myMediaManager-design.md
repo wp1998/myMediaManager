@@ -1420,3 +1420,22 @@ npm run verify     # 线上自检：登录、计数、详情、图片、SQLite�
 - 2026-12-20 修复部分 MKV 无声音：根因是浏览器不支持 AC3/DTS/EAC3 等音频编码；且 NAS 自带 `/usr/bin/ffmpeg` 4.1.9 缺少 AC3/AAC 解码器/编码器，本机转码不可行。改为：`video.php` 解析 NFO/DB 的音频编码，浏览器支持（AAC/MP3/Opus/Vorbis/FLAC + mp4/m4v/webm/mkv/mov）时保持原 Range 直出；否则通过已配置的 Jellyfin API（`X-Emby-Token`，`/Items` 按标题/文件名搜索并用视频文件名精确匹配条目，再代理 `/Videos/<itemId>/stream?static=false&VideoCodec=h264&AudioCodec=aac&TranscodingProtocol=http&TranscodingContainer=mp4...` 的流式 MP4）转码为 H.264 + AAC 输出，不向浏览器暴露 Jellyfin Key；Jellyfin 未配置或匹配失败时回退回本机 ffmpeg（libmp3lame，受限于本机编解码能力）；`MoviePlayerDialog` 提示 AC3/DTS 自动转 AAC。验证：线上浏览器播放《侏罗纪公园》576p AC3 MKV，`readyState=4`、`currentTime` 正常推进、`webkitAudioDecodedByteCount=351744`（音频已解码，不再无声）、无错误、控制台 0 报错；MP4/AAC 直出仍返回 206（`bytes 0-1023/2536879630`）；未登录 401、无效 id 404、POST 405、转码 HEAD 200 video/mp4；`npm run build` 通过、`npm run verify` 37 项通过 / 0 失败。
 - 2026-12-20 电视剧分集列表增加在线播放：`video.php` 支持 `episodeId=<分集id>`（校验分集属于电视剧、`video_path` 真实路径在媒体根内、扩展名白名单；同样支持 Range 直出/HEAD/206/401/404/405）；Jellyfin 转码匹配扩展为 `IncludeItemTypes=Episode`（按分集标题、剧名、文件名搜索并用视频文件名精确匹配）。`api.ts` `videoUrl(id, episodeId?)`；`MoviePlayerDialog` 更名为 `VideoPlayerDialog` 支持可选 `episodeId`；TvDetailPage 各季分集行 `.detail-episode-title` 右侧新增「播放」按钮（仅登录用户可见，与「削刮单集」并列于 `.detail-episode-actions`），点击打开「在线播放 · 剧名 · SxxEyy 标题」弹窗。验证：线上浏览器《24小时》S08E01（720p MKV AC3）点击「播放」弹窗打开，`readyState=4`、正常播放、`webkitAudioDecodedByteCount=270336`（有音频）、无错误、控制台 0 报错；《1883》S01E01（MP4 AAC）直出 `Range: bytes=0-1023` 返回 206 `video/mp4`（`bytes 0-1023/1293935570`）；未登录 episodeId 401；无效 episodeId 404；`npm run build` 通过、`npm run verify` 37 项通过 / 0 失败。
 
+
+---
+
+## 59. 电视剧缺失季标记（2026-12-21）
+
+- 目标：在削刮电视剧时记录 TMDB 完整季列表；详情页将本地缺失的季标记出来（类似系列电影缺失影片），特别篇（第 0 季）不计入缺失。
+- 数据库（`engine/db.ts` migration 12 `tv-expected-seasons`）：`items` 新增 `expected_seasons_json TEXT`（JSON 数组 `{season, name, episode_count, air_date}`，仅正片季 `season>=1` 且集数 > 0）。
+- 引擎（`engine/tvSeasons.ts`、`engine/index.ts`）：
+  - `normalizeExpectedSeasons(details.seasons)` 规范化 TMDB 季列表；`writeExpectedSeasonsById/ByDir` 写库；`tv-seasons-backfill` 命令按 id 游标分批调用 TMDB `getTv` 回填电视剧预期季（只写数据库，不改媒体/NFO）。
+  - `engine/manage.ts`：`handleRebuildNfo` / `handleScrapeRename`（新剧完整刮削）/ `handleItemRescrape` 获取 TMDB 电视剧详情时同步写入 `expected_seasons_json`，并在返回结果附带 `expectedSeasons`（`handleRename` 自动重建 NFO 时通过 `nfoRebuild.expectedSeasons` 传递）；`public/api/manage.php` 把 `expectedSeasons` 放入 refresh 配置；`engine/scan.ts` `refreshPaths` 在索引提交后对受影响电视剧写入，覆盖新剧尚未入库的场景；普通扫描 upsert 不触碰该列。
+  - `public/api/seasons.php` 新增 POST `action=sync_expected`（登录+CSRF+scan.lock/manage.lock 检查）调用 `tv-seasons-backfill`，用于历史电视剧回填/维护。
+- 接口与前端：
+  - `public/api/library.php` `action=item` 对电视剧解析 `expected_seasons_json`，返回 `expected_seasons`、`missing_seasons`、`missing_season_count`（与本地 `episodes` 中 season>=1 的季集合比较），并移除原始 JSON 字段。
+  - `src/types.ts` 新增 `ExpectedSeason`，`ItemDetail` 新增上述字段；`TvDetailPage.tsx` 详情类型行显示 `缺失 N 季` 警告 pill；「季与分集」面板标题显示 `TMDB 共 X 季 · 本地 Y 季` + `缺失 N 季` pill；季网格按季号合并本地季与缺失季，缺失季显示不可点击的占位卡（虚线灰度「缺失季」海报、季标题、`缺失 · 年份 · 共 X 集` 副标题、右上角「缺失」徽标）。
+- 回填与验证（2026-12-21）：
+  - 线上调用 `seasons.php action=sync_expected limit=500`：`tv-seasons-backfill` 检查 311 部电视剧、同步 311 部、0 跳过、0 失败；回填后 311 部均有预期季，其中 **38 部存在缺失季、共缺失 68 季**（如《大侦探波洛》缺 10 季、《我为喜剧狂》缺 6 季、《瑞克和莫蒂》缺 6 季、《犯罪心理》缺 6 季、《都铎王朝》缺 3 季；《1883》《24小时》《老友记》完整）。
+  - 本地 Node 24 夹具：扫描临时剧集后 `item_rescrape`（只选评分）返回并写入 `expectedSeasons`；清空列后用 `refresh(expectedSeasons)` 能写入新剧预期季；普通扫描不覆盖该列。
+  - 线上浏览器《都铎王朝》详情页：头部 pill `已整理 / 缺失 3 季`，面板标题 `季与分集 TMDB 共 4 季 · 本地 1 季 缺失 3 季`，季网格显示第 1 季（10 集）+ 第 2/3/4 季缺失占位卡（副标题 `缺失 · 2008 · 共 10 集` 等，各带「缺失」徽标），控制台 0 报错；接口 `library.php?action=item&id=tv_23fc48def6f0ae2e` 返回 `missing_season_count=3`、`missing_seasons=[2,3,4]`。
+  - `npm run build` 通过；部署后 `npm run verify` **37 项通过 / 0 失败**。

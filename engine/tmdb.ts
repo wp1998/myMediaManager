@@ -79,6 +79,8 @@ export interface TmdbMovieDetails {
 export interface TmdbTvSeasonSummary {
   season_number?: number;
   name?: string;
+  episode_count?: number | null;
+  air_date?: string | null;
   poster_path?: string | null;
 }
 

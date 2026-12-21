@@ -8,6 +8,42 @@ if ($method !== 'POST') json_error('仅支持 POST', 405, 'method');
 require_csrf();
 $body = request_json();
 $action = isset($body['action']) && is_string($body['action']) ? trim($body['action']) : 'normalize';
+if ($action === 'sync_expected') {
+    if (!is_file(engine_file())) json_error('Node 引擎 bundle 不存在：' . engine_file(), 200, 'no_engine');
+    $settings = load_settings();
+    $tmdbKey = trim((string)($settings['tmdb_key'] ?? ''));
+    if ($tmdbKey === '') json_error('未配置 TMDB API Key', 200, 'no_tmdb_key');
+    $scanLock = data_dir() . '/scan.lock';
+    if (is_file($scanLock)) {
+        $age = time() - (int)@filemtime($scanLock);
+        if ($age < 7200) json_error('扫描正在进行中，请等待扫描完成后再执行人工操作', 409, 'scan_running');
+    }
+    $lockFile = data_dir() . '/manage.lock';
+    $lockFp = @fopen($lockFile, 'c');
+    if (!$lockFp) json_error('无法创建人工管理锁文件', 500, 'lock_failed');
+    if (!@flock($lockFp, LOCK_EX | LOCK_NB)) {
+        @fclose($lockFp);
+        json_error('另一个人工管理操作正在进行中，请稍后重试', 409, 'manage_busy');
+    }
+    $forceRaw = isset($body['force']) ? $body['force'] : false;
+    $force = $forceRaw === true || $forceRaw === 1 || $forceRaw === '1' || $forceRaw === 'true';
+    $cfg = [
+        'dataDir' => data_dir(),
+        'tmdbKey' => $tmdbKey,
+        'language' => 'zh-CN',
+        'limit' => isset($body['limit']) && is_numeric($body['limit']) ? (int)$body['limit'] : 60,
+        'afterId' => isset($body['afterId']) && is_string($body['afterId']) ? $body['afterId'] : '',
+        'force' => $force,
+    ];
+    $res = engine_exec(['tv-seasons-backfill'], json_encode($cfg, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 300);
+    @flock($lockFp, LOCK_UN);
+    @fclose($lockFp);
+    if (empty($res['ok'])) {
+        $msg = isset($res['error']) && is_string($res['error']) && $res['error'] !== '' ? $res['error'] : '电视剧预期季回填失败';
+        json_error($msg, 200, 'tv_seasons_sync_failed');
+    }
+    json_out($res);
+}
 if ($action !== 'normalize') json_error('未知操作', 400, 'bad_action');
 if (!is_file(engine_file())) json_error('Node 引擎 bundle 不存在：' . engine_file(), 200, 'no_engine');
 $settings = load_settings();

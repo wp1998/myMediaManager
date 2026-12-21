@@ -293,9 +293,19 @@ export interface ItemCollectionInfo {
   missing_parts: number;
 }
 
+export interface ExpectedSeason {
+  season: number;
+  name: string;
+  episode_count: number | null;
+  air_date: string | null;
+}
+
 export interface ItemDetail extends ItemSummary {
   sort_title?: string | null;
   collection?: ItemCollectionInfo | null;
+  expected_seasons?: ExpectedSeason[];
+  missing_seasons?: ExpectedSeason[];
+  missing_season_count?: number;
   tmdb_id?: string | null;
   imdb_id?: string | null;
   tvdb_id?: string | null;

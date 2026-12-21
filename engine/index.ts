@@ -17,6 +17,8 @@ import { companiesBackfillCommand } from './companiesBackfill';
 import { normalizeSeasonDirsCommand } from './seasonDirs';
 import { imdbSyncCommand, omdbTestCommand } from './omdb';
 import type { ImdbSyncConfig } from './omdb';
+import { tvSeasonsBackfillCommand } from './tvSeasons';
+import type { TvSeasonsBackfillConfig } from './tvSeasons';
 import type { ManageConfig } from './manage';
 import { personAvatarCommand } from './avatar';
 import { personScrapeCommand } from './person';
@@ -183,6 +185,19 @@ async function main(): Promise<void> {
       if (!result.ok) process.exitCode = 1;
     } catch (e) {
       process.stdout.write(JSON.stringify({ ok: false, jobId, error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'tv-seasons-backfill') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}') as TvSeasonsBackfillConfig;
+      const result = await tvSeasonsBackfillCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, action: 'tv-seasons-backfill', error: errMsg(e) }));
       process.exitCode = 1;
     }
     return;

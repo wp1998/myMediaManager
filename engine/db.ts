@@ -531,6 +531,18 @@ export class AppDb {
         .prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
         .run(11, 'rating-sources', now);
     }
+
+    const tvExpectedSeasonsMigrationDone = this.db.prepare('SELECT 1 FROM schema_migrations WHERE version = 12').get() as { 1?: number } | undefined;
+    if (!tvExpectedSeasonsMigrationDone) {
+      // ---------- migration 12: 电视剧 TMDB 预期季列表（用于标记缺失季） ----------
+      const now = new Date().toISOString();
+      const cols = this.db.prepare('PRAGMA table_info(items)').all() as Array<Record<string, unknown>>;
+      const colNames = new Set(cols.map((c) => String(c.name ?? '')));
+      if (!colNames.has('expected_seasons_json')) this.db.exec('ALTER TABLE items ADD COLUMN expected_seasons_json TEXT');
+      this.db
+        .prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
+        .run(12, 'tv-expected-seasons', now);
+    }
   }
 
   createOperation(id: string, type: string, itemId: string): void {

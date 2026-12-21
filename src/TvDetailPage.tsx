@@ -5,7 +5,7 @@ import { CastPanel, DirectoryTreeModal, NfoModal, ProductionInfoPanel, ThemeRow 
 import { aspectLabel, audioCodecInfo, channelLayout, videoCodecInfo } from './MovieDetailPage';
 import { EpisodeRescrapeDialog, ItemDeleteDialog, ItemImageDialog, ItemRescrapeDialog, ThemeDownloadDialog, VideoPlayerDialog } from './ManageDialogs';
 import { navigate } from './router';
-import type { Episode, ItemData, MediaInfo, SeasonInfo } from './types';
+import type { Episode, ExpectedSeason, ItemData, MediaInfo, SeasonInfo } from './types';
 
 // ============ 电视剧详情页 ============
 
@@ -105,6 +105,25 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
     }
     return m;
   }, [data]);
+  const expectedSeasons = data?.item.expected_seasons || [];
+  const missingSeasons = data?.item.missing_seasons || [];
+  const missingSeasonCount = data?.item.missing_season_count ?? missingSeasons.length;
+  const presentSeasonCount = useMemo(() => groups.filter(([s]) => s != null && s >= 1).length, [groups]);
+  const seasonCards = useMemo(() => {
+    const cards: Array<{ season: number | null; eps: Episode[]; missing: ExpectedSeason | null }> = [];
+    const present = new Set<number>();
+    for (const [s, eps] of groups) {
+      if (s != null && s >= 1) present.add(s);
+      cards.push({ season: s, eps, missing: null });
+    }
+    for (const ms of missingSeasons) {
+      const n = Number(ms.season);
+      if (!Number.isFinite(n) || n < 1 || present.has(n)) continue;
+      cards.push({ season: n, eps: [], missing: ms });
+    }
+    cards.sort((a, b) => (a.season ?? -1) - (b.season ?? -1));
+    return cards;
+  }, [groups, missingSeasons]);
 
   // 管理员选中某季后，对缺少完整视频信息的分集按需探测并缓存（分辨率/宽高比/编码/声道）
   useEffect(() => {
@@ -198,6 +217,7 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
             <div className="detail-type">
               <span className="chip">电视剧</span>
               <StatePill state={it.state} />
+              {missingSeasonCount > 0 ? <span className="pill warn">缺失 {missingSeasonCount} 季</span> : null}
               {it.watched ? <span className="pill ok">已看</span> : null}
             </div>
             <h1>{it.title}</h1>
@@ -312,14 +332,42 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
       <section className="panel">
         <div className="panel-head">
           <h2>季与分集</h2>
-          {it.episode_pending ? <span className="pill warn">集待整理 {it.episode_pending}</span> : null}
+          {expectedSeasons.length > 0 ? (
+            <span className="hint">TMDB 共 {expectedSeasons.length} 季 · 本地 {presentSeasonCount} 季</span>
+          ) : null}
+          <div className="season-head-tags">
+            {missingSeasonCount > 0 ? <span className="pill warn">缺失 {missingSeasonCount} 季</span> : null}
+            {it.episode_pending ? <span className="pill warn">集待整理 {it.episode_pending}</span> : null}
+          </div>
         </div>
-        {groups.length === 0 ? (
+        {seasonCards.length === 0 ? (
           <div className="hint">没有可显示的分集。</div>
         ) : (
           <>
             <div className="season-grid">
-              {groups.map(([season, eps]) => {
+              {seasonCards.map((card) => {
+                const { season, eps, missing } = card;
+                if (missing) {
+                  const bits = ['缺失'];
+                  if (missing.air_date) bits.push(missing.air_date.slice(0, 4));
+                  if (missing.episode_count != null) bits.push('共 ' + missing.episode_count + ' 集');
+                  return (
+                    <div className="season-item" key={'missing-' + season}>
+                      <div
+                        className="season-card season-card-missing"
+                        aria-label={seasonLabel(season) + ' 缺失'}
+                        title={seasonLabel(season) + ' 缺失' + (missing.name ? ' · ' + missing.name : '')}
+                      >
+                        <div className="poster season-poster-empty season-poster-missing" aria-label="缺失季海报">
+                          <span>缺失季</span>
+                        </div>
+                        <span className="season-card-title">{seasonLabel(season)}</span>
+                        <span className="season-card-sub">{bits.join(' · ')}</span>
+                        <span className="collection-part-badge missing season-missing-badge">缺失</span>
+                      </div>
+                    </div>
+                  );
+                }
                 const key = seasonKey(season);
                 const active = selectedSeason === key;
                 const meta = season != null ? seasonMeta.get(season) : undefined;

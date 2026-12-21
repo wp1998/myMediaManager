@@ -239,6 +239,15 @@ if (!empty($result['ok']) && $method === 'POST' && in_array($action, ['rename', 
                 'networks' => isset($result['networks']) && is_array($result['networks']) ? array_values(array_map('strval', $result['networks'])) : [],
             ];
         }
+        $expectedSeasons = null;
+        if (isset($result['expectedSeasons']) && is_array($result['expectedSeasons'])) {
+            $expectedSeasons = $result['expectedSeasons'];
+        } elseif (isset($result['nfoRebuild']) && is_array($result['nfoRebuild']) && isset($result['nfoRebuild']['expectedSeasons']) && is_array($result['nfoRebuild']['expectedSeasons'])) {
+            $expectedSeasons = $result['nfoRebuild']['expectedSeasons'];
+        }
+        if ($expectedSeasons !== null) {
+            $refreshCfg['expectedSeasons'] = $expectedSeasons;
+        }
         // 电影削刮（待整理刮削电影 / 电影详情重选刮削）后自动刷新该电影所属的 TMDB 系列与缺失信息；
         // 重选刮削未选择「外部 ID」时不更新 TMDB 归属，跳过系列刷新
         $itemIdsUpdated = $action === 'item_rescrape'

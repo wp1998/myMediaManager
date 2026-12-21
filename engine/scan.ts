@@ -10,6 +10,8 @@ import { loadGenreMap, translateGenres } from './genres';
 import type { GenreMap } from './genres';
 import { pruneCollectionsByLibrary, refreshMovieCollection } from './collections';
 import type { MovieCollectionRefreshResult } from './collections';
+import { expectedSeasonsJson } from './tvSeasons';
+import type { ExpectedSeason } from './tvSeasons';
 import { errMsg } from './util';
 
 /**
@@ -1807,6 +1809,8 @@ export interface RefreshConfig {
   language?: string;
   /** 电影/电视剧刮削或重建 NFO 时的 TMDB 制作公司与播放平台（名称数组） */
   companyData?: { productionCompanies?: string[]; networks?: string[] };
+  /** 电视剧刮削/重建 NFO 时的 TMDB 预期季列表（用于标记缺失季） */
+  expectedSeasons?: ExpectedSeason[];
 }
 
 export interface RefreshSummary {
@@ -2144,6 +2148,20 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
       for (const it of data.items) {
         try {
           updCompany.run(companiesJson, it.type === 'movie' ? '[]' : networksJson, it.id);
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    // 刮削/重建 NFO 时写入 TMDB 预期季列表（用于标记缺失季；新剧尚未入库时在此一并写入）
+    if (Array.isArray(cfg.expectedSeasons)) {
+      const seasonsJson = expectedSeasonsJson(cfg.expectedSeasons);
+      const updSeasons = db.raw.prepare("UPDATE items SET expected_seasons_json = ? WHERE id = ? AND type = 'tv'");
+      for (const it of data.items) {
+        if (it.type !== 'tv') continue;
+        try {
+          updSeasons.run(seasonsJson, it.id);
         } catch {
           // ignore
         }
