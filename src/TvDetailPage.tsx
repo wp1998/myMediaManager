@@ -56,7 +56,7 @@ type TvImageDialogState = {
   title: string;
 };
 
-export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKey: number; authed: boolean }) {
+export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; refreshKey: number; authed: boolean; from?: string }) {
   const { data, error, loading, reload } = useFetch(() => apiGet<ItemData>('library.php', { action: 'item', id }), [id, refreshKey]);
   const [selectedSeason, setSelectedSeason] = useState<string | null>(null);
   const [treeOpen, setTreeOpen] = useState(false);
@@ -175,7 +175,9 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
   const extra = it.extra || {};
   const warnings = extra.warnings || [];
   const heroStyle = it.fanart_path ? { backgroundImage: 'url("' + imageUrl(it.fanart_path, 1600) + (imgVer ? '&v=' + imgVer : '') + '")' } : undefined;
-  const backHref = '#/tv';
+  const backPath = from && /^\/tv(\?|$)/.test(from) ? from : '/tv';
+  const backHref = '#' + backPath;
+  const listBaseHref = '#/tv';
   const handleManaged = (message: string): void => {
     setPageNotice(message);
     setImgVer(Date.now());
@@ -233,7 +235,7 @@ export function TvDetailPage({ id, refreshKey, authed }: { id: string; refreshKe
             {it.genres.length > 0 ? (
               <div className="chip-row">
                 {it.genres.map((g) => (
-                  <a className="chip chip-link" key={g} href={backHref + '?genre=' + encodeURIComponent(g)}>
+                  <a className="chip chip-link" key={g} href={listBaseHref + '?genre=' + encodeURIComponent(g)}>
                     {g}
                   </a>
                 ))}

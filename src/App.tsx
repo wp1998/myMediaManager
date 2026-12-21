@@ -302,16 +302,19 @@ function Shell({
     page = <LibraryPage key={route.path} type={route.path === '/tv' ? 'tv' : 'movie'} route={route} refreshKey={refreshKey} />;
   } else if (route.path.startsWith('/movie/')) {
     const id = decodeURIComponent(route.path.slice('/movie/'.length));
-    page = <MovieDetailPage key={id} id={id} refreshKey={refreshKey} authed={authed} />;
+    const from = route.params.get('from') || '';
+    page = <MovieDetailPage key={id} id={id} refreshKey={refreshKey} authed={authed} from={from} />;
   } else if (route.path.startsWith('/tv/') && route.path !== '/tv/') {
     const id = decodeURIComponent(route.path.slice('/tv/'.length));
-    page = <TvDetailPage key={'tv-' + id} id={id} refreshKey={refreshKey} authed={authed} />;
+    const from = route.params.get('from') || '';
+    page = <TvDetailPage key={'tv-' + id} id={id} refreshKey={refreshKey} authed={authed} from={from} />;
   } else if (route.path.startsWith('/item/')) {
     // 兼容旧地址：#/item/<id>，按 id 前缀分发到对应的独立详情页
     const id = decodeURIComponent(route.path.slice('/item/'.length));
+    const from = route.params.get('from') || '';
     page = id.startsWith('tv_')
-      ? <TvDetailPage key={'tv-' + id} id={id} refreshKey={refreshKey} authed={authed} />
-      : <MovieDetailPage key={'mv-' + id} id={id} refreshKey={refreshKey} authed={authed} />;
+      ? <TvDetailPage key={'tv-' + id} id={id} refreshKey={refreshKey} authed={authed} from={from} />
+      : <MovieDetailPage key={'mv-' + id} id={id} refreshKey={refreshKey} authed={authed} from={from} />;
   } else if (route.path === '/collections') {
     page = <CollectionsPage route={route} refreshKey={refreshKey} />;
   } else if (route.path.startsWith('/collection/')) {

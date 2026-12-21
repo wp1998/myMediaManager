@@ -496,10 +496,11 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
     return () => document.removeEventListener('mousedown', onDocDown);
   }, []);
 
+  const listFrom = route.hash.startsWith('/') ? route.hash : '/' + route.hash;
   const openSuggestion = (item: SuggestItem): void => {
     setSuggestOpen(false);
     setSuggestActive(-1);
-    navigate((item.type === 'tv' ? '/tv/' : '/movie/') + item.id);
+    navigate((item.type === 'tv' ? '/tv/' : '/movie/') + item.id + '?from=' + encodeURIComponent(listFrom));
   };
 
   const list = useFetch(
@@ -711,7 +712,7 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
         <>
           <div className="poster-grid">
             {items.map((it) => (
-              <ItemCard key={it.id} item={it} />
+              <ItemCard key={it.id} item={it} from={listFrom} />
             ))}
           </div>
           <Pagination

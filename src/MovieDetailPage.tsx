@@ -124,7 +124,7 @@ export function MovieMediaInfoBar({ info }: { info: MediaInfo }) {
   );
 }
 
-export function MovieDetailPage({ id, refreshKey, authed }: { id: string; refreshKey: number; authed: boolean }) {
+export function MovieDetailPage({ id, refreshKey, authed, from }: { id: string; refreshKey: number; authed: boolean; from?: string }) {
   const { data, error, loading, reload } = useFetch(() => apiGet<ItemData>('library.php', { action: 'item', id }), [id, refreshKey]);
   const [treeOpen, setTreeOpen] = useState(false);
   const [nfoOpen, setNfoOpen] = useState(false);
@@ -142,7 +142,9 @@ export function MovieDetailPage({ id, refreshKey, authed }: { id: string; refres
   const extra = it.extra || {};
   const warnings = extra.warnings || [];
   const heroStyle = it.fanart_path ? { backgroundImage: 'url("' + imageUrl(it.fanart_path, 1600) + (imgVer ? '&v=' + imgVer : '') + '")' } : undefined;
-  const backHref = '#/movies';
+  const backPath = from && /^\/movies(\?|$)/.test(from) ? from : '/movies';
+  const backHref = '#' + backPath;
+  const listBaseHref = '#/movies';
   const handleManaged = (message: string): void => {
     setPageNotice(message);
     setImgVer(Date.now());
@@ -195,7 +197,7 @@ export function MovieDetailPage({ id, refreshKey, authed }: { id: string; refres
             {it.genres.length > 0 ? (
               <div className="chip-row">
                 {it.genres.map((g) => (
-                  <a className="chip chip-link" key={g} href={backHref + '?genre=' + encodeURIComponent(g)}>
+                  <a className="chip chip-link" key={g} href={listBaseHref + '?genre=' + encodeURIComponent(g)}>
                     {g}
                   </a>
                 ))}

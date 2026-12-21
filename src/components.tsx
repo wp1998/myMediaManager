@@ -106,10 +106,11 @@ export function Poster({ path, title, className, version, width = 320 }: { path?
   );
 }
 
-export function ItemCard({ item }: { item: ItemSummary }) {
+export function ItemCard({ item, from }: { item: ItemSummary; from?: string }) {
   const mainRating = ratingBadgeText(item);
+  const href = '#/' + (item.type === 'tv' ? 'tv/' : 'movie/') + item.id + (from ? '?from=' + encodeURIComponent(from) : '');
   return (
-    <a className="item-card" href={'#/' + (item.type === 'tv' ? 'tv/' : 'movie/') + item.id} title={item.title}>
+    <a className="item-card" href={href} title={item.title}>
       <div className="poster-wrap">
         <Poster path={item.poster_path} title={item.title} />
         {mainRating ? (
