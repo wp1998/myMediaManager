@@ -186,7 +186,7 @@ export function MovieDetailPage({ id, refreshKey, authed, from }: { id: string; 
             {it.original_title && it.original_title !== it.title ? <div className="detail-original">{it.original_title}</div> : null}
             <div className="detail-meta">
               {it.year ? <span>{it.year}</span> : null}
-              <RatingPair item={it} />
+              <RatingPair item={it} withLogos />
               {it.runtime ? <span>{formatRuntime(it.runtime)}</span> : null}
               {it.mpaa ? <span className="content-rating" title="元数据分级（MPAA / 内容评级）">评级 {it.mpaa}</span> : null}
               {it.premiered ? <span>{it.premiered}</span> : null}

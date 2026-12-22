@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { imageUrl } from './api';
+import { ImdbLogo, TmdbLogo } from './RatingLogos';
 import type { ItemSummary } from './types';
 
 export function formatSize(bytes?: number | null): string {
@@ -52,8 +53,8 @@ function voteTitle(votes?: number | null): string | undefined {
   return '评分人数：' + Number(votes).toLocaleString('zh-CN');
 }
 
-/** 主评分：IMDb 优先，缺失回退 TMDB，再兼容旧的单一 rating；评分人数仅在悬停提示中显示。mainOnly 只显示主评分（不带 IMDb/TMDB 来源标签） */
-export function RatingPair({ item, mainOnly = false }: { item: RatingFields; compact?: boolean; mainOnly?: boolean }) {
+/** 主评分：IMDb 优先，缺失回退 TMDB，再兼容旧的单一 rating；评分人数仅在悬停提示中显示。mainOnly 只显示主评分（不带 IMDb/TMDB 来源标签），withLogos 用品牌图形替换 IMDb/TMDB 文字 */
+export function RatingPair({ item, mainOnly = false, withLogos = false }: { item: RatingFields; compact?: boolean; mainOnly?: boolean; withLogos?: boolean }) {
   const imdb = formatRating(item.imdb_rating);
   const tmdb = formatRating(item.tmdb_rating);
   const legacy = formatRating(item.rating);
@@ -62,16 +63,19 @@ export function RatingPair({ item, mainOnly = false }: { item: RatingFields; com
     if (tmdb) return <span className="rating-text rating-tip" title={voteTitle(item.tmdb_votes)}>★ {tmdb}</span>;
     return legacy ? <span className="rating-text rating-tip" title={voteTitle(item.votes)}>★ {legacy}</span> : null;
   }
+  const imdbMark = withLogos ? <ImdbLogo /> : 'IMDb';
+  const tmdbMark = withLogos ? <TmdbLogo /> : 'TMDB';
+  const markClass = withLogos ? ' rating-with-logo' : '';
   if (imdb) {
     return (
       <>
-        <span className="rating-text rating-tip" title={voteTitle(item.imdb_votes)}>IMDb ★ {imdb}</span>
-        {tmdb ? <span className="tmdb-rating rating-tip" title={voteTitle(item.tmdb_votes)}>TMDB ★ {tmdb}</span> : null}
+        <span className={'rating-text rating-tip' + markClass} title={voteTitle(item.imdb_votes)}>{imdbMark} ★ {imdb}</span>
+        {tmdb ? <span className={'tmdb-rating rating-tip' + markClass} title={voteTitle(item.tmdb_votes)}>{tmdbMark} ★ {tmdb}</span> : null}
       </>
     );
   }
   if (tmdb) {
-    return <span className="rating-text rating-tip" title={voteTitle(item.tmdb_votes)}>TMDB ★ {tmdb}</span>;
+    return <span className={'rating-text rating-tip' + markClass} title={voteTitle(item.tmdb_votes)}>{tmdbMark} ★ {tmdb}</span>;
   }
   return legacy ? <span className="rating-text rating-tip" title={voteTitle(item.votes)}>★ {legacy}</span> : null;
 }

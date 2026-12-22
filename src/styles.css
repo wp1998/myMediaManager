@@ -829,6 +829,8 @@ a.stat-card:hover { border-color: var(--c-3d4b5c); }
 }
 .rating-text { color: var(--c-f2cc60); font-weight: 600; }
 .rating-tip { cursor: help; }
+.rating-with-logo { display: inline-flex; align-items: center; gap: 5px; }
+.rating-logo { display: block; height: 24px; width: auto; flex: none; }
 .content-rating {
   display: inline-flex;
   align-items: center;
