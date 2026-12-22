@@ -1263,7 +1263,7 @@ export function ThemeDownloadDialog({
     try {
       if (mode === 'plex') {
         const r = await apiPost<ManageResult>('manage.php', { action: 'item_set_theme', itemId, source: 'plex' });
-        onDone('已从 Plex 主题曲库设置主题曲：' + (r.themeName || 'theme'));
+        onDone('已从 Plex 主题曲库设置背景音乐：' + (r.themeName || 'theme'));
       } else if (mode === 'url') {
         const u = url.trim();
         if (!/^https?:\/\//i.test(u)) {
@@ -1272,7 +1272,7 @@ export function ThemeDownloadDialog({
           return;
         }
         const r = await apiPost<ManageResult>('manage.php', { action: 'item_set_theme', itemId, url: u });
-        onDone('已下载并设置主题曲：' + (r.themeName || 'theme'));
+        onDone('已下载并设置背景音乐：' + (r.themeName || 'theme'));
       } else {
         if (!file) {
           setError('请选择本地音频文件');
@@ -1289,7 +1289,7 @@ export function ThemeDownloadDialog({
         form.append('itemId', itemId);
         form.append('file', file);
         const r = await apiUpload<ManageResult>('manage.php', form);
-        onDone('已上传并设置主题曲：' + (r.themeName || 'theme'));
+        onDone('已上传并设置背景音乐：' + (r.themeName || 'theme'));
       }
     } catch (err) {
       setError(msg(err));
@@ -1298,10 +1298,10 @@ export function ThemeDownloadDialog({
   }
 
   return (
-    <Modal title="手动刮削主题曲" subtitle={title} onClose={onClose}>
+    <Modal title="设置背景音乐" subtitle={title} onClose={onClose}>
       <form className="manage-form" onSubmit={submit}>
         <div className="hint">
-          支持从 Plex 主题曲库获取，或手动填写音频直链 / 上传本地文件；保存为电视剧目录下的 <code>theme.&lt;格式&gt;</code>，如已有主题曲会先备份旧文件。仅电视剧支持主题曲。
+          支持从 Plex 主题曲库获取，或手动填写音频直链 / 上传本地文件；保存为电视剧目录下的 <code>theme.&lt;格式&gt;</code>，如已有背景音乐会先备份旧文件。仅电视剧支持背景音乐。
         </div>
         <div className="theme-source-tabs">
           <button
@@ -1373,7 +1373,7 @@ export function ThemeDownloadDialog({
         )}
         {error ? <div className="error-box"><span>{error}</span></div> : null}
         <div className="modal-foot">
-          <span className="hint">仅电视剧支持主题曲</span>
+          <span className="hint">仅电视剧支持背景音乐</span>
           <div className="modal-buttons">
             <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
             <button
@@ -1381,7 +1381,7 @@ export function ThemeDownloadDialog({
               className="btn primary"
               disabled={busy || (mode === 'url' ? url.trim() === '' : mode === 'upload' ? !file : false)}
             >
-              {busy ? '处理中...' : mode === 'plex' ? '从 Plex 下载并设置' : mode === 'url' ? '下载并设为主题曲' : '上传并设为主题曲'}
+              {busy ? '处理中...' : mode === 'plex' ? '从 Plex 下载并设置' : mode === 'url' ? '下载并设为背景音乐' : '上传并设为背景音乐'}
             </button>
           </div>
         </div>

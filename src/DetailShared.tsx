@@ -453,7 +453,7 @@ export function NfoModal({ id, nfoPath, onClose }: { id: string; nfoPath: string
   );
 }
 
-/** 主题曲行（dt + dd，仅电视剧）：播放/停止由行尾图标按钮控制；暂无时管理员可手动刮削下载 */
+/** 背景音乐行（dt + dd，仅电视剧，主题曲 theme.*）：播放/停止由行尾图标按钮控制；暂无时管理员可手动刮削下载 */
 export function ThemeRow({
   id,
   themePath,
@@ -500,14 +500,14 @@ export function ThemeRow({
     if (p && typeof p.catch === 'function') {
       p.catch(() => {
         setPlaying(false);
-        setError('无法播放主题曲，请检查文件或浏览器权限');
+        setError('无法播放背景音乐，请检查文件或浏览器权限');
       });
     }
   }
 
   return (
     <>
-      <dt>主题曲</dt>
+      <dt>背景音乐</dt>
       <dd className="kv-action">
         {themePath ? (
           <>
@@ -517,8 +517,8 @@ export function ThemeRow({
               className="btn small theme-toggle"
               onClick={toggle}
               aria-pressed={playing}
-              aria-label={playing ? '停止主题曲' : '播放主题曲'}
-              title={error || (playing ? '停止主题曲' : '播放主题曲')}
+              aria-label={playing ? '停止背景音乐' : '播放背景音乐'}
+              title={error || (playing ? '停止背景音乐' : '播放背景音乐')}
             >
               {playing ? '■' : '▶'}
             </button>
@@ -532,7 +532,7 @@ export function ThemeRow({
               onEnded={() => setPlaying(false)}
               onError={() => {
                 setPlaying(false);
-                setError('主题曲加载失败');
+                setError('背景音乐加载失败');
               }}
             />
           </>
@@ -544,7 +544,7 @@ export function ThemeRow({
                 type="button"
                 className="btn small theme-download-btn"
                 onClick={onDownload}
-                title="手动输入音频链接或上传本地音频文件作为主题曲"
+                title="手动输入音频链接或上传本地音频文件作为背景音乐"
               >
                 下载
               </button>
