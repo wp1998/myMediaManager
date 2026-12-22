@@ -491,18 +491,28 @@ export default function App() {
 
   useEffect(() => {
     document.title = site.title || 'myMediaManager';
+    const title = site.title || 'myMediaManager';
     const intro = (site.intro || site.subtitle || '').trim();
-    let meta = document.head.querySelector<HTMLMetaElement>('meta[name="description"]');
-    if (intro) {
-      if (!meta) {
-        meta = document.createElement('meta');
-        meta.setAttribute('name', 'description');
-        document.head.appendChild(meta);
+    const setMeta = (attr: 'name' | 'property', key: string, value: string): void => {
+      let el = document.head.querySelector<HTMLMetaElement>('meta[' + attr + '="' + key + '"]');
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
       }
-      meta.setAttribute('content', intro);
-    } else if (meta) {
-      meta.setAttribute('content', '');
+      el.setAttribute('content', value);
+    };
+    if (intro) setMeta('name', 'description', intro);
+    else {
+      const desc = document.head.querySelector<HTMLMetaElement>('meta[name="description"]');
+      if (desc) desc.setAttribute('content', '');
     }
+    setMeta('property', 'og:title', title);
+    setMeta('property', 'og:site_name', title);
+    if (intro) setMeta('property', 'og:description', intro);
+    setMeta('name', 'twitter:title', title);
+    if (intro) setMeta('name', 'twitter:description', intro);
+    setMeta('name', 'apple-mobile-web-app-title', title);
   }, [site.title, site.intro, site.subtitle]);
 
   const doLogout = useCallback(async () => {

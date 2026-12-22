@@ -25,12 +25,42 @@ if (preg_match('#<title>.*?</title>#is', $html)) {
     $html = preg_replace_callback('#</head>#i', static fn() => $titleTag . "\n  </head>", $html, 1) ?? $html;
 }
 
+$scheme = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')) ? 'https' : 'http';
+$host = trim((string)($_SERVER['HTTP_HOST'] ?? ''));
+if ($host === '' || !preg_match('/^[A-Za-z0-9.\-:\[\]]+$/', $host)) {
+    $host = '192.168.1.37';
+}
+$scriptName = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
+$baseDir = rtrim(str_replace('\\', '/', dirname($scriptName)), '/');
+$baseUrl = $scheme . '://' . $host . $baseDir . '/';
+$shareUrl = $baseUrl . 'share.png';
+
 $metaTags = ['<meta name="application-name" content="myMediaManager" />'];
 if ($intro !== '') {
     $metaTags[] = '<meta name="description" content="' . $esc($intro) . '" />';
-    $metaTags[] = '<meta property="og:title" content="' . $esc($title) . '" />';
+}
+$metaTags[] = '<meta name="apple-mobile-web-app-capable" content="yes" />';
+$metaTags[] = '<meta name="mobile-web-app-capable" content="yes" />';
+$metaTags[] = '<meta name="apple-mobile-web-app-title" content="' . $esc($title) . '" />';
+$metaTags[] = '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />';
+$metaTags[] = '<meta property="og:type" content="website" />';
+$metaTags[] = '<meta property="og:site_name" content="' . $esc($title) . '" />';
+$metaTags[] = '<meta property="og:title" content="' . $esc($title) . '" />';
+if ($intro !== '') {
     $metaTags[] = '<meta property="og:description" content="' . $esc($intro) . '" />';
 }
+$metaTags[] = '<meta property="og:url" content="' . $esc($baseUrl) . '" />';
+$metaTags[] = '<meta property="og:image" content="' . $esc($shareUrl) . '" />';
+$metaTags[] = '<meta property="og:image:type" content="image/png" />';
+$metaTags[] = '<meta property="og:image:width" content="1200" />';
+$metaTags[] = '<meta property="og:image:height" content="630" />';
+$metaTags[] = '<meta property="og:image:alt" content="' . $esc($title) . '" />';
+$metaTags[] = '<meta name="twitter:card" content="summary_large_image" />';
+$metaTags[] = '<meta name="twitter:title" content="' . $esc($title) . '" />';
+if ($intro !== '') {
+    $metaTags[] = '<meta name="twitter:description" content="' . $esc($intro) . '" />';
+}
+$metaTags[] = '<meta name="twitter:image" content="' . $esc($shareUrl) . '" />';
 $metaHtml = implode("\n    ", $metaTags);
 if (preg_match('#<meta\s+name="description"[^>]*>#i', $html)) {
     $html = preg_replace_callback('#<meta\s+name="description"[^>]*>#i', static fn() => $metaHtml, $html, 1) ?? $html;
