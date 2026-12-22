@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { ApiError, apiGet, apiPost, apiUpload, imageUrl, useFetch, videoUrl } from './api';
 import { EmptyState, ErrorBox, Loading, episodeCode, formatRating, formatSize } from './components';
 import { FileTypeIcon, FolderTypeIcon } from './DetailShared';
+import { parseSeasonDirName } from './seasonDir';
 import type {
   Episode,
   EpisodeCandidate,
@@ -389,7 +390,7 @@ export function ScrapeDialog({
   const initialQuery = (() => {
     if (item.guessed_type === 'episode') {
       if (item.show_hint && item.show_hint.trim()) return item.show_hint.trim();
-      if (pathSegs.length >= 4 && /^(season|s)\s*\d{1,2}$/i.test(pathSegs[pathSegs.length - 2])) return pathSegs[pathSegs.length - 3];
+      if (pathSegs.length >= 4 && parseSeasonDirName(pathSegs[pathSegs.length - 2]) != null) return pathSegs[pathSegs.length - 3];
       if (pathSegs.length >= 3) return pathSegs[pathSegs.length - 2];
       return (item.title || '').trim();
     }

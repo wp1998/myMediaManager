@@ -4,8 +4,7 @@ import { AppDb } from './db';
 import { refreshPaths } from './scan';
 import type { RefreshSummary } from './scan';
 import { errMsg, pathExists, shortId } from './util';
-
-const SEASON_DIR_RE = /^(?:season|s)\s*(\d{1,2})$/i;
+import { parseSeasonDirName } from './seasonDir';
 
 export interface NormalizeSeasonDirsConfig {
   dataDir?: string;
@@ -100,9 +99,8 @@ async function discoverShowPlans(showPath: string, show: string, itemId: string 
   const dirs = entries.filter((e) => e.isDirectory()).map((e) => e.name);
   const bySeason = new Map<number, string[]>();
   for (const d of dirs) {
-    const m = SEASON_DIR_RE.exec(d);
-    if (!m) continue;
-    const n = Number(m[1]);
+    const n = parseSeasonDirName(d);
+    if (n == null) continue;
     if (d === 'Season ' + n) continue;
     const list = bySeason.get(n) || [];
     list.push(d);
@@ -160,7 +158,7 @@ async function discoverShowPlans(showPath: string, show: string, itemId: string 
 }
 
 /**
- * 规范化电视剧季目录命名：所有匹配 season/sNN 的季目录统一为 "Season N"。
+ * 规范化电视剧季目录命名：所有可识别的季目录（Season N / S0N / 含 S0N 的发布名 / 第N季 / Specials 等）统一为 "Season N"。
  * - 仅当 apply=true 时执行文件系统重命名/合并，并写入 operations / operation_steps 审计；
  * - 标准季目录已存在时，把不规范目录内文件无损移入标准目录（要求无子目录、无同名冲突），再移除空的原目录；
  * - 重命名完成后只定向刷新受影响剧集的索引（不触发全库扫描）。
@@ -240,8 +238,8 @@ export async function normalizeSeasonDirsCommand(cfg: NormalizeSeasonDirsConfig)
         const vp = String(ep.video_path ?? '');
         const segs = vp.split(/[\\/]/).filter(Boolean);
         const parentDir = segs.length >= 2 ? segs[segs.length - 2] : '';
-        const m = SEASON_DIR_RE.exec(parentDir);
-        if (m && parentDir !== 'Season ' + Number(m[1])) stale = true;
+        const sn = parseSeasonDirName(parentDir);
+        if (sn != null && parentDir !== 'Season ' + sn) stale = true;
         if (!stale) {
           try {
             const ex = JSON.parse(String(ep.extra_json ?? '{}')) as { season_dir?: unknown };

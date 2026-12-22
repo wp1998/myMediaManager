@@ -22,6 +22,47 @@ function q_str(string $key): string
     return isset($_GET[$key]) ? trim((string)$_GET[$key]) : '';
 }
 
+/** 与引擎 engine/seasonDir.ts 保持一致的季目录名识别；无法识别返回 null。 */
+function parse_season_dir_name(string $name): ?int
+{
+    $input = trim($name);
+    if ($input === '') return null;
+    $found = [];
+    if (preg_match_all('/(?:^|[^a-z0-9])(?:season|s)[\s._-]*(\d{1,2})(?![a-z0-9])/i', $input, $m)) {
+        foreach ($m[1] as $raw) {
+            $n = (int)$raw;
+            if ($n >= 0 && $n <= 99) $found[$n] = true;
+        }
+    }
+    if (preg_match_all('/第\s*([0-9]{1,2}|[零一二两三四五六七八九十]{1,3})\s*季/u', $input, $mc)) {
+        $digits = ['零' => 0, '一' => 1, '二' => 2, '两' => 2, '三' => 3, '四' => 4, '五' => 5, '六' => 6, '七' => 7, '八' => 8, '九' => 9];
+        foreach ($mc[1] as $raw) {
+            $s = trim((string)$raw);
+            $n = null;
+            if (preg_match('/^\d{1,2}$/', $s)) {
+                $n = (int)$s;
+            } elseif ($s === '十') {
+                $n = 10;
+            } elseif (mb_strlen($s) === 1 && isset($digits[$s])) {
+                $n = $digits[$s];
+            } else {
+                $pos = mb_strpos($s, '十');
+                if ($pos !== false) {
+                    $leftRaw = mb_substr($s, 0, $pos);
+                    $rightRaw = mb_substr($s, $pos + 1);
+                    $left = $leftRaw === '' ? 1 : ($digits[$leftRaw] ?? null);
+                    $right = $rightRaw === '' ? 0 : (mb_strlen($rightRaw) === 1 ? ($digits[$rightRaw] ?? null) : null);
+                    if ($left !== null && $right !== null) $n = $left * 10 + $right;
+                }
+            }
+            if ($n !== null && $n >= 0 && $n <= 99) $found[$n] = true;
+        }
+    }
+    if (preg_match('/(?:^|[^a-z0-9])specials?(?![a-z0-9])/i', $input)) $found[0] = true;
+    if (count($found) !== 1) return null;
+    return (int)array_key_first($found);
+}
+
 function split_genres($value): array
 {
     if (!is_string($value) || $value === '') return [];
@@ -947,12 +988,13 @@ if ($action === 'pending') {
         $parent = preg_replace('#/[^/]+$#', '', $norm);
         if (!is_string($parent)) $parent = $norm;
         $parentName = basename($parent);
-        $seasonDir = preg_match('/^(?:season|s)\s*(\d{1,2})$/i', $parentName) ? $parent : null;
+        $parentSeason = parse_season_dir_name($parentName);
+        $seasonDir = $parentSeason !== null ? $parent : null;
         $showDir = $seasonDir !== null ? preg_replace('#/[^/]+$#', '', $seasonDir) : $parent;
         if (!is_string($showDir)) $showDir = $parent;
         $season = isset($prow['season']) && $prow['season'] !== null ? (int)$prow['season'] : null;
-        if ($season === null && $seasonDir !== null && preg_match('/^(?:season|s)\s*(\d{1,2})$/i', $parentName, $m)) {
-            $season = (int)$m[1];
+        if ($season === null && $seasonDir !== null && $parentSeason !== null) {
+            $season = $parentSeason;
         }
         if ($season === null && preg_match('/(?:^|[^a-z0-9])s(\d{1,2})e\d{1,3}/i', basename($norm), $m)) {
             $season = (int)$m[1];

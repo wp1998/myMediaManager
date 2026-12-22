@@ -13,6 +13,7 @@ import type { MovieCollectionRefreshResult } from './collections';
 import { expectedSeasonsJson } from './tvSeasons';
 import type { ExpectedSeason } from './tvSeasons';
 import { errMsg } from './util';
+import { parseSeasonDirName } from './seasonDir';
 
 /**
  * P1 全量扫描：只读访问媒体根目录。
@@ -34,7 +35,6 @@ function findThemeFile(files: string[]): string | null {
 }
 const AUDIO_RE = /(?:^|[ .\-_])(AAC|AC3|EAC3|DTS|TrueHD|FLAC|Opus|MP3|Vorbis)(?=[ .\-_]|$)/i;
 const DIR_YEAR_RE = /^(.*\S)\s*\((\d{4})\)$/;
-const SEASON_DIR_RE = /^(?:season|s)\s*(\d{1,2})$/i;
 
 export interface ScanConfig {
   dataDir: string;
@@ -359,8 +359,7 @@ function episodeCode(season: number | null, episode: number | null): string {
   return 'S' + s + 'E' + e;
 }
 function parseSeasonDir(name: string): number | null {
-  const m = SEASON_DIR_RE.exec(name);
-  return m ? Number(m[1]) : null;
+  return parseSeasonDirName(name);
 }
 function parseEpisodeFromName(name: string): { season: number | null; episode: number | null; multi: boolean } {
   const m = /(?:^|[^a-z0-9])s(\d{1,2})e(\d{1,3})(?:-?e?(\d{1,3}))?/i.exec(name);

@@ -19,6 +19,7 @@ import {
   timestamp,
   writeFileAtomic,
 } from './util';
+import { parseSeasonDirName } from './seasonDir';
 
 /**
  * 待整理项人工管理：
@@ -1504,11 +1505,6 @@ function safeNamePart(raw: string): string {
     .trim()
     .replace(/[. ]+$/g, '');
   return s || 'Untitled';
-}
-
-function parseSeasonDirName(name: string): number | null {
-  const m = /^(?:season|s)\s*(\d{1,2})$/i.exec(name.trim());
-  return m ? Number(m[1]) : null;
 }
 
 function parseEpisodeCodeFromName(name: string): { season: number | null; episode: number | null } {
