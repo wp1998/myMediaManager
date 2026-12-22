@@ -62,7 +62,7 @@ function CreditCard({ item }: { item: PersonCreditItem }) {
         <div className="credit-card-title">{item.title}</div>
         <div className="credit-card-sub">
           {item.year ? <span>{item.year}</span> : null}
-          <RatingPair item={item} compact />
+          <RatingPair item={item} compact mainOnly />
           {item.type === 'tv' && item.episode_count ? <span>{item.episode_count} 集</span> : null}
           {item.type === 'movie' && item.resolution ? <span>{item.resolution}</span> : null}
         </div>

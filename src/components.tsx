@@ -52,10 +52,16 @@ function voteTitle(votes?: number | null): string | undefined {
   return '评分人数：' + Number(votes).toLocaleString('zh-CN');
 }
 
-/** 主评分：IMDb 优先，缺失回退 TMDB，再兼容旧的单一 rating；评分人数仅在悬停提示中显示 */
-export function RatingPair({ item }: { item: RatingFields; compact?: boolean }) {
+/** 主评分：IMDb 优先，缺失回退 TMDB，再兼容旧的单一 rating；评分人数仅在悬停提示中显示。mainOnly 只显示主评分（不带 IMDb/TMDB 来源标签） */
+export function RatingPair({ item, mainOnly = false }: { item: RatingFields; compact?: boolean; mainOnly?: boolean }) {
   const imdb = formatRating(item.imdb_rating);
   const tmdb = formatRating(item.tmdb_rating);
+  const legacy = formatRating(item.rating);
+  if (mainOnly) {
+    if (imdb) return <span className="rating-text rating-tip" title={voteTitle(item.imdb_votes)}>★ {imdb}</span>;
+    if (tmdb) return <span className="rating-text rating-tip" title={voteTitle(item.tmdb_votes)}>★ {tmdb}</span>;
+    return legacy ? <span className="rating-text rating-tip" title={voteTitle(item.votes)}>★ {legacy}</span> : null;
+  }
   if (imdb) {
     return (
       <>
@@ -67,7 +73,6 @@ export function RatingPair({ item }: { item: RatingFields; compact?: boolean }) 
   if (tmdb) {
     return <span className="rating-text rating-tip" title={voteTitle(item.tmdb_votes)}>TMDB ★ {tmdb}</span>;
   }
-  const legacy = formatRating(item.rating);
   return legacy ? <span className="rating-text rating-tip" title={voteTitle(item.votes)}>★ {legacy}</span> : null;
 }
 
