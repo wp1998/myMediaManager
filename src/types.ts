@@ -854,6 +854,7 @@ export interface ManageResult {
   deletedPath?: string;
   themePath?: string;
   themeName?: string;
+  tvdbId?: string;
   itemId?: string;
   itemType?: string;
   title?: string;

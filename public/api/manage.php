@@ -83,7 +83,7 @@ if ($method === 'GET') {
         'pendingId' => $pendingId > 0 ? $pendingId : null,
     ];
     if ($itemId !== '') $cfg['itemId'] = $itemId;
-    foreach (['dirName', 'confirm', 'query', 'kind', 'tmdbPath', 'localName', 'episodeId', 'dir', 'url'] as $k) {
+    foreach (['dirName', 'confirm', 'query', 'kind', 'tmdbPath', 'localName', 'episodeId', 'dir', 'url', 'source'] as $k) {
         if (array_key_exists($k, $body) && is_string($body[$k])) {
             $cfg[$k] = $body[$k];
         }

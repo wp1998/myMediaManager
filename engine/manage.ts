@@ -70,6 +70,7 @@ export interface ManageConfig {
   tmdbSeason?: number | string;
   tmdbEpisode?: number | string;
   url?: string;
+  source?: string;
   dir?: string;
   uploadPath?: string;
   uploadName?: string;
@@ -1187,6 +1188,7 @@ interface ItemCtxRow {
   year: number | null;
   tmdb_id: string | null;
   imdb_id: string | null;
+  tvdb_id: string | null;
   imdb_rating: number | null;
   imdb_votes: number | null;
   folder_path: string;
@@ -1201,7 +1203,7 @@ async function itemContext(cfg: ManageConfig, db: AppDb, rawItemId: unknown): Pr
   if (!itemId) throw new ManageError('缺少有效的条目 id', 'bad_id');
   const row = db.raw
     .prepare(
-      'SELECT id, type, title, original_title, year, tmdb_id, imdb_id, imdb_rating, imdb_votes, folder_path, nfo_path, video_path, poster_path, fanart_path FROM items WHERE id = ?',
+      'SELECT id, type, title, original_title, year, tmdb_id, imdb_id, tvdb_id, imdb_rating, imdb_votes, folder_path, nfo_path, video_path, poster_path, fanart_path FROM items WHERE id = ?',
     )
     .get(itemId) as ItemCtxRow | undefined;
   if (!row) throw new ManageError('未找到影视条目：' + itemId, 'not_found');
@@ -3466,21 +3468,83 @@ function isDisallowedThemeHost(hostname: string): boolean {
 }
 
 /**
- * 手动刮削/设置电视剧主题曲：支持音频 URL 下载或本地上传（二选一）。
+ * 手动刮削/设置电视剧主题曲：支持 Plex 主题曲库（按 TVDB ID）、音频 URL 下载或本地上传（三选一）。
  * 仅电视剧支持；保存为剧集目录下 theme.<mp3|flac|m4a|aac|ogg|opus|wav>，覆盖前备份旧主题曲，写审计。
  */
 async function handleItemSetTheme(cfg: ManageConfig, db: AppDb): Promise<ManageResult> {
   const { row, dir } = await itemContext(cfg, db, cfg.itemId);
   if (row.type !== 'tv') throw new ManageError('仅电视剧支持主题曲', 'unsupported_type');
-  const uploadPath = typeof cfg.uploadPath === 'string' ? cfg.uploadPath.trim() : '';
-  const urlRaw = typeof cfg.url === 'string' ? cfg.url.trim() : '';
+  const isPlex = typeof cfg.source === 'string' && cfg.source.trim().toLowerCase() === 'plex';
+  const uploadPath = isPlex || typeof cfg.uploadPath !== 'string' ? '' : cfg.uploadPath.trim();
+  const urlRaw = isPlex || typeof cfg.url !== 'string' ? '' : cfg.url.trim();
   const sourceCount = [uploadPath !== '', urlRaw !== ''].filter(Boolean).length;
-  if (sourceCount !== 1) throw new ManageError('请提供主题曲下载链接或上传本地音频文件（二选一）', 'bad_source');
+  if (isPlex) {
+    if (sourceCount > 0) throw new ManageError('Plex 主题曲库下载不能同时提供音频链接或上传文件', 'bad_source');
+  } else if (sourceCount !== 1) {
+    throw new ManageError('请提供主题曲下载链接或上传本地音频文件（二选一）', 'bad_source');
+  }
   const maxBytes = 50 * 1024 * 1024;
   let buf: Uint8Array;
   let nameHint = '';
-  let source: 'upload' | 'url' = 'upload';
-  if (uploadPath !== '') {
+  let source: 'upload' | 'url' | 'plex' = 'upload';
+  let tvdbId: string | null = null;
+  if (isPlex) {
+    source = 'plex';
+    tvdbId = String(row.tvdb_id || '').trim();
+    if (!/^\d+$/.test(tvdbId)) {
+      const tmdbRaw = String(row.tmdb_id || '').trim();
+      if (!/^\d+$/.test(tmdbRaw)) throw new ManageError('当前电视剧缺少 TMDB ID，无法获取 TVDB ID', 'no_tvdb_id');
+      const key = String(cfg.tmdbKey || '').trim();
+      if (!key) throw new ManageError('当前电视剧缺少 TVDB ID，且未配置 TMDB API Key，无法自动补全', 'no_tvdb_id');
+      const tmdb = new TmdbClient(key, cfg.language || 'zh-CN');
+      let tv;
+      try {
+        tv = await tmdb.getTv(Number(tmdbRaw));
+      } catch (e) {
+        throw new ManageError('获取 TVDB ID 失败：' + errMsg(e), 'tmdb_failed');
+      }
+      const found = tv.external_ids?.tvdb_id != null ? String(tv.external_ids.tvdb_id).trim() : '';
+      if (!/^\d+$/.test(found)) throw new ManageError('未能从 TMDB 获取该电视剧的 TVDB ID', 'no_tvdb_id');
+      tvdbId = found;
+      try {
+        db.raw.prepare('UPDATE items SET tvdb_id = ? WHERE id = ?').run(tvdbId, row.id);
+      } catch {
+        // 回写失败不影响本次下载
+      }
+    }
+    const plexUrl = 'https://tvthemes.plexapp.com/' + tvdbId + '.mp3';
+    let res: Response;
+    try {
+      res = await fetch(plexUrl, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(30000),
+        headers: { 'User-Agent': 'myMediaManager/1.0', Accept: 'audio/mpeg,audio/*;q=0.9,*/*;q=0.1' },
+      });
+    } catch (e) {
+      throw new ManageError('连接 Plex 主题曲库失败：' + errMsg(e), 'download_failed');
+    }
+    if (res.status === 404) throw new ManageError('Plex 主题曲库没有该电视剧的主题曲', 'plex_no_theme');
+    if (res.status === 403) {
+      throw new ManageError('Plex 主题曲库拒绝访问（HTTP 403，可能被 Cloudflare 拦截或该剧没有主题曲）', 'plex_blocked');
+    }
+    if (!res.ok) throw new ManageError('Plex 主题曲库下载失败：HTTP ' + res.status, 'download_failed');
+    const ct = String(res.headers.get('content-type') || '').toLowerCase();
+    if (ct && !ct.startsWith('audio/') && !ct.startsWith('application/octet-stream')) {
+      throw new ManageError('Plex 主题曲库没有返回有效音频（可能没有该剧主题曲，或请求被 Cloudflare 拦截）', 'plex_no_theme');
+    }
+    const lenHeader = Number(res.headers.get('content-length') || '');
+    if (Number.isFinite(lenHeader) && lenHeader > maxBytes) throw new ManageError('主题曲文件过大（最大 50MB）', 'too_large');
+    let arrBuf: ArrayBuffer;
+    try {
+      arrBuf = await res.arrayBuffer();
+    } catch (e) {
+      throw new ManageError('读取 Plex 主题曲内容失败：' + errMsg(e), 'download_failed');
+    }
+    if (arrBuf.byteLength <= 0) throw new ManageError('Plex 主题曲库返回了空文件', 'plex_no_theme');
+    if (arrBuf.byteLength > maxBytes) throw new ManageError('主题曲文件过大（最大 50MB）', 'too_large');
+    buf = new Uint8Array(arrBuf);
+    nameHint = plexUrl;
+  } else if (uploadPath !== '') {
     let st;
     try {
       st = await fs.lstat(uploadPath);
@@ -3526,9 +3590,15 @@ async function handleItemSetTheme(cfg: ManageConfig, db: AppDb): Promise<ManageR
     buf = new Uint8Array(arrBuf);
     nameHint = url.pathname;
   }
-  if (buf.length < 16) throw new ManageError('音频文件内容无效', 'bad_audio');
+  if (buf.length < 16) {
+    if (isPlex) throw new ManageError('Plex 主题曲库返回的内容不是有效音频（可能没有该剧主题曲，或请求被 Cloudflare 拦截）', 'plex_no_theme');
+    throw new ManageError('音频文件内容无效', 'bad_audio');
+  }
   const ext = detectThemeExt(buf, nameHint);
-  if (!ext) throw new ManageError('仅支持 MP3 / FLAC / M4A / AAC / OGG / OPUS / WAV 音频文件', 'bad_audio');
+  if (!ext) {
+    if (isPlex) throw new ManageError('Plex 主题曲库返回的内容不是有效音频（可能没有该剧主题曲，或请求被 Cloudflare 拦截）', 'plex_no_theme');
+    throw new ManageError('仅支持 MP3 / FLAC / M4A / AAC / OGG / OPUS / WAV 音频文件', 'bad_audio');
+  }
   const destName = 'theme.' + ext;
   const dest = path.join(dir, destName);
   if (!isStrictlyInside(dir, dest)) throw new ManageError('主题曲目标路径越界', 'outside_root');
@@ -3577,6 +3647,7 @@ async function handleItemSetTheme(cfg: ManageConfig, db: AppDb): Promise<ManageR
     themePath: dest,
     themeName: destName,
     source,
+    ...(tvdbId ? { tvdbId } : {}),
     backupPath,
   };
 }

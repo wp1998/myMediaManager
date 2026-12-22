@@ -1249,7 +1249,7 @@ export function ThemeDownloadDialog({
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
-  const [mode, setMode] = useState<'url' | 'upload'>('url');
+  const [mode, setMode] = useState<'plex' | 'url' | 'upload'>('url');
   const [url, setUrl] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1261,7 +1261,10 @@ export function ThemeDownloadDialog({
     setBusy(true);
     setError('');
     try {
-      if (mode === 'url') {
+      if (mode === 'plex') {
+        const r = await apiPost<ManageResult>('manage.php', { action: 'item_set_theme', itemId, source: 'plex' });
+        onDone('已从 Plex 主题曲库设置主题曲：' + (r.themeName || 'theme'));
+      } else if (mode === 'url') {
         const u = url.trim();
         if (!/^https?:\/\//i.test(u)) {
           setError('请输入 http:// 或 https:// 开头的音频链接');
@@ -1298,7 +1301,7 @@ export function ThemeDownloadDialog({
     <Modal title="手动刮削主题曲" subtitle={title} onClose={onClose}>
       <form className="manage-form" onSubmit={submit}>
         <div className="hint">
-          支持 MP3 / FLAC / M4A / AAC / OGG / OPUS / WAV，最大 50MB；保存为电视剧目录下的 <code>theme.&lt;格式&gt;</code>，如已有主题曲会先备份旧文件。仅电视剧支持主题曲。
+          支持从 Plex 主题曲库获取，或手动填写音频直链 / 上传本地文件；保存为电视剧目录下的 <code>theme.&lt;格式&gt;</code>，如已有主题曲会先备份旧文件。仅电视剧支持主题曲。
         </div>
         <div className="theme-source-tabs">
           <button
@@ -1323,8 +1326,23 @@ export function ThemeDownloadDialog({
           >
             本地上传
           </button>
+          <button
+            type="button"
+            className={'btn small' + (mode === 'plex' ? ' active-btn' : '')}
+            onClick={() => {
+              setMode('plex');
+              setError('');
+            }}
+            disabled={busy}
+          >
+            Plex 主题曲库
+          </button>
         </div>
-        {mode === 'url' ? (
+        {mode === 'plex' ? (
+          <div className="hint">
+            按该电视剧的 TVDB ID 从 Plex 主题曲库（tvthemes.plexapp.com）下载，通常为 30 秒以内的 MP3；缺少 TVDB ID 时会尝试通过 TMDB 自动补全。该服务为第三方公开接口，部分剧集可能没有主题曲，或因网络限制无法访问。
+          </div>
+        ) : mode === 'url' ? (
           <>
             <label className="field-label" htmlFor="theme-url">音频下载链接（http/https）</label>
             <input
@@ -1361,9 +1379,9 @@ export function ThemeDownloadDialog({
             <button
               type="submit"
               className="btn primary"
-              disabled={busy || (mode === 'url' ? url.trim() === '' : !file)}
+              disabled={busy || (mode === 'url' ? url.trim() === '' : mode === 'upload' ? !file : false)}
             >
-              {busy ? '处理中...' : mode === 'url' ? '下载并设为主题曲' : '上传并设为主题曲'}
+              {busy ? '处理中...' : mode === 'plex' ? '从 Plex 下载并设置' : mode === 'url' ? '下载并设为主题曲' : '上传并设为主题曲'}
             </button>
           </div>
         </div>
