@@ -85,10 +85,21 @@ if (array_key_exists('site_title', $body) && is_string($body['site_title'])) {
     if (mb_strlen($title) > 80) json_error('网站标题不能超过 80 个字符', 200, 'bad_title');
     $settings['site_title'] = $title;
 }
-if (array_key_exists('site_description', $body) && is_string($body['site_description'])) {
-    $desc = trim($body['site_description']);
-    if (mb_strlen($desc) > 300) json_error('网站介绍不能超过 300 个字符', 200, 'bad_description');
-    $settings['site_description'] = $desc;
+if (array_key_exists('site_subtitle', $body) && is_string($body['site_subtitle'])) {
+    $subtitle = trim($body['site_subtitle']);
+    if (mb_strlen($subtitle) > 300) json_error('副标题不能超过 300 个字符', 200, 'bad_subtitle');
+    $settings['site_subtitle'] = $subtitle;
+    unset($settings['site_description']);
+} elseif (array_key_exists('site_description', $body) && is_string($body['site_description'])) {
+    $subtitle = trim($body['site_description']);
+    if (mb_strlen($subtitle) > 300) json_error('副标题不能超过 300 个字符', 200, 'bad_subtitle');
+    $settings['site_subtitle'] = $subtitle;
+    unset($settings['site_description']);
+}
+if (array_key_exists('site_intro', $body) && is_string($body['site_intro'])) {
+    $intro = trim($body['site_intro']);
+    if (mb_strlen($intro) > 300) json_error('网站介绍不能超过 300 个字符', 200, 'bad_intro');
+    $settings['site_intro'] = $intro;
 }
 if (array_key_exists('site_footer', $body) && is_string($body['site_footer'])) {
     $footer = trim($body['site_footer']);

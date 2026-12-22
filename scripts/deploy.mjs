@@ -108,6 +108,18 @@ async function main() {
   }
 
   // 3. 写入 data_dir.php（站点根之外的绝对路径）
+  // 2c. 动态首页入口：index.html 作为 SPA 壳改名为 app.html，由 index.php 注入网站标题/介绍
+  if (!opts.dryRun) {
+    const builtIndex = path.join(target, 'index.html');
+    if (fs.existsSync(builtIndex)) {
+      fs.copyFileSync(builtIndex, path.join(target, 'app.html'));
+      fs.unlinkSync(builtIndex);
+      console.log('已写入动态入口：index.php + app.html（移除静态 index.html）');
+    }
+  } else {
+    console.log('[试运行] 将把 index.html 转为 app.html 并由 index.php 提供动态 HTML 源码介绍');
+  }
+
   const dataDirPhp = "<?php\nif (!defined('MM_APP')) { http_response_code(404); exit; }\nreturn " + JSON.stringify(opts.dataAbs) + ";\n";
   if (!opts.dryRun) {
     fs.writeFileSync(path.join(target, 'api', 'data_dir.php'), dataDirPhp, 'utf8');

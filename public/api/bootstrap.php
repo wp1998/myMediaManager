@@ -40,7 +40,8 @@ function default_settings(): array
         'node_bin' => '/usr/local/bin/node',
         'probe_file' => '',
         'site_title' => 'myMediaManager',
-        'site_description' => '',
+        'site_subtitle' => '',
+        'site_intro' => '',
         'site_footer' => '',
     ];
 }
@@ -48,9 +49,15 @@ function default_settings(): array
 function site_payload(array $settings): array
 {
     $title = trim((string)($settings['site_title'] ?? ''));
+    $subtitle = trim((string)($settings['site_subtitle'] ?? ''));
+    $intro = trim((string)($settings['site_intro'] ?? ''));
+    if ($intro === '') {
+        $intro = $subtitle;
+    }
     return [
         'title' => $title !== '' ? $title : 'myMediaManager',
-        'description' => (string)($settings['site_description'] ?? ''),
+        'subtitle' => $subtitle,
+        'intro' => $intro,
         'footer' => (string)($settings['site_footer'] ?? ''),
     ];
 }
@@ -67,6 +74,10 @@ function load_settings(): array
         return $defaults;
     }
     $settings = array_merge($defaults, $loaded);
+    // 旧版 site_description 作为副标题迁移
+    if (!array_key_exists('site_subtitle', $loaded) && array_key_exists('site_description', $loaded)) {
+        $settings['site_subtitle'] = (string)$loaded['site_description'];
+    }
     if (!isset($settings['roots']) || !is_array($settings['roots'])) {
         $settings['roots'] = $defaults['roots'];
     }
@@ -325,7 +336,8 @@ function masked_settings(array $settings): array
         'node_bin' => (string)($settings['node_bin'] ?? ''),
         'probe_file' => (string)($settings['probe_file'] ?? ''),
         'site_title' => (string)($settings['site_title'] ?? 'myMediaManager'),
-        'site_description' => (string)($settings['site_description'] ?? ''),
+        'site_subtitle' => (string)($settings['site_subtitle'] ?? ''),
+        'site_intro' => (string)($settings['site_intro'] ?? ''),
         'site_footer' => (string)($settings['site_footer'] ?? ''),
     ];
 }

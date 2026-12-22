@@ -56,7 +56,8 @@ export default function SettingsPage() {
   const [cacheMessage, setCacheMessage] = useState('');
   const [cacheError, setCacheError] = useState('');
   const [siteTitle, setSiteTitle] = useState('myMediaManager');
-  const [siteDescription, setSiteDescription] = useState('');
+  const [siteSubtitle, setSiteSubtitle] = useState('');
+  const [siteIntro, setSiteIntro] = useState('');
   const [siteFooter, setSiteFooter] = useState('');
   const [siteSaving, setSiteSaving] = useState(false);
   const [siteMessage, setSiteMessage] = useState('');
@@ -65,7 +66,8 @@ export default function SettingsPage() {
     if (settings) {
       setJellyfinUrl(settings.jellyfin_url || 'http://192.168.1.37:8096');
       setSiteTitle(settings.site_title ?? 'myMediaManager');
-      setSiteDescription(settings.site_description ?? '');
+      setSiteSubtitle(settings.site_subtitle ?? '');
+      setSiteIntro(settings.site_intro ?? '');
       setSiteFooter(settings.site_footer ?? '');
     }
   }, [settings]);
@@ -104,17 +106,20 @@ export default function SettingsPage() {
     try {
       const r = await apiPost<{ ok: boolean; settings: SettingsInfo; site?: SiteInfo }>('settings.php', {
         site_title: siteTitle.trim(),
-        site_description: siteDescription.trim(),
+        site_subtitle: siteSubtitle.trim(),
+        site_intro: siteIntro.trim(),
         site_footer: siteFooter.trim(),
       });
       const savedSite: SiteInfo = r.site || {
         title: siteTitle.trim() || 'myMediaManager',
-        description: siteDescription.trim(),
+        subtitle: siteSubtitle.trim(),
+        intro: siteIntro.trim() || siteSubtitle.trim(),
         footer: siteFooter.trim(),
       };
       // 用服务端返回的最终值（trim / 空标题回退）同步表单，不立即 reload 设置数据，避免旧缓存覆盖刚保存内容
       setSiteTitle(savedSite.title);
-      setSiteDescription(savedSite.description);
+      setSiteSubtitle(savedSite.subtitle || '');
+      setSiteIntro(r.settings?.site_intro ?? siteIntro.trim());
       setSiteFooter(savedSite.footer);
       setSiteMessage('网站信息已保存');
       window.dispatchEvent(new CustomEvent<SiteInfo>('mm-site-updated', { detail: savedSite }));
@@ -302,14 +307,27 @@ export default function SettingsPage() {
               />
             </div>
             <div className="field site-field-full">
-              <label className="field-label" htmlFor="site-description">网站介绍</label>
+              <label className="field-label" htmlFor="site-subtitle">副标题</label>
               <textarea
-                id="site-description"
+                id="site-subtitle"
                 className="input site-textarea"
                 rows={2}
-                value={siteDescription}
-                onChange={(e) => setSiteDescription(e.target.value)}
-                placeholder="显示在网站标题下方（可留空）"
+                value={siteSubtitle}
+                onChange={(e) => setSiteSubtitle(e.target.value)}
+                placeholder="显示在网站标题旁（可留空）"
+                maxLength={300}
+                disabled={siteSaving}
+              />
+            </div>
+            <div className="field site-field-full">
+              <label className="field-label" htmlFor="site-intro">网站介绍</label>
+              <textarea
+                id="site-intro"
+                className="input site-textarea"
+                rows={2}
+                value={siteIntro}
+                onChange={(e) => setSiteIntro(e.target.value)}
+                placeholder="写入网页 HTML 源码的 meta description（留空时沿用副标题）"
                 maxLength={300}
                 disabled={siteSaving}
               />

@@ -108,7 +108,8 @@ export interface CacheInfo {
 
 export interface SiteInfo {
   title: string;
-  description: string;
+  subtitle: string;
+  intro: string;
   footer: string;
 }
 
@@ -135,7 +136,8 @@ export interface SettingsInfo {
   node_bin: string;
   probe_file: string;
   site_title?: string;
-  site_description?: string;
+  site_subtitle?: string;
+  site_intro?: string;
   site_footer?: string;
 }
 

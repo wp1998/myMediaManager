@@ -12,4 +12,8 @@ return array (
   ),
   'node_bin' => '/usr/local/bin/node',
   'probe_file' => '/volume1/电影/__mm_p0_test__/Probe.Test.Movie.2020.1080p.BluRay.x264-GROUP.mkv',
+  'site_title' => 'myMediaManager',
+  'site_subtitle' => '',
+  'site_intro' => '',
+  'site_footer' => '',
 );

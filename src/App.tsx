@@ -353,8 +353,8 @@ function Shell({
         <div className="topbar-left">
           <div className="brand-block">
             <a className="brand" href="#/">{site.title || 'myMediaManager'}</a>
-            {site.description ? (
-              <span className="brand-desc" title={site.description}>{site.description}</span>
+            {site.subtitle ? (
+              <span className="brand-desc" title={site.subtitle}>{site.subtitle}</span>
             ) : null}
           </div>
           <nav className="nav">
@@ -459,7 +459,7 @@ function Shell({
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null);
-  const [site, setSite] = useState<SiteInfo>({ title: 'myMediaManager', description: '', footer: '' });
+  const [site, setSite] = useState<SiteInfo>({ title: 'myMediaManager', subtitle: '', intro: '', footer: '' });
 
   useEffect(() => {
     let alive = true;
@@ -491,7 +491,19 @@ export default function App() {
 
   useEffect(() => {
     document.title = site.title || 'myMediaManager';
-  }, [site.title]);
+    const intro = (site.intro || site.subtitle || '').trim();
+    let meta = document.head.querySelector<HTMLMetaElement>('meta[name="description"]');
+    if (intro) {
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.setAttribute('name', 'description');
+        document.head.appendChild(meta);
+      }
+      meta.setAttribute('content', intro);
+    } else if (meta) {
+      meta.setAttribute('content', '');
+    }
+  }, [site.title, site.intro, site.subtitle]);
 
   const doLogout = useCallback(async () => {
     await logout();
