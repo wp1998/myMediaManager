@@ -69,16 +69,17 @@ function imdb_usage_today(PDO $db): int
 function imdb_summary(PDO $db): array
 {
     $items = [
-        'movie' => ['total' => 0, 'imdb' => 0, 'tmdb' => 0, 'pending' => 0],
-        'tv' => ['total' => 0, 'imdb' => 0, 'tmdb' => 0, 'pending' => 0],
+        'movie' => ['total' => 0, 'imdb' => 0, 'tmdb' => 0, 'pending' => 0, 'no_rating' => 0],
+        'tv' => ['total' => 0, 'imdb' => 0, 'tmdb' => 0, 'pending' => 0, 'no_rating' => 0],
     ];
-    $episodes = ['total' => 0, 'imdb' => 0, 'tmdb' => 0, 'pending' => 0];
+    $episodes = ['total' => 0, 'imdb' => 0, 'tmdb' => 0, 'pending' => 0, 'no_rating' => 0, 'ineligible' => 0];
     try {
         $rows = $db->query(
             "SELECT type, COUNT(*) AS total,
                     SUM(CASE WHEN imdb_rating IS NOT NULL THEN 1 ELSE 0 END) AS imdb_count,
                     SUM(CASE WHEN tmdb_rating IS NOT NULL THEN 1 ELSE 0 END) AS tmdb_count,
-                    SUM(CASE WHEN imdb_rating IS NULL AND imdb_checked_at IS NULL THEN 1 ELSE 0 END) AS pending_count
+                    SUM(CASE WHEN imdb_rating IS NULL AND imdb_checked_at IS NULL THEN 1 ELSE 0 END) AS pending_count,
+                    SUM(CASE WHEN imdb_rating IS NULL AND imdb_checked_at IS NOT NULL THEN 1 ELSE 0 END) AS no_rating_count
              FROM items GROUP BY type"
         )->fetchAll();
         foreach ($rows as $r) {
@@ -89,13 +90,16 @@ function imdb_summary(PDO $db): array
                 'imdb' => (int)$r['imdb_count'],
                 'tmdb' => (int)$r['tmdb_count'],
                 'pending' => (int)$r['pending_count'],
+                'no_rating' => (int)$r['no_rating_count'],
             ];
         }
         $ep = $db->query(
             "SELECT COUNT(*) AS total,
                     SUM(CASE WHEN imdb_rating IS NOT NULL THEN 1 ELSE 0 END) AS imdb_count,
                     SUM(CASE WHEN tmdb_rating IS NOT NULL THEN 1 ELSE 0 END) AS tmdb_count,
-                    SUM(CASE WHEN season IS NOT NULL AND episode IS NOT NULL AND imdb_rating IS NULL AND imdb_checked_at IS NULL THEN 1 ELSE 0 END) AS pending_count
+                    SUM(CASE WHEN season IS NOT NULL AND episode IS NOT NULL AND imdb_rating IS NULL AND imdb_checked_at IS NULL THEN 1 ELSE 0 END) AS pending_count,
+                    SUM(CASE WHEN season IS NOT NULL AND episode IS NOT NULL AND imdb_rating IS NULL AND imdb_checked_at IS NOT NULL THEN 1 ELSE 0 END) AS no_rating_count,
+                    SUM(CASE WHEN season IS NULL OR episode IS NULL THEN 1 ELSE 0 END) AS ineligible_count
              FROM episodes"
         )->fetch();
         if (is_array($ep)) {
@@ -104,6 +108,8 @@ function imdb_summary(PDO $db): array
                 'imdb' => (int)$ep['imdb_count'],
                 'tmdb' => (int)$ep['tmdb_count'],
                 'pending' => (int)$ep['pending_count'],
+                'no_rating' => (int)$ep['no_rating_count'],
+                'ineligible' => (int)$ep['ineligible_count'],
             ];
         }
     } catch (Throwable $e) {

@@ -521,6 +521,9 @@ export interface ImdbCountsGroup {
   imdb: number;
   tmdb: number;
   pending: number;
+  no_rating: number;
+  /** 仅分集：缺少季号或集号、不参与同步的条目数 */
+  ineligible?: number;
 }
 
 export interface ImdbSummaryResponse {

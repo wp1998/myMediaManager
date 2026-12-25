@@ -463,11 +463,21 @@ export default function SettingsPage() {
                 {counts ? (
                   <dl className="kv db-kv">
                     <dt>电影</dt>
-                    <dd>共 {counts.movies.total} 部 · IMDb {counts.movies.imdb} · TMDB {counts.movies.tmdb} · 待同步 {counts.movies.pending}</dd>
+                    <dd>
+                      共 {counts.movies.total} 部 · IMDb 已评分 {counts.movies.imdb} · TMDB 已评分 {counts.movies.tmdb}
+                      {' '}· 已查无 IMDb 评分 {counts.movies.no_rating} · 待同步（未查询） {counts.movies.pending}
+                    </dd>
                     <dt>电视剧</dt>
-                    <dd>共 {counts.tv.total} 部 · IMDb {counts.tv.imdb} · TMDB {counts.tv.tmdb} · 待同步 {counts.tv.pending}</dd>
+                    <dd>
+                      共 {counts.tv.total} 部 · IMDb 已评分 {counts.tv.imdb} · TMDB 已评分 {counts.tv.tmdb}
+                      {' '}· 已查无 IMDb 评分 {counts.tv.no_rating} · 待同步（未查询） {counts.tv.pending}
+                    </dd>
                     <dt>分集</dt>
-                    <dd>共 {counts.episodes.total} 集 · IMDb {counts.episodes.imdb} · TMDB {counts.episodes.tmdb} · 待同步 {counts.episodes.pending}</dd>
+                    <dd>
+                      共 {counts.episodes.total} 集 · IMDb 已评分 {counts.episodes.imdb} · TMDB 已评分 {counts.episodes.tmdb}
+                      {' '}· 已查无 IMDb 评分 {counts.episodes.no_rating} · 待同步（未查询） {counts.episodes.pending}
+                      {counts.episodes.ineligible ? ' · 无季集号不参与同步 ' + counts.episodes.ineligible : ''}
+                    </dd>
                     <dt>今日 OMDb 请求</dt>
                     <dd>
                       {imdbSummary?.today_used ?? 0} / {imdbSummary?.daily_limit ?? 900}
@@ -477,6 +487,11 @@ export default function SettingsPage() {
                 ) : (
                   <div className="hint">正在读取 IMDb 评分统计...</div>
                 )}
+                {counts ? (
+                  <div className="hint cache-note">
+                    说明：「待同步（未查询）」指尚未查询过 OMDb 的条目；「已查无 IMDb 评分」指已查询过但 OMDb 未找到或无评分，不计入待同步；如需重试这些条目，请勾选「强制刷新已有 IMDb 评分」。
+                  </div>
+                ) : null}
                 {running || job ? (
                   <div className="imdb-job-box">
                     {running ? (
@@ -492,7 +507,7 @@ export default function SettingsPage() {
                       <div className="hint">
                         上次同步：{job?.phase || job?.status}
                         {res
-                          ? ' · 更新条目 ' + res.updatedItems + '、分集 ' + res.updatedEpisodes + '，未找到 ' + (res.notFoundItems + res.notFoundEpisodes) + '，失败 ' + res.failed + '，今日已用 ' + res.todayUsed + '/' + res.dailyLimit + '；剩余待同步 ' + (res.remainingItems + res.remainingEpisodes) + ' 条'
+                          ? ' · 更新条目 ' + res.updatedItems + '、分集 ' + res.updatedEpisodes + '，未找到/无评分 ' + (res.notFoundItems + res.notFoundEpisodes) + '，失败 ' + res.failed + '，今日已用 ' + res.todayUsed + '/' + res.dailyLimit + '；剩余待同步（未查询） ' + (res.remainingItems + res.remainingEpisodes) + ' 条'
                           : ''}
                         {job?.error ? ' · 错误：' + job.error : ''}
                       </div>
