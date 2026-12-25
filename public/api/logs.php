@@ -45,6 +45,7 @@ $opLabels = [
     'manual-delete' => '人工删除目录',
     'manual-delete-files' => '人工删除文件',
     'manual-delete-item' => '人工删除影视条目',
+    'manual-delete-season' => '人工删除电视剧季',
     'p0-organize' => 'P0 整理流程',
     'p0-undo' => 'P0 撤销整理',
     'manual-scrape-images' => '刮削下载图片',

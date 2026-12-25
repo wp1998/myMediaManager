@@ -3,7 +3,7 @@ import { apiGet, apiPost, imageUrl, useFetch } from './api';
 import { ErrorBox, Loading, Poster, RatingPair, StatePill, episodeCode, formatSize } from './components';
 import { CastPanel, DirectoryTreeModal, NfoModal, ProductionInfoPanel, ThemeRow } from './DetailShared';
 import { aspectLabel, audioCodecInfo, channelLayout, videoCodecInfo } from './MovieDetailPage';
-import { EpisodeRescrapeDialog, ItemDeleteDialog, ItemImageDialog, ItemRescrapeDialog, ThemeDownloadDialog, VideoPlayerDialog } from './ManageDialogs';
+import { EpisodeRescrapeDialog, ItemDeleteDialog, ItemImageDialog, ItemRescrapeDialog, SeasonDeleteDialog, ThemeDownloadDialog, VideoPlayerDialog } from './ManageDialogs';
 import { navigate } from './router';
 import type { Episode, ExpectedSeason, ItemData, MediaInfo, SeasonInfo } from './types';
 
@@ -66,6 +66,7 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
   const [rescrapeEpisode, setRescrapeEpisode] = useState<Episode | null>(null);
   const [playerEpisode, setPlayerEpisode] = useState<Episode | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteSeasonOpen, setDeleteSeasonOpen] = useState(false);
   const [themeDialogOpen, setThemeDialogOpen] = useState(false);
   const [imageDialog, setImageDialog] = useState<TvImageDialogState | null>(null);
   const [pageNotice, setPageNotice] = useState('');
@@ -81,6 +82,7 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
     setRescrapeOpen(false);
     setRescrapeEpisode(null);
     setDeleteOpen(false);
+    setDeleteSeasonOpen(false);
     setThemeDialogOpen(false);
     setImageDialog(null);
     setPageNotice('');
@@ -473,21 +475,32 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
                         <span>文件 {selectedMeta.file_count ?? 0} 个</span>
                         <span>视频 {selectedMeta.episodes} 集 / {formatSize(selectedMeta.video_size)}</span>
                         <span>目录共 {formatSize(selectedMeta.total_size)}</span>
-                        {selectedMeta.files && selectedMeta.files.length > 0 ? (
+                        <span className="season-meta-actions">
+                          {selectedMeta.files && selectedMeta.files.length > 0 ? (
+                            <button
+                              type="button"
+                              className="btn small season-file-detail"
+                              onClick={() => {
+                                const dir = selectedMeta.dir || '';
+                                const base = (it.folder_path || '').replace(/[\\/]+$/, '');
+                                setSeasonTree({ dir, folderPath: dir ? base + '/' + dir : base });
+                              }}
+                              aria-label="查看季目录文件树"
+                              title="查看季目录文件树"
+                            >
+                              文件详情
+                            </button>
+                          ) : null}
                           <button
                             type="button"
-                            className="btn small season-file-detail"
-                            onClick={() => {
-                              const dir = selectedMeta.dir || '';
-                              const base = (it.folder_path || '').replace(/[\\/]+$/, '');
-                              setSeasonTree({ dir, folderPath: dir ? base + '/' + dir : base });
-                            }}
-                            aria-label="查看季目录文件树"
-                            title="查看季目录文件树"
+                            className="btn small danger-outline season-delete-btn"
+                            onClick={() => setDeleteSeasonOpen(true)}
+                            aria-label="删除当前季"
+                            title="删除当前季目录及其全部文件与数据信息"
                           >
-                            详情
+                            删除当前季
                           </button>
-                        ) : null}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -637,6 +650,20 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
           onDeleted={() => {
             setDeleteOpen(false);
             navigate(backHref);
+          }}
+        />
+      ) : null}
+      {deleteSeasonOpen && selectedMeta && selectedSeasonNumber != null ? (
+        <SeasonDeleteDialog
+          itemId={it.id}
+          title={it.title}
+          season={selectedSeasonNumber}
+          seasonDir={selectedMeta.dir}
+          onClose={() => setDeleteSeasonOpen(false)}
+          onDeleted={(message) => {
+            setDeleteSeasonOpen(false);
+            setSelectedSeason(null);
+            handleManaged(message);
           }}
         />
       ) : null}

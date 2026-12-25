@@ -14,6 +14,7 @@ import type {
   ManagedEntry,
   PendingInspectData,
   PendingItem,
+  SeasonDeleteInfoData,
   TmdbCandidate,
   TmdbSearchData,
 } from './types';
@@ -1036,6 +1037,107 @@ export function ItemDeleteDialog({
               <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
               <button type="submit" className="btn danger" disabled={busy || !matches || !allowed}>
                 {busy ? '删除中...' : '永久删除' + typeLabel}
+              </button>
+            </div>
+          </div>
+        </form>
+      ) : null}
+    </Modal>
+  );
+}
+
+export function SeasonDeleteDialog({
+  itemId,
+  title,
+  season,
+  seasonDir,
+  onClose,
+  onDeleted,
+}: {
+  itemId: string;
+  title: string;
+  season: number;
+  seasonDir?: string;
+  onClose: () => void;
+  onDeleted: (message: string) => void;
+}) {
+  const seasonLabel = season === 0 ? '特别篇' : '第 ' + season + ' 季';
+  const inspect = useFetch(
+    () => apiGet<SeasonDeleteInfoData>('manage.php', { action: 'season_delete_info', itemId, season }),
+    [itemId, season],
+  );
+  const data = inspect.data;
+  const expected = data?.expectedConfirm || data?.dirName || seasonDir || '';
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const matches = confirm === expected && expected !== '';
+  const allowed = !!data && data.canDelete !== false;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!matches || !allowed || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await apiPost<ManageResult>('manage.php', { action: 'item_delete_season', itemId, season, confirm });
+      const itemTitle = r.title || data?.item?.title || title;
+      const seasonName = r.seasonLabel || data?.seasonLabel || seasonLabel;
+      const dirName = r.seasonDirName || data?.dirName || expected;
+      onDeleted('已删除电视剧《' + itemTitle + '》' + seasonName + '（' + dirName + '）及其全部文件与数据信息');
+    } catch (err) {
+      setError(msg(err));
+      setBusy(false);
+    }
+  }
+
+  const counts = data?.counts;
+  return (
+    <Modal title={'删除' + seasonLabel} subtitle={data?.item?.title || title} onClose={onClose}>
+      {inspect.error && !data ? <ErrorBox message={inspect.error} onRetry={inspect.reload} /> : null}
+      {inspect.loading && !data ? <Loading text="统计季目录与关联信息..." /> : null}
+      {data ? (
+        <form className="manage-form" onSubmit={submit}>
+          <div className="danger-box">
+            <strong>危险操作：将永久删除当前季目录及其全部文件（视频 / NFO / 字幕 / 图片等），不会进入备份，不可撤销。</strong>
+            <div className="danger-line">季目录：<code>{data.dir}</code></div>
+            <div>
+              共 {counts?.files || 0} 个文件、{counts?.dirs || 0} 个子目录，合计 <strong>{formatSize(counts?.size)}</strong>
+              {data.hasVideo ? '（包含视频文件）' : ''}。
+            </div>
+            <div>
+              同时清除数据库中的 {counts?.episodes || 0} 条分集、{counts?.media || 0} 条分集视频信息缓存、对应搜索索引
+              {counts?.pending ? '与该季目录下的 ' + counts.pending + ' 条待整理记录' : ''}。
+              电视剧条目、其他季、剧集根目录文件与 tvshow.nfo 保持不变。
+            </div>
+            {data.truncated ? <div className="hint">目录条目过多，文件统计仅含前 4000 条。</div> : null}
+          </div>
+          {!allowed ? (
+            <div className="warn-box">
+              {data.reason || '当前条件不允许删除该季。'}
+            </div>
+          ) : null}
+          <label className="field-label" htmlFor="season-delete-confirm">
+            请输入季目录名 <code>{expected}</code> 以确认删除：
+          </label>
+          <input
+            id="season-delete-confirm"
+            className="input"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            placeholder={expected}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={busy}
+            autoFocus
+          />
+          {error ? <div className="error-box"><span>{error}</span></div> : null}
+          <div className="modal-foot">
+            <span className="hint">{!allowed ? '当前条件不允许删除' : matches ? '确认名称已匹配' : '名称不匹配时无法删除'}</span>
+            <div className="modal-buttons">
+              <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
+              <button type="submit" className="btn danger" disabled={busy || !matches || !allowed}>
+                {busy ? '删除中...' : '永久删除' + seasonLabel}
               </button>
             </div>
           </div>

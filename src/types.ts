@@ -768,6 +768,25 @@ export interface ItemDeleteInfoData {
   truncated?: boolean;
 }
 
+export interface SeasonDeleteInfoData {
+  ok: boolean;
+  action?: string;
+  error?: string;
+  code?: string;
+  item?: { id: string; type: 'movie' | 'tv'; title: string; year: number | null };
+  season?: number;
+  seasonLabel?: string;
+  dir?: string;
+  showDir?: string;
+  dirName?: string;
+  expectedConfirm?: string;
+  canDelete?: boolean;
+  reason?: string | null;
+  counts?: { files: number; dirs: number; size: number; episodes: number; pending: number; media: number };
+  hasVideo?: boolean;
+  truncated?: boolean;
+}
+
 export interface ImageCandidate {
   file_path: string;
   preview_url: string;
@@ -859,6 +878,10 @@ export interface ManageResult {
   itemType?: string;
   title?: string;
   episodesDeleted?: number;
+  pendingDeleted?: number;
+  season?: number;
+  seasonLabel?: string;
+  seasonDirName?: string;
   prunedCollections?: number;
   source?: string;
   mediaType?: 'movie' | 'tv';

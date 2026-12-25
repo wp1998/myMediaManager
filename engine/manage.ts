@@ -3206,6 +3206,250 @@ async function handleItemDelete(cfg: ManageConfig, db: AppDb): Promise<ManageRes
   };
 }
 
+function seasonLabelOf(season: number): string {
+  return season === 0 ? '特别篇' : '第 ' + season + ' 季';
+}
+
+interface SeasonDeleteTarget {
+  row: ItemCtxRow;
+  showDir: string;
+  root: RootInfo;
+  season: number;
+  seasonDir: string;
+  seasonDirName: string;
+  episodeIds: string[];
+}
+
+/**
+ * 解析“删除当前季”的目标季目录：仅允许电视剧目录下、名称可识别为该季的单个直接子目录，
+ * 且当前季全部已索引分集视频都位于该目录内（散落在剧集根目录或跨目录时拒绝）。
+ */
+async function resolveSeasonDeleteTarget(cfg: ManageConfig, db: AppDb, rawItemId: unknown, rawSeason: unknown): Promise<SeasonDeleteTarget> {
+  const ctx = await itemContext(cfg, db, rawItemId);
+  const row = ctx.row;
+  if (row.type !== 'tv') throw new ManageError('仅电视剧支持按季删除', 'unsupported_type');
+  if (ctx.root.kind !== 'tv') throw new ManageError('电视剧目录不在电视剧根目录内', 'outside_root');
+  if (path.dirname(ctx.dir) !== ctx.root.root) throw new ManageError('仅允许删除电视剧根目录下电视剧的季目录', 'not_top_level');
+  const seasonRaw = typeof rawSeason === 'number' ? rawSeason : Number(typeof rawSeason === 'string' ? rawSeason.trim() : '');
+  if (!Number.isInteger(seasonRaw) || seasonRaw < 0 || seasonRaw > 99) {
+    throw new ManageError('缺少有效的季号（0–99 的整数）', 'bad_season');
+  }
+  const seasonNum = seasonRaw;
+  const dirs = new Set<string>();
+  const extraRow = db.raw.prepare('SELECT extra_json FROM items WHERE id = ?').get(row.id) as { extra_json?: unknown } | undefined;
+  try {
+    const ex = JSON.parse(String(extraRow?.extra_json ?? '{}')) as { seasons?: Array<{ season?: unknown; dir?: unknown }> };
+    for (const s of Array.isArray(ex.seasons) ? ex.seasons : []) {
+      if (s && Number(s.season) === seasonNum) {
+        const d = String(s.dir ?? '').trim();
+        if (d) dirs.add(d);
+      }
+    }
+  } catch {
+    // ignore malformed extra_json
+  }
+  const epRows = db.raw
+    .prepare('SELECT id, video_path, extra_json FROM episodes WHERE show_id = ? AND season = ?')
+    .all(row.id, seasonNum) as Array<{ id?: unknown; video_path?: unknown; extra_json?: unknown }>;
+  const episodeIds = epRows.map((e) => String(e.id ?? '')).filter(Boolean);
+  for (const ep of epRows) {
+    let sd = '';
+    try {
+      const ex = JSON.parse(String(ep.extra_json ?? '{}')) as { season_dir?: unknown };
+      sd = String(ex.season_dir ?? '').trim();
+    } catch {
+      sd = '';
+    }
+    if (!sd) throw new ManageError('该季存在散落在电视剧根目录的分集，无法按季安全删除', 'loose_episodes');
+    dirs.add(sd);
+  }
+  if (dirs.size === 0) throw new ManageError('当前季没有可删除的季目录或分集', 'not_found');
+  if (dirs.size > 1) {
+    throw new ManageError('当前季对应多个目录，无法确定删除目标：' + Array.from(dirs).join('、'), 'ambiguous_season_dir');
+  }
+  const seasonDirName = Array.from(dirs)[0];
+  if (
+    seasonDirName === '.' ||
+    seasonDirName === '..' ||
+    seasonDirName.startsWith('.') ||
+    seasonDirName.includes('/') ||
+    seasonDirName.includes('\\') ||
+    isSkippedName(seasonDirName) ||
+    parseSeasonDirName(seasonDirName) !== seasonNum
+  ) {
+    throw new ManageError('季目录名称无法识别或指向不安全路径：' + seasonDirName, 'bad_path');
+  }
+  const resolved = path.resolve(ctx.dir, seasonDirName);
+  if (path.dirname(resolved) !== ctx.dir) throw new ManageError('季目录不在电视剧目录内：' + seasonDirName, 'outside_root');
+  let lst;
+  try {
+    lst = await fs.lstat(resolved);
+  } catch {
+    throw new ManageError('季目录不存在或无法访问：' + resolved, 'not_found');
+  }
+  if (lst.isSymbolicLink()) throw new ManageError('拒绝操作符号链接季目录：' + seasonDirName, 'unsafe_path');
+  if (!lst.isDirectory()) throw new ManageError('季路径不是目录：' + seasonDirName, 'not_dir');
+  const realSeasonDir = await fs.realpath(resolved);
+  if (path.dirname(realSeasonDir) !== ctx.dir || !isStrictlyInside(ctx.dir, realSeasonDir)) {
+    throw new ManageError('季目录越界：' + seasonDirName, 'outside_root');
+  }
+  for (const ep of epRows) {
+    const vp = String(ep.video_path ?? '').trim();
+    if (!vp) continue;
+    if (!isStrictlyInside(realSeasonDir, path.resolve(vp))) {
+      throw new ManageError('当前季存在不在季目录内的分集视频，无法按季安全删除', 'episode_outside_season_dir');
+    }
+  }
+  const like = likePrefix(realSeasonDir);
+  const others = db.raw
+    .prepare(
+      "SELECT id, type, title FROM items WHERE id <> ? AND (folder_path = ? OR folder_path LIKE ? ESCAPE '\\' OR video_path = ? OR video_path LIKE ? ESCAPE '\\')",
+    )
+    .all(row.id, realSeasonDir, like, realSeasonDir, like) as Array<{ id: string; type: string; title: string | null }>;
+  if (others.length > 0) throw new ManageError('该季目录内还包含其他已索引条目，拒绝删除', 'contains_other_items');
+  return { row, showDir: ctx.dir, root: ctx.root, season: seasonNum, seasonDir: realSeasonDir, seasonDirName, episodeIds };
+}
+
+async function handleSeasonDeleteInfo(cfg: ManageConfig, db: AppDb): Promise<ManageResult> {
+  const target = await resolveSeasonDeleteTarget(cfg, db, cfg.itemId, cfg.season);
+  const tree = await listTree(target.seasonDir);
+  const countOf = (sql: string, ...args: Array<string | number>): number => {
+    const r = db.raw.prepare(sql).get(...args) as { c?: unknown } | undefined;
+    return Number(r?.c || 0);
+  };
+  const pending = countOf(
+    "SELECT COUNT(*) AS c FROM pending_items WHERE source_path = ? OR source_path LIKE ? ESCAPE '\\'",
+    target.seasonDir,
+    likePrefix(target.seasonDir),
+  );
+  let media = 0;
+  if (target.episodeIds.length > 0) {
+    const ph = target.episodeIds.map(() => '?').join(',');
+    media = countOf('SELECT COUNT(*) AS c FROM episode_media WHERE episode_id IN (' + ph + ')', ...target.episodeIds);
+  }
+  return {
+    ok: true,
+    action: 'season_delete_info',
+    item: { id: target.row.id, type: target.row.type, title: target.row.title || '', year: target.row.year ?? null },
+    season: target.season,
+    seasonLabel: seasonLabelOf(target.season),
+    dir: target.seasonDir,
+    showDir: target.showDir,
+    dirName: target.seasonDirName,
+    expectedConfirm: target.seasonDirName,
+    canDelete: true,
+    reason: null,
+    counts: {
+      files: tree.totals.files,
+      dirs: tree.totals.dirs,
+      size: tree.totals.size,
+      episodes: target.episodeIds.length,
+      pending,
+      media,
+    },
+    hasVideo: tree.hasVideo,
+    truncated: tree.truncated,
+  };
+}
+
+/**
+ * 删除电视剧当前季：要求输入季目录名强确认，永久删除该季目录及全部文件（视频/NFO/字幕/图片等），
+ * 并在同一数据库事务中清理该季分集、分集视频信息缓存、搜索索引与该季目录下的待整理记录；
+ * 电视剧条目、其他季、剧集根目录文件与 tvshow.nfo 保持不变；写审计日志。
+ * 返回 sourcePath=电视剧目录，由 PHP 触发定向 refresh 刷新整部剧的索引与统计。
+ */
+async function handleItemDeleteSeason(cfg: ManageConfig, db: AppDb): Promise<ManageResult> {
+  const target = await resolveSeasonDeleteTarget(cfg, db, cfg.itemId, cfg.season);
+  const confirm = typeof cfg.confirm === 'string' ? cfg.confirm : '';
+  if (confirm !== target.seasonDirName || target.seasonDirName === '') {
+    throw new ManageError('确认名称不匹配：请输入季目录名「' + target.seasonDirName + '」以确认删除', 'confirm_mismatch');
+  }
+  const countOf = (sql: string, ...args: Array<string | number>): number => {
+    const r = db.raw.prepare(sql).get(...args) as { c?: unknown } | undefined;
+    return Number(r?.c || 0);
+  };
+  const opId = shortId('op');
+  db.createOperation(opId, 'manual-delete-season', target.row.id);
+  db.addStep(opId, 'delete', target.seasonDir, null);
+  try {
+    await fs.rm(target.seasonDir, { recursive: true, force: false, maxRetries: 2, retryDelay: 200 });
+  } catch (e) {
+    db.setOperationStatus(opId, 'failed');
+    throw e;
+  }
+  const now = new Date().toISOString();
+  let episodesDeleted = 0;
+  let pendingDeleted = 0;
+  try {
+    db.raw.exec('BEGIN IMMEDIATE');
+    db.raw
+      .prepare('DELETE FROM episode_media WHERE episode_id IN (SELECT id FROM episodes WHERE show_id = ? AND season = ?)')
+      .run(target.row.id, target.season);
+    db.raw
+      .prepare('DELETE FROM search_fts WHERE doc_id IN (SELECT id FROM episodes WHERE show_id = ? AND season = ?)')
+      .run(target.row.id, target.season);
+    const delEp = db.raw.prepare('DELETE FROM episodes WHERE show_id = ? AND season = ?').run(target.row.id, target.season);
+    episodesDeleted = Number(delEp.changes || 0);
+    const delPending = db.raw
+      .prepare("DELETE FROM pending_items WHERE source_path = ? OR source_path LIKE ? ESCAPE '\\'")
+      .run(target.seasonDir, likePrefix(target.seasonDir));
+    pendingDeleted = Number(delPending.changes || 0);
+    // 同步条目统计与 extra_json.seasons（避免整剧重扫；仅剩该季时保留电视剧条目并标记缺失季）
+    const remainingEpisodes = countOf('SELECT COUNT(*) AS c FROM episodes WHERE show_id = ?', target.row.id);
+    const remainingSeasons = countOf('SELECT COUNT(DISTINCT season) AS c FROM episodes WHERE show_id = ?', target.row.id);
+    const remainingPending = countOf("SELECT COUNT(*) AS c FROM episodes WHERE show_id = ? AND state = 'pending'", target.row.id);
+    const extraRow = db.raw.prepare('SELECT extra_json FROM items WHERE id = ?').get(target.row.id) as
+      | { extra_json?: unknown }
+      | undefined;
+    let extraObj: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(String(extraRow?.extra_json ?? '{}')) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) extraObj = parsed as Record<string, unknown>;
+    } catch {
+      extraObj = {};
+    }
+    if (Array.isArray(extraObj.seasons)) {
+      extraObj.seasons = (extraObj.seasons as Array<{ season?: unknown }>).filter(
+        (s) => !s || Number(s.season) !== target.season,
+      );
+    }
+    if (Array.isArray(extraObj.warnings)) {
+      extraObj.warnings = (extraObj.warnings as unknown[]).filter(
+        (w) => !(typeof w === 'string' && w === '季目录命名不规范：' + target.seasonDirName),
+      );
+    }
+    db.raw
+      .prepare(
+        'UPDATE items SET episode_count = ?, season_count = ?, episode_pending = ?, extra_json = ?, updated_at = ? WHERE id = ?',
+      )
+      .run(remainingEpisodes, remainingSeasons, remainingPending, JSON.stringify(extraObj), now, target.row.id);
+    db.raw.exec('COMMIT');
+  } catch (e) {
+    try {
+      db.raw.exec('ROLLBACK');
+    } catch {
+      // ignore
+    }
+    db.setOperationStatus(opId, 'failed');
+    throw new ManageError('文件已删除，但数据库清理失败：' + errMsg(e), 'db_cleanup_failed');
+  }
+  db.setOperationStatus(opId, 'done');
+  return {
+    ok: true,
+    action: 'item_delete_season',
+    operationId: opId,
+    itemId: target.row.id,
+    itemType: target.row.type,
+    title: target.row.title || '',
+    season: target.season,
+    seasonLabel: seasonLabelOf(target.season),
+    seasonDirName: target.seasonDirName,
+    deletedPath: target.seasonDir,
+    episodesDeleted,
+    pendingDeleted,
+  };
+}
+
 async function handleEpisodeCandidates(cfg: ManageConfig, db: AppDb): Promise<ManageResult> {
   const { row } = await itemContext(cfg, db, cfg.itemId);
   if (row.type !== 'tv') throw new ManageError('仅电视剧支持选择单集', 'unsupported_type');
@@ -3665,6 +3909,8 @@ export async function manageCommand(cfg: ManageConfig): Promise<ManageResult> {
     if (action === 'item_delete_files') return await handleItemDeleteFiles(cfg, db);
     if (action === 'item_delete_info') return await handleItemDeleteInfo(cfg, db);
     if (action === 'item_delete') return await handleItemDelete(cfg, db);
+    if (action === 'season_delete_info') return await handleSeasonDeleteInfo(cfg, db);
+    if (action === 'item_delete_season') return await handleItemDeleteSeason(cfg, db);
     if (action === 'episode_candidates') return await handleEpisodeCandidates(cfg, db);
     if (action === 'item_episode_rescrape') return await handleItemEpisodeRescrape(cfg, db);
     if (action === 'item_set_theme') return await handleItemSetTheme(cfg, db);

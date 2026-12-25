@@ -9,8 +9,8 @@ $action = isset($_GET['action']) ? trim((string)$_GET['action']) : '';
 $settings = load_settings();
 $roots = isset($settings['roots']) && is_array($settings['roots']) ? $settings['roots'] : [];
 
-$getActions = ['inspect', 'tmdb_search', 'image_candidates', 'item_delete_info', 'episode_candidates'];
-$postActions = ['rename', 'rebuild_nfo', 'delete_dir', 'scrape_rename', 'item_rescrape', 'item_set_image', 'item_set_theme', 'item_delete_files', 'item_delete', 'item_episode_rescrape'];
+$getActions = ['inspect', 'tmdb_search', 'image_candidates', 'item_delete_info', 'season_delete_info', 'episode_candidates'];
+$postActions = ['rename', 'rebuild_nfo', 'delete_dir', 'scrape_rename', 'item_rescrape', 'item_set_image', 'item_set_theme', 'item_delete_files', 'item_delete', 'item_delete_season', 'item_episode_rescrape'];
 $lockFp = null;
 $uploadTmpPath = null;
 $contentType = isset($_SERVER['CONTENT_TYPE']) ? strtolower((string)$_SERVER['CONTENT_TYPE']) : '';
@@ -23,7 +23,7 @@ if ($method === 'GET') {
     }
     $pendingId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
     $itemId = isset($_GET['itemId']) && is_string($_GET['itemId']) ? trim($_GET['itemId']) : '';
-    if ($action === 'image_candidates' || $action === 'item_delete_info' || $action === 'episode_candidates') {
+    if ($action === 'image_candidates' || $action === 'item_delete_info' || $action === 'season_delete_info' || $action === 'episode_candidates') {
         if ($itemId === '') json_error('缺少有效的条目 id', 400, 'bad_id');
     } elseif ($itemId === '') {
         if ($pendingId <= 0) json_error('缺少有效的待整理项 id', 400, 'bad_id');
@@ -37,6 +37,9 @@ if ($method === 'GET') {
         'pendingId' => $pendingId > 0 ? $pendingId : null,
     ];
     if ($itemId !== '') $cfg['itemId'] = $itemId;
+    if ($action === 'season_delete_info' && isset($_GET['season']) && is_numeric($_GET['season'])) {
+        $cfg['season'] = (int)$_GET['season'];
+    }
     if ($action === 'tmdb_search') {
         if (array_key_exists('q', $_GET) && is_string($_GET['q'])) {
             $cfg['query'] = trim($_GET['q']);
@@ -68,7 +71,7 @@ if ($method === 'GET') {
     }
     $pendingId = isset($body['id']) ? (int)$body['id'] : 0;
     $itemId = isset($body['itemId']) && is_string($body['itemId']) ? trim($body['itemId']) : '';
-    $isItemAction = in_array($action, ['item_rescrape', 'item_set_image', 'item_set_theme', 'item_delete_files', 'item_delete', 'item_episode_rescrape'], true);
+    $isItemAction = in_array($action, ['item_rescrape', 'item_set_image', 'item_set_theme', 'item_delete_files', 'item_delete', 'item_delete_season', 'item_episode_rescrape'], true);
     if ($isItemAction) {
         if ($itemId === '') json_error('缺少有效的条目 id', 400, 'bad_id');
     } else {

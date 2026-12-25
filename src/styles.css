@@ -1202,7 +1202,9 @@ a.stat-card:hover { border-color: var(--c-3d4b5c); }
 .season-dir-warn { margin-left: 6px; }
 .season-dir-fix { margin-left: 8px; }
 .season-meta-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; color: var(--muted); margin-top: 6px; }
-.season-file-detail { flex: 0 0 auto; width: 44px; margin-left: auto; padding-left: 0; padding-right: 0; }
+.season-meta-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.season-file-detail { flex: 0 0 auto; }
+.season-delete-btn { flex: 0 0 auto; }
 .detail-episode-list { margin-top: 2px; }
 .detail-episode-row {
   display: grid;
