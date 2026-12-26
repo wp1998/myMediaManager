@@ -247,6 +247,47 @@ function media_path_allowed(string $realPath): bool
     return false;
 }
 
+/** 指定类型（movie / tv）的媒体根目录（统一 / 分隔；优先 realpath，其次原始配置） */
+function media_root_for_kind(string $kind): string
+{
+    $settings = load_settings();
+    $root = isset($settings['roots'][$kind]) ? trim((string)$settings['roots'][$kind]) : '';
+    if ($root === '') return '';
+    $real = realpath($root);
+    $path = $real !== false ? (string)$real : $root;
+    return rtrim(str_replace('\\', '/', $path), '/');
+}
+
+/**
+ * 将电影 / 电视剧媒体根目录下的绝对路径转为相对根目录的显示路径（统一 / 分隔）。
+ * 根目录本身返回空字符串；不在根目录内（或未配置根）时返回规范化后的路径。
+ */
+function media_display_rel($path, string $kind): string
+{
+    $trimmed = rtrim(trim(str_replace('\\', '/', (string)$path)), '/');
+    if ($trimmed === '') return '';
+    $settings = load_settings();
+    $candidates = [];
+    $root = media_root_for_kind($kind);
+    if ($root !== '') $candidates[] = $root;
+    $rawRoot = isset($settings['roots'][$kind]) ? rtrim(trim(str_replace('\\', '/', (string)$settings['roots'][$kind])), '/') : '';
+    if ($rawRoot !== '' && !in_array($rawRoot, $candidates, true)) $candidates[] = $rawRoot;
+    $real = realpath($trimmed);
+    if ($real !== false) {
+        $realNorm = rtrim(str_replace('\\', '/', (string)$real), '/');
+        if ($realNorm !== '' && !in_array($realNorm, $candidates, true)) $candidates[] = $realNorm;
+    }
+    foreach ($candidates as $rootPath) {
+        if ($rootPath === '') continue;
+        if ($trimmed === $rootPath) return '';
+        if (strpos($trimmed, $rootPath . '/') === 0) return substr($trimmed, strlen($rootPath) + 1);
+        if (DIRECTORY_SEPARATOR === '\\' && stripos($trimmed, $rootPath . '/') === 0) {
+            return substr($trimmed, strlen($rootPath) + 1);
+        }
+    }
+    return $trimmed;
+}
+
 function engine_file(): string
 {
     return data_dir() . '/engine/engine.bundle.mjs';

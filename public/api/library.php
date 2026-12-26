@@ -729,6 +729,13 @@ if ($action === 'item') {
         $item['missing_season_count'] = 0;
     }
     unset($item['expected_seasons_json']);
+    // 详情页文件信息展示相对媒体根目录的路径（隐藏电影 / 电视剧根目录前缀）
+    $itemKind = (string)$item['type'] === 'tv' ? 'tv' : 'movie';
+    foreach (['folder_path', 'video_path', 'nfo_path', 'theme_path'] as $pathKey) {
+        if (isset($item[$pathKey]) && is_string($item[$pathKey]) && trim($item[$pathKey]) !== '') {
+            $item[$pathKey] = media_display_rel($item[$pathKey], $itemKind);
+        }
+    }
     json_out(['ok' => true, 'item' => $item, 'episodes' => $episodes]);
 }
 
@@ -1177,7 +1184,7 @@ if ($action === 'tree') {
     $dirParam = q_str('dir');
     if ($id === '') json_error('缺少 id', 200, 'bad_id');
     if (!$db) json_error('数据库尚未初始化，请先运行扫描', 200, 'not_initialized');
-    $stmt = $db->prepare('SELECT id, folder_path FROM items WHERE id = ?');
+    $stmt = $db->prepare('SELECT id, type, folder_path FROM items WHERE id = ?');
     $stmt->execute([$id]);
     $item = $stmt->fetch();
     if (!$item) json_error('未找到条目', 404, 'not_found');
@@ -1203,10 +1210,11 @@ if ($action === 'tree') {
         $displayFolder = $rootNorm . '/' . str_replace('\\', '/', trim($dirParam, '/\\'));
     }
     $tree = build_dir_tree($treeRoot);
+    $itemKind = (string)($item['type'] ?? '') === 'tv' ? 'tv' : 'movie';
     json_out([
         'ok' => true,
         'id' => $id,
-        'folder_path' => $displayFolder,
+        'folder_path' => media_display_rel($displayFolder, $itemKind),
         'summary' => ['dirs' => (int)$tree['dirs'], 'files' => (int)$tree['files'], 'total_size' => (int)$tree['size']],
         'tree' => $tree,
     ]);
@@ -1216,7 +1224,7 @@ if ($action === 'nfo') {
     $id = q_str('id');
     if ($id === '') json_error('缺少 id', 200, 'bad_id');
     if (!$db) json_error('数据库尚未初始化，请先运行扫描', 200, 'not_initialized');
-    $stmt = $db->prepare('SELECT id, nfo_path FROM items WHERE id = ?');
+    $stmt = $db->prepare('SELECT id, type, nfo_path FROM items WHERE id = ?');
     $stmt->execute([$id]);
     $item = $stmt->fetch();
     if (!$item) json_error('未找到条目', 404, 'not_found');
@@ -1242,10 +1250,11 @@ if ($action === 'nfo') {
             $content = $converted;
         }
     }
+    $itemKind = (string)($item['type'] ?? '') === 'tv' ? 'tv' : 'movie';
     json_out([
         'ok' => true,
         'id' => $id,
-        'path' => $nfoPath,
+        'path' => media_display_rel($nfoPath, $itemKind),
         'size' => strlen($content),
         'content' => $content,
     ]);
