@@ -30,6 +30,7 @@ function Modal({
   children,
   wide,
   bodyClass,
+  closeDisabled,
 }: {
   title: string;
   subtitle?: string;
@@ -37,19 +38,20 @@ function Modal({
   children: React.ReactNode;
   wide?: boolean;
   bodyClass?: string;
+  closeDisabled?: boolean;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !closeDisabled) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, closeDisabled]);
   return (
     <div
       className="modal-backdrop"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !closeDisabled) onClose();
       }}
     >
       <div className={'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-label={title}>
@@ -58,7 +60,7 @@ function Modal({
             <h2>{title}</h2>
             {subtitle ? <div className="modal-sub">{subtitle}</div> : null}
           </div>
-          <button className="btn ghost modal-close" onClick={onClose} aria-label="关闭">✕</button>
+          <button className="btn ghost modal-close" onClick={onClose} aria-label="关闭" disabled={closeDisabled}>✕</button>
         </div>
         <div className={'modal-body' + (bodyClass ? ' ' + bodyClass : '')}>{children}</div>
       </div>
@@ -696,6 +698,368 @@ export function ScrapeDialog({
                     ? '刮削本集并重命名'
                     : '刮削并重命名'}
           </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+interface BatchScrapeEntry {
+  key: number;
+  item: PendingItem;
+  label: string;
+  typeLabel: string;
+  query: string;
+  year: number | null;
+  loading: boolean;
+  error: string;
+  candidates: TmdbCandidate[];
+  selectedId: number | null;
+  include: boolean;
+  status: 'idle' | 'running' | 'success' | 'error' | 'skipped';
+  message: string;
+}
+
+function candidateInLibrary(c: TmdbCandidate | null): boolean {
+  return !!c && (c.in_library === true || (c.existing_items?.length ?? 0) > 0);
+}
+
+function batchPendingMeta(item: PendingItem): { label: string; typeLabel: string; query: string; year: number | null } {
+  const segs = String(item.source_path || '').split(/[\\/]/).filter(Boolean);
+  const isEpisode = item.guessed_type === 'episode';
+  if (isEpisode) {
+    const season = item.tv_season ?? item.season;
+    const showTitle = item.tv_show_title || item.show_hint || item.title || '';
+    const showYear = item.tv_show_year ?? item.year;
+    let query = '';
+    if (item.show_hint && item.show_hint.trim()) query = item.show_hint.trim();
+    else if (segs.length >= 4 && parseSeasonDirName(segs[segs.length - 2]) != null) query = segs[segs.length - 3];
+    else if (segs.length >= 3) query = segs[segs.length - 2];
+    else query = (item.title || '').trim();
+    const seasonLabel = season === 0 ? '特别篇' : '第 ' + (season ?? '?') + ' 季';
+    return {
+      label: (showTitle || '未命名') + (showYear ? ' (' + showYear + ')' : '') + ' · ' + seasonLabel,
+      typeLabel: '电视剧',
+      query,
+      year: item.year,
+    };
+  }
+  const title = (item.title || segs[segs.length - 1] || '未命名').trim();
+  return {
+    label: title + (item.year ? ' (' + item.year + ')' : ''),
+    typeLabel: item.guessed_type === 'tv' ? '电视剧' : '电影',
+    query: (item.title || '').trim() || segs[segs.length - 1] || '',
+    year: item.year,
+  };
+}
+
+function batchScrapeMessage(r: ManageResult): string {
+  const parts: string[] = [];
+  const tvCaseLabel = typeof r.tvCaseLabel === 'string' && r.tvCaseLabel ? '（' + r.tvCaseLabel + '）' : '';
+  const info = r.tmdb;
+  if (info) parts.push('已刮削并重命名' + tvCaseLabel + '：' + info.title + (info.year ? ' (' + info.year + ')' : ''));
+  else parts.push('已刮削并重命名' + tvCaseLabel);
+  const nfo = r.nfoRebuild;
+  if (nfo && nfo.ok) parts.push('已写入 NFO');
+  else if (nfo && nfo.ok === false) parts.push('NFO 重建失败：' + (nfo.error || '未知错误'));
+  const imgs = r.images?.downloaded || [];
+  if (imgs.length > 0) parts.push('已下载图片 ' + imgs.length + ' 张');
+  return parts.join('，');
+}
+
+export function BatchScrapeDialog({
+  items,
+  onClose,
+  onDone,
+}: {
+  items: PendingItem[];
+  onClose: () => void;
+  onDone: (message: string, succeeded: PendingItem[]) => void;
+}) {
+  const [entries, setEntries] = useState<BatchScrapeEntry[]>(() =>
+    items.map((item) => {
+      const meta = batchPendingMeta(item);
+      return {
+        key: item.id,
+        item,
+        label: meta.label,
+        typeLabel: meta.typeLabel,
+        query: meta.query,
+        year: meta.year,
+        loading: true,
+        error: '',
+        candidates: [],
+        selectedId: null,
+        include: false,
+        status: 'idle',
+        message: '',
+      };
+    }),
+  );
+  const [searchingAll, setSearchingAll] = useState(true);
+  const [phase, setPhase] = useState<'review' | 'running' | 'done'>('review');
+  const [doneCount, setDoneCount] = useState(0);
+  const started = useRef(false);
+  const succeededRef = useRef<PendingItem[]>([]);
+  const countsRef = useRef({ success: 0, failed: 0, skipped: 0 });
+
+  const patchEntry = useCallback((key: number, patch: Partial<BatchScrapeEntry>) => {
+    setEntries((prev) => prev.map((e) => (e.key === key ? { ...e, ...patch } : e)));
+  }, []);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const queue = entries;
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (true) {
+        const i = next++;
+        if (i >= queue.length) return;
+        const e = queue[i];
+        try {
+          const r = await apiGet<TmdbSearchData>('manage.php', {
+            action: 'tmdb_search',
+            id: e.item.id,
+            q: e.query || undefined,
+            year: e.year != null ? e.year : undefined,
+          });
+          const list = r.candidates || [];
+          const best = list.length > 0 ? list[0] : null;
+          patchEntry(e.key, {
+            loading: false,
+            candidates: list,
+            selectedId: best ? best.id : null,
+            include: !!best && !candidateInLibrary(best),
+          });
+        } catch (err) {
+          patchEntry(e.key, { loading: false, error: msg(err), include: false });
+        }
+      }
+    };
+    void Promise.all(Array.from({ length: Math.min(3, queue.length) }, () => worker())).then(() => setSearchingAll(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const selectedCandidate = (e: BatchScrapeEntry): TmdbCandidate | null =>
+    e.selectedId == null ? null : e.candidates.find((c) => c.id === e.selectedId) || null;
+  const included = entries.filter((e) => {
+    const c = selectedCandidate(e);
+    return e.include && c !== null && !candidateInLibrary(c);
+  });
+  const loadedCount = entries.filter((e) => !e.loading).length;
+
+  const chooseCandidate = (e: BatchScrapeEntry, idStr: string): void => {
+    const id = Number(idStr);
+    const c = e.candidates.find((x) => x.id === id) || null;
+    patchEntry(e.key, { selectedId: c ? c.id : null, include: !!c && !candidateInLibrary(c) });
+  };
+
+  async function startBatch(): Promise<void> {
+    if (phase !== 'review' || searchingAll) return;
+    const targets = entries.filter((e) => {
+      const c = selectedCandidate(e);
+      return e.include && !!c && !candidateInLibrary(c);
+    });
+    if (targets.length === 0) return;
+    const targetKeys = new Set(targets.map((t) => t.key));
+    setPhase('running');
+    setDoneCount(0);
+    setEntries((prev) =>
+      prev.map((e) => {
+        if (targetKeys.has(e.key)) return { ...e, status: 'idle' as const, message: '' };
+        const cand = selectedCandidate(e);
+        let m = '未勾选，跳过';
+        if (e.error) m = '搜索失败：' + e.error;
+        else if (!e.loading && e.candidates.length === 0) m = '未找到匹配，跳过';
+        else if (candidateInLibrary(cand)) m = 'TMDB 已在库中，跳过';
+        return { ...e, status: 'skipped' as const, message: m };
+      }),
+    );
+    let failed = 0;
+    const succeeded: PendingItem[] = [];
+    for (const t of targets) {
+      patchEntry(t.key, { status: 'running', message: '正在刮削并重命名...' });
+      try {
+        const r = await apiPost<ManageResult>('manage.php', {
+          action: 'scrape_rename',
+          id: t.item.id,
+          tmdbId: t.selectedId,
+        });
+        patchEntry(t.key, { status: 'success', message: batchScrapeMessage(r) });
+        succeeded.push(t.item);
+      } catch (err) {
+        failed++;
+        const emsg = err instanceof ApiError && err.code === 'already_in_library' ? err.message : msg(err);
+        patchEntry(t.key, { status: 'error', message: emsg });
+      }
+      setDoneCount((c) => c + 1);
+    }
+    succeededRef.current = succeeded;
+    countsRef.current = { success: succeeded.length, failed, skipped: entries.length - targets.length };
+    setPhase('done');
+  }
+
+  const finish = (): void => {
+    if (phase === 'running') return;
+    if (phase === 'done') {
+      const c = countsRef.current;
+      const parts = ['批量刮削完成：成功 ' + c.success + ' 项'];
+      if (c.failed > 0) parts.push('失败 ' + c.failed + ' 项');
+      if (c.skipped > 0) parts.push('跳过 ' + c.skipped + ' 项');
+      onDone(parts.join('，'), succeededRef.current);
+      return;
+    }
+    onClose();
+  };
+
+  return (
+    <Modal
+      title={'批量刮削（' + entries.length + ' 项）'}
+      subtitle="自动匹配 TMDB 后逐个刮削并重命名；覆盖前自动备份，已在库条目跳过"
+      onClose={finish}
+      wide
+      closeDisabled={phase === 'running'}
+      bodyClass="batch-scrape-body"
+    >
+      {phase === 'review' ? (
+        <div className="hint">
+          {searchingAll
+            ? '正在搜索 TMDB 候选（' + loadedCount + '/' + entries.length + '）...'
+            : '已按标题/年份自动匹配 TMDB 候选（只读预览）；可逐项改选或取消勾选，确认后按顺序逐个刮削并重命名。已在库中的 TMDB 不参与批量。'}
+        </div>
+      ) : phase === 'running' ? (
+        <div className="batch-progress-wrap">
+          <div className="hint">正在批量刮削：已完成 {doneCount} / {included.length} 项；请勿关闭页面或中断操作。</div>
+          <div className="batch-progress">
+            <div
+              className="batch-progress-inner"
+              style={{ width: Math.round((doneCount / Math.max(1, included.length)) * 100) + '%' }}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="hint">
+          {'完成：成功 ' + countsRef.current.success + ' 项' +
+            (countsRef.current.failed > 0 ? '，失败 ' + countsRef.current.failed + ' 项' : '') +
+            (countsRef.current.skipped > 0 ? '，跳过 ' + countsRef.current.skipped + ' 项' : '') +
+            '。成功项已写入 NFO/图片并重命名，备份与操作日志已记录；关闭后刷新列表。'}
+        </div>
+      )}
+
+      <div className="batch-scrape-list">
+        {entries.map((e) => {
+          const cand = selectedCandidate(e);
+          const lowScore = !!cand && cand.score != null && cand.score < 60;
+          return (
+            <div key={e.key} className={'batch-row' + (e.include ? ' included' : '') + ' status-' + e.status}>
+              <label className="batch-check">
+                <input
+                  type="checkbox"
+                  checked={e.include}
+                  disabled={phase !== 'review' || e.loading || !!e.error || !cand || candidateInLibrary(cand)}
+                  onChange={(ev) => patchEntry(e.key, { include: ev.target.checked })}
+                  aria-label={'选择刮削 ' + e.label}
+                />
+              </label>
+              <div className="batch-main">
+                <div className="batch-title">
+                  <span>{e.label}</span>
+                  <span className="chip small">{e.typeLabel}</span>
+                  {cand?.score != null ? <span className="hint">匹配度 {cand.score}%</span> : null}
+                </div>
+                <div className="pending-path">{e.item.source_path}</div>
+              </div>
+              <div className="batch-match">
+                {e.loading ? (
+                  <span className="hint">搜索 TMDB 中...</span>
+                ) : e.error ? (
+                  <span className="batch-error-text">搜索失败：{e.error}</span>
+                ) : !cand ? (
+                  <span className="hint">未找到匹配（跳过）</span>
+                ) : phase === 'review' ? (
+                  <>
+                    <select
+                      className="input select batch-candidate-select"
+                      value={e.selectedId ?? ''}
+                      onChange={(ev) => chooseCandidate(e, ev.target.value)}
+                      disabled={searchingAll}
+                      aria-label={'TMDB 候选 ' + e.label}
+                    >
+                      {e.candidates.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.title}{c.year ? ' (' + c.year + ')' : ''} · TMDB {c.id}{c.score != null ? ' · ' + c.score + '%' : ''}{candidateInLibrary(c) ? ' · 已入库' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {candidateInLibrary(cand) ? (
+                      <span className="batch-warn-text">该 TMDB 已在库中，不参与批量（可改选其他候选）</span>
+                    ) : lowScore ? (
+                      <span className="batch-warn-text">匹配度较低，请确认候选是否正确</span>
+                    ) : (
+                      <span className="hint">将刮削：{cand.title}{cand.year ? ' (' + cand.year + ')' : ''} · TMDB {cand.id}</span>
+                    )}
+                  </>
+                ) : (
+                  <span className="hint">选定：{cand.title}{cand.year ? ' (' + cand.year + ')' : ''} · TMDB {cand.id}</span>
+                )}
+                {phase !== 'review' && e.status !== 'idle' ? (
+                  <div className="batch-result">
+                    <span
+                      className={
+                        'pill ' +
+                        (e.status === 'success' ? 'ok' : e.status === 'error' ? 'fail' : e.status === 'running' ? 'warn' : 'skip')
+                      }
+                    >
+                      {e.status === 'success' ? '成功' : e.status === 'error' ? '失败' : e.status === 'running' ? '处理中' : '跳过'}
+                    </span>
+                    {e.message ? (
+                      <span className={e.status === 'error' ? 'batch-error-text' : 'hint'}>{e.message}</span>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="modal-foot">
+        <span className="hint">
+          {phase === 'review'
+            ? included.length > 0
+              ? '将批量刮削 ' + included.length + ' 项（逐个处理，失败项保留在待整理）'
+              : searchingAll
+                ? '正在匹配候选...'
+                : '请至少勾选一项可刮削条目'
+            : phase === 'running'
+              ? '批量处理中...'
+              : '已处理完成'}
+        </span>
+        <div className="modal-buttons">
+          {phase === 'review' ? (
+            <>
+              <button type="button" className="btn" onClick={onClose}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => void startBatch()}
+                disabled={searchingAll || included.length === 0}
+              >
+                {'开始批量刮削' + (included.length > 0 ? ' (' + included.length + ')' : '')}
+              </button>
+            </>
+          ) : phase === 'running' ? (
+            <button type="button" className="btn primary" disabled>
+              处理中...
+            </button>
+          ) : (
+            <button type="button" className="btn primary" onClick={finish}>
+              关闭并刷新列表
+            </button>
+          )}
         </div>
       </div>
     </Modal>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useRef } from 'react';
 import type { FormEvent } from 'react';
 import { apiGet, useFetch } from './api';
-import { DeleteDialog, RenameDialog, ScrapeDialog } from './ManageDialogs';
+import { BatchScrapeDialog, DeleteDialog, RenameDialog, ScrapeDialog } from './ManageDialogs';
 import { buildUrl, navigate } from './router';
 import type { Route } from './router';
 import {
@@ -739,11 +739,17 @@ const PENDING_TYPE_LABELS: Record<string, string> = {
 
 function PendingRow({
   p,
+  selectable,
+  selected,
+  onToggleSelect,
   onScrape,
   onRename,
   onDelete,
 }: {
   p: PendingItem;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (p: PendingItem) => void;
   onScrape: (p: PendingItem) => void;
   onRename: (p: PendingItem) => void;
   onDelete: (p: PendingItem) => void;
@@ -752,7 +758,17 @@ function PendingRow({
   const mediaType = p.guessed_type === 'movie' || p.guessed_type === 'tv';
   const missing = p.kind === 'missing';
   return (
-    <div className={'pending-row ' + p.status}>
+    <div className={'pending-row ' + p.status + (selected ? ' selected' : '')}>
+      <div className="pending-select">
+        {selectable ? (
+          <input
+            type="checkbox"
+            checked={!!selected}
+            onChange={() => onToggleSelect?.(p)}
+            aria-label={'选择待整理项 ' + (p.title || p.source_path)}
+          />
+        ) : null}
+      </div>
       <div className="pending-status">
         <StatePill state={p.status} />
       </div>
@@ -805,9 +821,15 @@ function PendingRow({
 
 function PendingSeasonGroupRow({
   p,
+  selectable,
+  selected,
+  onToggleSelect,
   onScrape,
 }: {
   p: PendingItem;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (p: PendingItem) => void;
   onScrape: (p: PendingItem) => void;
 }) {
   const showTitle = p.tv_show_title || p.show_hint || p.title || '未命名';
@@ -824,7 +846,17 @@ function PendingSeasonGroupRow({
   const newSeason = p.tv_group_mode === 'new_season' || (p.tv_season_ok_count ?? 0) === 0;
   const actionLabel = newSeason ? '刮削新季' : '刮削本季';
   return (
-    <div className={'pending-row ' + p.status}>
+    <div className={'pending-row ' + p.status + (selected ? ' selected' : '')}>
+      <div className="pending-select">
+        {selectable ? (
+          <input
+            type="checkbox"
+            checked={!!selected}
+            onChange={() => onToggleSelect?.(p)}
+            aria-label={'选择待整理项 ' + (showTitle || p.source_path) + (season != null ? ' 第 ' + season + ' 季' : '')}
+          />
+        ) : null}
+      </div>
       <div className="pending-status">
         <StatePill state={p.status} />
       </div>
@@ -863,8 +895,18 @@ function PendingSeasonGroupRow({
   );
 }
 
-type DialogState = { kind: 'scrape' | 'rename' | 'delete'; item: PendingItem } | null;
+type DialogState =
+  | { kind: 'scrape' | 'rename' | 'delete'; item: PendingItem }
+  | { kind: 'batch'; items: PendingItem[] }
+  | null;
 type PendingDisplayRow = { key: string; item: PendingItem; group: PendingItem[] | null };
+
+function isBatchScrapeRow(row: PendingDisplayRow): boolean {
+  const p = row.item;
+  if (p.kind === 'missing') return false;
+  if (p.guessed_type === 'movie' || p.guessed_type === 'tv') return p.kind === 'dir';
+  return p.guessed_type === 'episode' && row.group !== null;
+}
 
 export function PendingPage({
   route,
@@ -884,10 +926,15 @@ export function PendingPage({
   const [searchText, setSearchText] = useState(q);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [handledIds, setHandledIds] = useState<Set<number>>(() => new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const selectAllRef = useRef<HTMLInputElement>(null);
   const prevData = useRef<PendingData | null>(null);
   useEffect(() => {
     setSearchText(q);
   }, [q]);
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [status, type, q]);
   useEffect(() => {
     return () => {
       // 离开页面时视为弹窗已关闭，允许已排队的重扫继续执行
@@ -932,6 +979,14 @@ export function PendingPage({
     setDialog(null);
     onDialogActive?.(false);
   };
+  const toggleSelect = (item: PendingItem): void => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(item.id)) next.delete(item.id);
+      else next.add(item.id);
+      return next;
+    });
+  };
   const finishManaged = (item: PendingItem, message: string): void => {
     const groupKey = item.guessed_type === 'episode' ? item.tv_group_key || '' : '';
     setHandledIds((prev) => {
@@ -973,6 +1028,57 @@ export function PendingPage({
     }
     return rows;
   }, [items]);
+
+  const eligibleRows = useMemo(() => displayRows.filter(isBatchScrapeRow), [displayRows]);
+  const eligibleIdSet = useMemo(() => new Set(eligibleRows.map((r) => r.item.id)), [eligibleRows]);
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set<number>();
+      for (const id of prev) if (eligibleIdSet.has(id)) next.add(id);
+      return next.size === prev.size ? prev : next;
+    });
+  }, [eligibleIdSet]);
+  const selectedEligibleCount = useMemo(
+    () => eligibleRows.reduce((n, r) => n + (selectedIds.has(r.item.id) ? 1 : 0), 0),
+    [eligibleRows, selectedIds],
+  );
+  const allEligibleSelected = eligibleRows.length > 0 && selectedEligibleCount === eligibleRows.length;
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = selectedEligibleCount > 0 && !allEligibleSelected;
+  }, [selectedEligibleCount, allEligibleSelected]);
+
+  const openBatchDialog = (): void => {
+    const selectedItems = eligibleRows.filter((r) => selectedIds.has(r.item.id)).map((r) => r.item);
+    if (selectedItems.length === 0) return;
+    onDialogActive?.(true);
+    setDialog({ kind: 'batch', items: selectedItems });
+  };
+
+  const finishBatchManaged = (message: string, succeeded: PendingItem[]): void => {
+    if (succeeded.length > 0) {
+      setHandledIds((prev) => {
+        const next = new Set(prev);
+        for (const item of succeeded) {
+          next.add(item.id);
+          if (item.guessed_type === 'episode') {
+            const groupKey = item.tv_group_key || '';
+            if (groupKey) {
+              for (const p of data?.items || []) {
+                if (p.tv_group_key === groupKey) next.add(p.id);
+              }
+            }
+            for (const m of item.tv_group_members || []) next.add(m.id);
+          }
+        }
+        return next;
+      });
+    }
+    setSelectedIds(new Set());
+    setDialog(null);
+    onDialogActive?.(false);
+    onManaged?.(message);
+  };
 
   return (
     <div className="page">
@@ -1035,25 +1141,64 @@ export function PendingPage({
           <EmptyState title="没有待整理或异常项" hint="媒体库目录结构完整。" />
         )
       ) : null}
+      {eligibleRows.length > 0 ? (
+        <div className="panel pending-bulk-bar">
+          <label className="pending-select-all">
+            <input
+              ref={selectAllRef}
+              type="checkbox"
+              checked={allEligibleSelected}
+              onChange={(e) => {
+                setSelectedIds(e.target.checked ? new Set(eligibleRows.map((r) => r.item.id)) : new Set());
+              }}
+            />
+            <span>全选可批量刮削（{eligibleRows.length} 项）</span>
+          </label>
+          {selectedEligibleCount > 0 ? (
+            <>
+              <span className="hint">已选 {selectedEligibleCount} 项</span>
+              <div className="pending-bulk-actions">
+                <button type="button" className="btn ghost" onClick={() => setSelectedIds(new Set())}>
+                  取消选择
+                </button>
+                <button type="button" className="btn primary" onClick={openBatchDialog}>
+                  批量刮削 ({selectedEligibleCount})
+                </button>
+              </div>
+            </>
+          ) : (
+            <span className="hint">勾选多个电影或电视剧后可批量自动匹配 TMDB 并刮削；开始前可预览并改选候选</span>
+          )}
+        </div>
+      ) : null}
+
       {displayRows.length > 0 ? (
         <div className="pending-list">
-          {displayRows.map((row) =>
-            row.group ? (
+          {displayRows.map((row) => {
+            const selectable = isBatchScrapeRow(row);
+            const selected = selectedIds.has(row.item.id);
+            return row.group ? (
               <PendingSeasonGroupRow
                 key={row.key}
                 p={row.item}
+                selectable={selectable}
+                selected={selected}
+                onToggleSelect={toggleSelect}
                 onScrape={(it) => openDialog('scrape', it)}
               />
             ) : (
               <PendingRow
                 key={row.key}
                 p={row.item}
+                selectable={selectable}
+                selected={selected}
+                onToggleSelect={toggleSelect}
                 onScrape={(it) => openDialog('scrape', it)}
                 onRename={(it) => openDialog('rename', it)}
                 onDelete={(it) => openDialog('delete', it)}
               />
-            ),
-          )}
+            );
+          })}
           {data && data.total > (data.items?.length || 0) ? <div className="hint">仅显示前 {data.items?.length || 0} 条，共 {data.total} 条。</div> : null}
         </div>
       ) : null}
@@ -1077,6 +1222,13 @@ export function PendingPage({
           item={dialog.item}
           onClose={closeDialog}
           onDone={(m) => finishManaged(dialog.item, m)}
+        />
+      ) : null}
+      {dialog && dialog.kind === 'batch' ? (
+        <BatchScrapeDialog
+          items={dialog.items}
+          onClose={closeDialog}
+          onDone={finishBatchManaged}
         />
       ) : null}
     </div>
