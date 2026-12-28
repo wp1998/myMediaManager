@@ -99,10 +99,12 @@ function UserRow({
       <td>{fmtTime(u.last_login_at)}</td>
       <td>
         <div className="user-actions">
-          <button type="button" className="btn small primary" disabled={busy || !changed} onClick={() => void save()}>保存</button>
-          <button type="button" className="btn small danger-outline" disabled={busy || isSelf} onClick={() => void toggleDisabled()}>
-            {u.disabled ? '启用' : '禁用'}
-          </button>
+          <div className="user-action-row">
+            <button type="button" className="btn small primary" disabled={busy || !changed} onClick={() => void save()}>保存</button>
+            <button type="button" className="btn small danger-outline" disabled={busy || isSelf} onClick={() => void toggleDisabled()}>
+              {u.disabled ? '启用' : '禁用'}
+            </button>
+          </div>
           <div className="reset-pw-row">
             <input
               className="input input-sm"

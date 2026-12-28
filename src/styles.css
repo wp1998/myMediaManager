@@ -2512,6 +2512,7 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
 .input-sm { padding: 4px 7px; font-size: 12px; min-height: 28px; }
 .user-table td { min-width: 80px; }
 .user-actions { display: flex; flex-direction: column; gap: 6px; min-width: 170px; }
+.user-action-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .user-actions > .btn { align-self: flex-start; }
 .reset-pw-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .reset-pw-row .input { width: 110px; }
