@@ -67,8 +67,8 @@ Authorization: Bearer mm_...
     "playbackModes": ["direct", "remux", "transcode"],
     "hls": true,
     "hlsSegmentType": "mpegts",
-    "subtitles": "none",
-    "subtitleDelivery": { "direct": "none", "remux": "none", "transcode": "none" },
+    "subtitles": "burn-in",
+    "subtitleDelivery": { "direct": "none", "remux": "none", "transcode": "burn-in" },
     "subtitleFormats": ["srt", "ass", "ssa", "vtt"],
     "imageSubtitleBurnIn": false,
     "audioTrackSelection": true,
@@ -77,12 +77,12 @@ Authorization: Bearer mm_...
     "maxHeight": 1080,
     "videoCodec": "h264", "videoBitDepth": 8, "pixelFormat": "yuv420p",
     "audioCodec": "aac", "audioProfile": "aac_low", "audioChannels": 2,
-    "ffmpeg": { "available": true, "h264": true, "aac": true, "hls": true, "subtitles": false }
+    "ffmpeg": { "available": true, "h264": true, "aac": true, "hls": true, "subtitles": true }
   }
 }
 ```
 
-`subtitles` 取值为 `none` / `burn-in` / `selectableTracks`。当前 NAS 的 CodecPack FFmpeg 4.1.9 缺少 libass 字幕烧录滤镜，因此返回 `none`：启动播放仍返回可用字幕轨列表，但不提供服务端烧录；客户端点选任一字幕轨会收到 `subtitle_unsupported`（图片字幕同样返回该码）。若后续将 `ffmpeg_bin` 指向带 `subtitles`/`ass` 滤镜的 FFmpeg，能力自动变为 `burn-in`（仅完整转码烧录外挂文本字幕；直连与转封装不承诺字幕）。
+`subtitles` 取值为 `none` / `burn-in` / `selectableTracks`。当前 NAS 已配置 `ffmpeg_bin = /usr/local/bin/ffmpeg7`（FFmpeg 7.1.5，含 libx264/libfdk-aac/libass，EAC3/DTS/TrueHD 解码可用），能力返回 `burn-in`：仅完整转码烧录外挂文本字幕（`.srt/.ass/.ssa/.vtt`），直连与转封装不承诺字幕；图片字幕或选择内嵌字幕返回 `subtitle_unsupported`。创建会话时外挂文本字幕会自动转码为 UTF-8（兼容 GBK/GB18030/UTF-16 BOM 字幕）。若使用不带 libass 的旧 FFmpeg，能力自动降为 `none`。
 
 ## 3. 资料接口（Bearer `catalog:read`）
 
@@ -208,10 +208,10 @@ curl -H "Authorization: Bearer $MM_KEY" -H "Range: bytes=0-1023" \
 ## 5. FFmpeg 能力、探测缓存与限制
 
 - 媒体探测使用 NAS FFmpeg（`ffmpeg -hide_banner -i`）解析实际媒体文件；当前 NAS 无 `ffprobe`，因此 `ffprobe` 不可用，探测质量由 FFmpeg 输出解析承担。
-- 自动按候选顺序探测可执行 FFmpeg，优先选择同时具备 H.264 编码器（libx264）、AAC 编码器、HLS 复用器的版本；本 NAS 自动选中 `/volume1/@appstore/CodecPack/pack/bin/ffmpeg41`（H.264/AAC/HLS/AC3/AAC 解码可用）。
-- 可通过数据目录 `settings.php` 的 `ffmpeg_bin` 覆盖为其他 FFmpeg 路径；修改后能力缓存自动按配置路径失效。
+- 当前 NAS 在 `settings.php` 配置 `ffmpeg_bin = /usr/local/bin/ffmpeg7`（FFmpeg 7.1.5，含 libx264、原生 AAC/ libfdk_aac、HLS、libass 字幕滤镜，EAC3/DTS/TrueHD/AC3/AAC/FLAC 等解码器）。
+- 未配置 `ffmpeg_bin` 时按候选顺序自动探测可执行 FFmpeg（优先 `/volume1/@appstore/CodecPack/pack/bin/ffmpeg41`，其次 `/usr/local/bin/ffmpeg`、`/usr/bin/ffmpeg`），并检测 H.264 编码器、AAC 编码器、HLS 复用器、`subtitles`/`ass` 滤镜与音频解码器清单；修改 `ffmpeg_bin` 后能力缓存自动按配置路径失效（`data/cache/ffmpeg-caps.json`）。
 - 探测缓存表 `media_probe`（migration 13/14）缓存：时长、容器、视频编码/profile/level、像素格式、位深、HDR 信息、音轨（编码/profile/声道/语言/标题/默认/码率）、字幕（同目录外挂 + 内嵌）。文件大小/修改时间变化、全量重新扫描或定向刷新涉及目录时缓存失效/重探测。
-- 当前 NAS CodecPack FFmpeg 解码器不含 EAC3/DTS/TrueHD；遇到所选音轨为这些编码时，启动 HLS 播放会明确返回 `unsupported_media`（不静默丢音轨）。AC3/AAC/FLAC/MP3/Opus/Vorbis 可用。
+- 若 FFmpeg 缺少所选音轨解码器，启动 HLS 播放会明确返回 `unsupported_media`（不静默丢音轨）；旧 CodecPack ffmpeg41 缺少 EAC3/DTS/TrueHD 解码器与 libass，升级到 ffmpeg7 后已全部可用。
 - FFmpeg 能力可在 `api/health.php`（公开摘要）与 `api/probe.php`（管理员部署探测 → playback 分组）查看；缺 H.264/AAC/HLS 时 HLS 播放返回 `transcoder_unavailable`。
 
 ## 6. 网页兼容

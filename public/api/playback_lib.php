@@ -652,6 +652,44 @@ function playback_subtitles_public(array $subtitles, bool $burnInAvailable): arr
     return $out;
 }
 
+/** 将外挂文本字幕统一转为 UTF-8（兼容常见 GBK/GB18030/UTF-16 BOM 字幕），便于 FFmpeg libass 烧录 */
+function playback_normalize_subtitle_text(string $raw): string
+{
+    if ($raw === '') return '';
+    if (substr($raw, 0, 3) === "\xEF\xBB\xBF") {
+        $raw = substr($raw, 3);
+    }
+    $enc = null;
+    if (substr($raw, 0, 2) === "\xFF\xFE") {
+        $raw = substr($raw, 2);
+        $enc = 'UTF-16LE';
+    } elseif (substr($raw, 0, 2) === "\xFE\xFF") {
+        $raw = substr($raw, 2);
+        $enc = 'UTF-16BE';
+    } elseif (function_exists('mb_check_encoding') && @mb_check_encoding($raw, 'UTF-8')) {
+        return $raw;
+    }
+    if ($enc === null) {
+        if (function_exists('mb_detect_encoding')) {
+            $detected = @mb_detect_encoding($raw, ['GB18030', 'GBK', 'BIG-5', 'Windows-1252'], true);
+            $enc = is_string($detected) && $detected !== '' ? $detected : 'GB18030';
+        } else {
+            $enc = 'GB18030';
+        }
+    }
+    if (function_exists('mb_convert_encoding')) {
+        $out = @mb_convert_encoding($raw, 'UTF-8', $enc);
+        if (is_string($out) && $out !== '') return $out;
+    }
+    if (function_exists('iconv')) {
+        foreach (array_unique([$enc, 'GB18030', 'CP936', 'BIG-5']) as $cand) {
+            $out = @iconv($cand, 'UTF-8//IGNORE', $raw);
+            if (is_string($out) && $out !== '') return $out;
+        }
+    }
+    return $raw;
+}
+
 function playback_launch_worker(string $sessionDir, string $configFile): bool
 {
     $node = node_bin();
@@ -914,9 +952,15 @@ function playback_start_session(array $identity, array $body): array
             $safeExt = preg_replace('/[^a-z0-9]/', '', $subtitleCopyFile['ext']);
             if ($safeExt === '') $safeExt = 'srt';
             $destName = 'subtitle.' . $safeExt;
-            if (!@copy($subtitleCopyFile['src'], $sessionDir . '/' . $destName)) {
+            $rawSub = @file_get_contents($subtitleCopyFile['src']);
+            if (!is_string($rawSub)) {
                 playback_stop_session_dir($sessionDir, false);
                 return playback_build_start_error(404, 'subtitle_file_missing', '无法读取字幕文件');
+            }
+            $utf8Sub = playback_normalize_subtitle_text($rawSub);
+            if (@file_put_contents($sessionDir . '/' . $destName, $utf8Sub, LOCK_EX) === false) {
+                playback_stop_session_dir($sessionDir, false);
+                return playback_build_start_error(404, 'subtitle_file_missing', '无法写入字幕文件');
             }
             $workerCfg['subtitleFile'] = $destName;
             $workerCfg['subtitleFormat'] = $safeExt;
