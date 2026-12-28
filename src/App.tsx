@@ -396,6 +396,9 @@ function Shell({
                 badge={pendingCount}
               />
             ) : null}
+            {authed ? (
+              <NavLink href="#/account" label="我的" active={route.path === '/account'} />
+            ) : null}
           </nav>
         </div>
         <div className="topbar-right">
@@ -429,7 +432,6 @@ function Shell({
               >
                 {theme === 'light' ? '☾ 深色' : '☀ 浅色'}
               </button>
-              <a className={'btn ghost' + (route.path === '/account' ? ' active-btn' : '')} href="#/account" title={user ? user.username + ' · ' + (isAdmin ? '管理员' : '成员') : ''}>账号</a>
               {isAdmin ? <a className={'btn ghost' + (route.path === '/settings' ? ' active-btn' : '')} href="#/settings">设置</a> : null}
               <button
                 className="btn ghost"
