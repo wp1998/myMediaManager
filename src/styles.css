@@ -2479,6 +2479,7 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
 .episode-still-edit { right: 4px; bottom: 4px; font-size: 10px; padding: 1px 6px; }
 
 /* ---------- Users / API Keys / Account ---------- */
+.users-tab { display: flex; flex-direction: column; gap: 16px; }
 .key-create-wrap { margin: 12px 0 16px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
 .key-create-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; align-items: end; }
 .key-create-form .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
