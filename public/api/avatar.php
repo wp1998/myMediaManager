@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/bootstrap.php';
+require_catalog_read_if_bearer();
 
 $id = isset($_GET['id']) ? trim((string)$_GET['id']) : '';
 if ($id === '' || !preg_match('/^[A-Za-z0-9_-]+$/', $id)) {

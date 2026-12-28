@@ -4,6 +4,7 @@ import { apiGet, apiPost, useFetch } from './api';
 import { ErrorBox, Loading, Pagination, formatSize } from './components';
 import { GenresTab } from './GenresTab';
 import { DatabaseTab } from './DatabaseTab';
+import UsersTab from './UsersTab';
 import type { CacheInfo, Check, CheckStatus, ImdbSummaryResponse, ImdbTestResponse, LogCategory, LogEntry, LogsData, ProbeData, SettingsInfo, SettingsResponse, SiteInfo } from './types';
 
 const GROUP_LABELS: Record<string, string> = {
@@ -23,7 +24,7 @@ const GROUP_LABELS: Record<string, string> = {
 const GROUP_ORDER = ['php', 'php-sqlite', 'data', 'media', 'engine', 'node-sqlite', 'media-tools', 'network', 'tmdb', 'jellyfin', 'fsperm'];
 const STATUS_LABEL: Record<CheckStatus, string> = { pass: '通过', fail: '失败', warn: '警告', skip: '跳过' };
 
-type SettingsTab = 'connection' | 'rules' | 'genres' | 'database' | 'logs' | 'probe';
+type SettingsTab = 'connection' | 'rules' | 'genres' | 'database' | 'logs' | 'users' | 'probe';
 
 export default function SettingsPage() {
   const [tab, setTab] = useState<SettingsTab>('connection');
@@ -284,6 +285,7 @@ export default function SettingsPage() {
         <button className={'tab' + (tab === 'genres' ? ' active' : '')} onClick={() => setTab('genres')}>类型</button>
         <button className={'tab' + (tab === 'database' ? ' active' : '')} onClick={() => setTab('database')}>数据库</button>
         <button className={'tab' + (tab === 'logs' ? ' active' : '')} onClick={() => setTab('logs')}>日志</button>
+        <button className={'tab' + (tab === 'users' ? ' active' : '')} onClick={() => setTab('users')}>用户</button>
         <button className={'tab' + (tab === 'probe' ? ' active' : '')} onClick={() => setTab('probe')}>
           部署探测 <span className="tab-count">{summary.pass + summary.fail + summary.warn + summary.skip}</span>
         </button>
@@ -720,6 +722,8 @@ NFO:   无爱可诉 (2017)/无爱可诉 (2017) 1080p AAC.nfo
       {tab === 'database' ? <DatabaseTab /> : null}
 
       {tab === 'logs' ? <LogsTab /> : null}
+
+      {tab === 'users' ? <UsersTab /> : null}
 
       {tab === 'probe' ? (
         <>

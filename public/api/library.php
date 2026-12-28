@@ -3,8 +3,11 @@ declare(strict_types=1);
 require __DIR__ . '/bootstrap.php';
 
 $action = isset($_GET['action']) ? (string)$_GET['action'] : 'stats';
-$publicActions = ['stats', 'movies', 'tv', 'item', 'facets', 'person', 'suggest'];
-if (!in_array($action, $publicActions, true)) {
+$publicActions = ['stats', 'movies', 'tv', 'item', 'facets', 'person', 'suggest', 'playback_samples'];
+if (in_array($action, $publicActions, true)) {
+    if ($action !== 'playback_samples') require_catalog_read_if_bearer();
+    else require_auth();
+} else {
     require_auth();
 }
 $db = app_db();
@@ -356,7 +359,7 @@ if ($action === 'stats') {
     }
 
     // 扫描结果 / 扫描任务信息仅登录用户可见
-    $authed = is_authenticated();
+    $authed = viewer_is_authenticated();
     $moviesTotal = array_sum($byTypeState['movie'] ?? []);
     $tvShows = array_sum($byTypeState['tv'] ?? []);
     if (!$authed) {
@@ -540,7 +543,7 @@ if ($action === 'item') {
         if (is_array($decoded)) $extra = $decoded;
     }
     // 未登录用户不能查看剧集季目录文件详情（季目录路径/统计/文件列表）
-    if ((string)$item['type'] === 'tv' && !is_authenticated() && isset($extra['seasons']) && is_array($extra['seasons'])) {
+    if ((string)$item['type'] === 'tv' && !viewer_is_authenticated() && isset($extra['seasons']) && is_array($extra['seasons'])) {
         foreach ($extra['seasons'] as &$seasonRow) {
             if (!is_array($seasonRow)) continue;
             unset($seasonRow['dir'], $seasonRow['file_count'], $seasonRow['video_size'], $seasonRow['total_size'], $seasonRow['files']);
@@ -925,6 +928,48 @@ if ($action === 'suggest') {
         ];
     }
     json_out(['ok' => true, 'items' => $items]);
+}
+
+if ($action === 'playback_samples') {
+    // 仅管理员网页会话可用的播放样本发现接口（供部署自检选择真实 direct/remux/transcode 样本）
+    if (!$db) json_out(['ok' => true, 'initialized' => false, 'movies' => [], 'episodes' => []]);
+    $movies = [];
+    $stmt = $db->query(
+        "SELECT id, title, year, resolution, video_codec, audio_codec, video_size, video_path
+         FROM items WHERE type = 'movie' AND video_path IS NOT NULL AND video_path <> ''
+         ORDER BY video_size DESC LIMIT 2500"
+    );
+    foreach ($stmt as $r) {
+        $movies[] = [
+            'id' => (string)$r['id'],
+            'title' => (string)$r['title'],
+            'year' => $r['year'] !== null ? (int)$r['year'] : null,
+            'resolution' => $r['resolution'] !== null ? (string)$r['resolution'] : null,
+            'video_codec' => $r['video_codec'] !== null ? (string)$r['video_codec'] : null,
+            'audio_codec' => $r['audio_codec'] !== null ? (string)$r['audio_codec'] : null,
+            'video_size' => $r['video_size'] !== null ? (int)$r['video_size'] : null,
+            'video_path' => media_display_rel((string)$r['video_path'], 'movie'),
+        ];
+    }
+    $episodes = [];
+    $stmt = $db->query(
+        "SELECT e.id, e.show_id, e.season, e.episode, e.title, e.video_path, s.title AS show_title
+         FROM episodes e JOIN items s ON s.id = e.show_id
+         WHERE e.video_path IS NOT NULL AND e.video_path <> ''
+         ORDER BY e.id LIMIT 60"
+    );
+    foreach ($stmt as $r) {
+        $episodes[] = [
+            'id' => (string)$r['id'],
+            'show_id' => (string)$r['show_id'],
+            'show_title' => (string)$r['show_title'],
+            'season' => $r['season'] !== null ? (int)$r['season'] : null,
+            'episode' => $r['episode'] !== null ? (int)$r['episode'] : null,
+            'title' => (string)$r['title'],
+            'video_path' => media_display_rel((string)$r['video_path'], 'tv'),
+        ];
+    }
+    json_out(['ok' => true, 'initialized' => true, 'movies' => $movies, 'episodes' => $episodes]);
 }
 
 if ($action === 'pending_count') {

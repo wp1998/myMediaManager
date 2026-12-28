@@ -6,7 +6,9 @@ $action = isset($_GET['action']) ? trim((string)$_GET['action']) : 'list';
 if ($action === '') $action = 'list';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $publicActions = ['list', 'detail'];
-if (!in_array($action, $publicActions, true)) {
+if (in_array($action, $publicActions, true)) {
+    require_catalog_read_if_bearer();
+} else {
     require_auth();
 }
 $db = app_db();

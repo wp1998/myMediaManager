@@ -1480,3 +1480,44 @@ ode scripts/deploy.mjs 部署成功；线上拉取 share.png 与各 icon 尺寸/
 pm run verify 6 项通过 / 1 项登录失败（线上管理员密码非默认）；浏览器刷新首页控制台 0 报错。
 
 - 2026-12-27 待整理支持多选电影/电视剧批量刮削：`src/pages.tsx` 为待整理电影/电视剧目录行与合并后的电视剧季组行增加勾选列（`isBatchScrapeRow` 仅 `kind=dir` 且 `guessed_type=movie|tv`，以及季组行，不含 `missing` 与单片分集行），支持全选/取消全选/不确定态与批量工具栏；筛选条件变化自动清理失效选择。`src/ManageDialogs.tsx` 新增 `BatchScrapeDialog`：打开后以最多 3 路并发逐项调用 `manage.php?action=tmdb_search` 预取 TMDB 候选（查询词对齐 `ScrapeDialog`：电影/电视剧取标题、分集季组优先 `show_hint`/季或上级目录名/`title`，年份取 `year`），预览中可逐项取消参与或改选候选；默认选中 API 排序第一且未入库的候选，`candidateInLibrary` 同时检查 `in_library === true` 与 `existing_items.length > 0`，已入库候选默认不勾选并提示，无候选项标为未找到并跳过。确认后按序串行 `POST manage.php {action:'scrape_rename', id, tmdbId}`，不传 `allowExisting`，后端 `already_in_library` 作为失败项展示并保留；成功后复用 `handledIds` 隐藏该项及同季组成员，全部完成后调用 `onManaged(message)` 刷新列表，失败项保留。运行中 `Modal` 新增 `closeDisabled` 禁用 Escape/遮罩/关闭按钮与操作控件，弹窗显示进度条、成功/失败/跳过统计及逐项结果。`src/styles.css` 增加勾选列/选中态/批量工具栏/批量弹窗与移动端适配样式。验证：本地 mock API + 内置浏览器（只读模拟，不触碰真实媒体）完成全选 5 项、预览（已入库默认不勾选、改选另一候选后自动勾选、无候选显示未找到并跳过）、串行 POST 顺序与载荷（无 `allowExisting`）、运行中关闭按钮与提交按钮禁用、部分失败（成功 3/失败 1/跳过 1）与电视剧季组成功后同组两项一并隐藏、关闭后刷新列表与提示；控制台无非图标错误；`npm run build` 与 `node scripts/deploy.mjs` 通过；线上 `npm run verify` 因管理员密码已非默认仅 6 项通过 / 1 项登录失败（沿用前例跳过在线 verify，未执行真实线上批量刮削）。
+
+---
+
+## 60. 客户端支撑迭代：用户/API Key/Bearer 与平台自有播放服务（2026-12-28）
+
+需求：`F:\Project\wp-client\docs\platform-tasks\myMediaManager-update.md` v1.1；客户端接入文档：`docs/client-api.md`。目标为纯 Go 客户端提供 Bearer API Key 资料访问与完全脱离 Jellyfin 的平台自有视频播放服务，同时不破坏现有网页、资料库数据与管理功能。
+
+### 60.1 用户体系与登录迁移
+- 数据库 migration 13（engine/db.ts 与 PHP bootstrap 双端幂等补建）新增 `users` 表：id、username（唯一、大小写不敏感索引）、display_name、password_hash、role（`admin`/`member`）、disabled、created_at、updated_at、last_login_at。
+- 迁移前通过 SQLite `VACUUM INTO` 自动备份到 `<data>/backups/db/app-pre-client-YYYYMMDD-HHMMSS.db`；`users` 为空时以原 `settings.php.password_hash` 插入初始管理员 `admin`（原密码继续可用），保留旧 `settings.php` 与全部旧数据。
+- `auth.php` 登录改为用户名（默认 `admin`，兼容只传 password）+ 密码；成功写入 `mm_user_id`，返回 user 信息与 CSRF；登录失败/接口鉴权失败使用文件滑动窗口限流 + 250–300ms 固定延迟。
+- 旧 `mm_auth` 会话自动绑定 admin；每次请求校验用户仍存在且未禁用，禁用用户后其网页会话与所有 API Key 立即失效。管理员不能禁用/删除自己；禁用/降级/删除时强制至少保留一个可用管理员。
+- `users.php`（仅管理员网页会话）：用户列表（含 Key 计数）、新增用户、编辑显示名/角色、禁用/启用（同时禁用其 Key）、重置密码、删除用户（校验保留管理员/非本人）；`account.php`（任意网页登录用户）：查看/创建/禁用/启用/撤销自己的 API Key、修改自己的密码。设置页「安全访问」改密码同步更新当前用户与旧 `settings.php` 哈希。
+- 前端：登录页新增用户名输入；`App.tsx` 按角色控制导航（成员仅浏览与「账号」页，管理员显示扫描/待整理/设置）；新增 `AccountPage.tsx`、`UsersTab.tsx`（设置 → 用户）及样式；禁用用户/API Key、重置密码等全部显式操作 + 确认/提示。
+
+### 60.2 API Key 管理与 Bearer 鉴权
+- migration 13 新增 `api_keys` 表：id、user_id、name、prefix（`mm_`+8 位）、suffix（末 4 位）、key_hash（SHA-256）、scopes（JSON）、expires_at、created_at、last_used_at、revoked_at、disabled。明文 `mm_` + 32 字节 base64url 仅创建成功时返回一次，数据库/列表/日志均无明文；`last_used_at` 60s 节流更新；创建/撤销/禁用/启用及用户操作写入 `operations`/`operation_steps` 审计（无明文），`logs.php` 增加中文标签。
+- Scope：`catalog:read`、`playback:play`；非法或空 Scope 拒绝（`bad_scope`）。创建/撤销/禁用可设过期时间（UTC ISO），过期时间必须晚于当前时间。
+- `bootstrap.php` 在入口统一解析 `Authorization: Bearer`（只读请求头，不读 URL/Cookie）；校验 key_hash、撤销、禁用、过期、所属用户禁用；失败返回稳定错误码 `invalid_api_key`/`key_expired`/`key_revoked`/`key_disabled`/`user_disabled`，不降级游客或 Cookie；失败限流（20 次/60s/IP，429 `too_many_attempts`）。已实测 NAS Web Station 转发 `Authorization` 请求头（`$_SERVER['HTTP_AUTHORIZATION']` 与 `getallheaders()` 均可见）。
+- 公开资料接口（`library.php` 公开 action、`search.php`、`image.php`、`avatar.php`、`theme.php`、`collections.php` list/detail）保持游客可访问，带有效 Bearer 时校验 `catalog:read`；带无效 Bearer 一律 401。`viewer_is_authenticated()` 让 catalog Key 获得与登录浏览者一致的完整资料字段（stats/item 等）。
+- 管理/写接口 `require_auth()` 仅接受管理员网页会话：任何 Bearer（包括管理员用户创建的 Key）返回 403 `api_key_not_allowed`；成员会话访问返回 403 `admin_required`；未登录保持 401；Cookie 写操作保持 CSRF 校验；Bearer 播放写请求不要求 CSRF。
+- 新增 `client.php` 身份与能力接口：返回用户、Key 名称与实际 Scope、平台版本 `0.2.0`、`playbackModes:["direct","remux","transcode"]`、`hls:true`、`subtitles`（当前 `none`，见 60.4）、`subtitleDelivery`、`imageSubtitleBurnIn:false`、`audioTrackSelection:true`、`defaultAudioTrack:"first"`、并发/分辨率/编解码/FFmpeg 能力摘要。
+- NAS nginx Web Station 全局 `error_page` 会替换 4xx/5xx 响应体为 HTML；`client.php` 与 `playback.php` 控制动作（start/stop/status）采用平台现有包装（HTTP 200 + `ok:false` + 稳定 `code` + `httpStatus`）保证错误码可达；公开/管理接口保留真实 401/403 状态；直连/HLS 资源流保留真实 200/206/416/404/410/503。该约定已写入 `docs/client-api.md`。
+
+### 60.3 媒体探测缓存与 FFmpeg 能力
+- 新增 `engine/mediaProbe.ts` 与引擎命令 `media-probe`：使用 NAS FFmpeg `-i` 实际解析媒体（NAS 无 ffprobe，自动回退 FFmpeg 解析），缓存到 migration 14 `media_probe` 表：时长、容器、视频编码/profile/level/像素格式/位深/HDR 类型与色彩信息、音轨列表（编码/profile/声道/布局/语言/标题/默认/码率）、字幕（同目录外挂 `.srt/.ass/.ssa/.vtt/.sub/.idx/.sup` 与内嵌字幕流，含语言/强制/图片标记）。缓存键 `(media_kind, media_id)`，比对文件 realpath/size/mtime 自动重探测；外挂字幕每次列表重扫；全量扫描 `invalidateAllMediaProbe`、定向刷新按受影响目录 `invalidateMediaProbeUnderDir` 失效缓存。探测只读媒体，不写媒体目录/NFO。
+- PHP `playback_ffmpeg_capabilities()` 自动按候选顺序检测可执行 FFmpeg（配置 `ffmpeg_bin` 优先，其次 `/volume1/@appstore/CodecPack/pack/bin/ffmpeg41`、`/usr/local/bin/ffmpeg`、`/usr/bin/ffmpeg`），检测 `-version`、H.264 编码器（libx264）、AAC 编码器、HLS 复用器、`subtitles`/`ass` 滤镜与音频解码器清单，结果缓存 10 分钟按配置路径失效。实测本 NAS 选中 CodecPack `ffmpeg41`（4.1.9）：H.264/AAC/HLS/AC3/AAC 解码可用，无 libass 字幕滤镜，无 EAC3/DTS/TrueHD 解码器；缺失所选音轨解码器时启动返回 `unsupported_media` 明确错误。
+- `health.php` 公开只读摘要输出 FFmpeg 可执行/编码器/HLS/字幕、播放工作进程、临时目录可写、并发上限、活动会话/转码数与分片占用（不暴露服务器绝对路径）；`probe.php` 管理员部署探测新增 `playback` 分组 8 项（FFmpeg、H.264、AAC、HLS、字幕滤镜 warn、工作进程、临时目录、会话与并发）。
+
+### 60.4 平台自有播放服务（PHP 控制面 + Node 26 工作进程 + FFmpeg）
+- 新增 `public/api/playback_lib.php`（控制面核心）与 `public/api/playback.php`（Bearer `playback:play` 接口）：`POST start`、`GET|HEAD stream`、`GET|HEAD hls`（含 playlist/segment 别名）、`GET status`、`POST stop`。响应不暴露本地绝对路径/FFmpeg 命令/临时目录；`playback_lib.php` 直接访问 404。
+- 启动流程：校验 `itemId`（电影）或 `episodeId`（单集）→ 校验真实文件在媒体根内且未缺失 → 探测缓存 → 解析音轨（默认第 0 条，可指定）与字幕 → 决定模式：
+  - `direct`：`mp4/m4v/mov` + 视频 H.264 8-bit yuv420p + 音频 AAC-LC 单/双声道（或无声）+ 未选非首音轨/字幕；会话仅保存元数据，`stream` 支持无 Cookie Bearer GET/HEAD、单段 Range（206/416）、`Accept-Ranges`、`Content-Length`、`Content-Range`、`Last-Modified`、正确 Content-Type；流式输出前释放 PHP 会话锁并每 2s 刷新活动时间，断开即停止读取。
+  - `remux`：视频 H.264 8-bit 但容器/音频不兼容或选择了非首音轨；FFmpeg `-c:v copy`，音频 `-c:a aac -profile:a aac_low -ac 2 -ar 48000`；HLS 输出。
+  - `transcode`：HEVC、10-bit、不兼容视频或（若 FFmpeg 支持）字幕烧录；`libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -profile:v high`，`scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2`（默认 ≤1080p、保持比例、偶数尺寸），多声道自动下混 AAC-LC 立体声；源无音轨 `-an`；文本字幕仅在完整转码且能力支持时通过 `subtitles`/`ass` 滤镜烧录（外挂字幕复制到会话目录安全文件名；图片字幕/当前无滤镜环境返回 `subtitle_unsupported`）。
+- HLS：固定 MPEG-TS 分片（`seg_%05d.ts`，`-hls_time` 默认 4s，EVENT 列表，`-re` 按实时节奏生成，`-ss` 从请求起始毫秒定位）；FFmpeg 在会话目录内以相对文件名运行，PHP 返回 `index.m3u8` 时再次规范化仅保留相对分片 basename；分片接口仅允许 `index.m3u8` 与 `seg_\d{5}\.ts`，校验会话归属/有效/临时目录 realpath 前缀，过期或空闲自动回收。
+- 新增 `engine/playbackWorker.ts` 与引擎命令 `playback-worker`：PHP 写入会话目录 `session.json`/`config.json` 后通过 `nohup ... &`（POSIX）/后台方式启动 Node 26 工作进程；工作进程启动 FFmpeg，原子写 `state.json`（状态、pid、ffmpegPid、分片数、plan/输出探测、错误码），支持 `SIGTERM/SIGINT` 杀子进程并清理，监控空闲超时/会话 TTL/单会话分片上限/首个分片产出后调用 FFmpeg 探测输出编码（`output` 供状态与自检，不暴露路径），失败时记录脱敏错误。PHP `playback_cleanup_sessions()` 在 start/health/probe 等调用时回收过期/空闲/孤儿会话与进程、执行全局分片上限淘汰。
+- 会话管理：`data/playback/sessions/<32hex>/` 位于站点根之外；随机 32 位十六进制会话 ID；会话绑定 `userId`，流/HLS/状态/停止均校验归属（他人会话按 `session_expired` 拒绝）；默认并发 `remux/transcode` 上限 2（超限 `playback_busy` / httpStatus 409），空闲超时 120s，TTL 7200s，单会话 2048MB/全局 4096MB；`stop` 终止工作进程与 FFmpeg、删除临时目录且重复停止幂等；直连与 HLS 均支持从起始毫秒新建会话实现拖动。
+- 脱离 Jellyfin：`playback.php`/`playback_lib.php`/`playbackWorker.ts`/`video.php` 无任何 Jellyfin 读取/调用/配置引用（自检源码检查 + 注释已移除该词）；失败不回退外部媒体服务。网页 `video.php` 重写为 Cookie 管理员会话本地播放：浏览器兼容格式直接 Range 输出，其余使用检测到的 NAS FFmpeg 本机转码渐进 MP4（H.264/AAC），不再依赖 Jellyfin。
+- 实测真实样本（线上 NAS，Bearer Key）：direct `mv_77adaa0ce92e52ed`（牯岭街少年杀人事件 MP4 H264 720p AAC 2.0）HEAD 200 video/mp4、Range 206 1024 字节、越界 Range 416；remux `mv_6d46cf3cca53d2fc`（将军号 MKV H264+AC3）playlist 相对 `seg_00000.ts`、分片 video/mp2t，FFmpeg 输出探测 mpegts/h264/yuv420p 8-bit/AAC LC 2ch、plan.video=copy；transcode `mv_93ac26ce8855a60d`（平原上的夏洛克 2160p HEVC AAC）输出 H.264 High yuv420p 8-bit 1920×804 ≤1080p + AAC LC 2ch；单集 `episodeId` 启动 direct 正常；空闲超时 2s 后 3.5s 状态 `session_expired`、临时目录清理；并发 2 个 remux 会话时第 3 个返回 `playback_busy`，停止后可重新启动；重复停止幂等；旧网页 `video.php` 直连 HEAD/Range 与 AC3 MKV 本机转码（video/mp4 流）正常。EAC3/DTS/TrueHD 因 NAS FFmpeg 无解码器在启动阶段返回 `unsupported_media`。
+- 自检：`scripts/verify-deploy.mjs` 扩展至 **81 项**：原网页/公开/登录/CSRF/管理/data 保护检查 + 用户管理（成员创建/改密/登录/成员不能访问管理员/不能禁用自己/临时管理员）+ API Key 创建一次明文/非法 Scope/列表无明文/日志无明文/过期/撤销/禁用 + 身份能力接口 + catalog/playback Scope 与 401/403 矩阵 + 管理员接口拒绝管理员 Key + 禁用用户即时失效 + direct/remux/transcode 真实样本与 HLS 输出探测 + 会话停止/幂等/空闲超时/并发上限/释放 + 单集/起始位置/无效条目/无效字幕轨错误码 + health/probe 播放诊断 + 播放模块 Jellyfin 引用检查。使用临时管理员与临时成员在线上执行 `verify` 得到 **81 项通过 / 0 失败**（临时用户与 Key 已清理；线上 `admin` 原密码保持不变，`npm run verify` 默认凭据仍因管理员已改非默认密码需传入 `MM_ADMIN_PASSWORD`）。`npm run build`、`php -l`、`node scripts/deploy.mjs` 通过。

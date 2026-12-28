@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/bootstrap.php';
-
+require_catalog_read_if_bearer();
 
 $q = isset($_GET['q']) ? trim((string)$_GET['q']) : '';
 $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 30;

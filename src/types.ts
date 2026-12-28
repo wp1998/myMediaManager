@@ -929,3 +929,53 @@ export interface LogsData {
   counts: { all: number; add: number; modify: number; delete: number };
   items: LogEntry[];
 }
+
+export type UserRole = 'admin' | 'member';
+
+export interface AccountUser {
+  id: number;
+  username: string;
+  display_name: string;
+  role: UserRole | string;
+  disabled?: boolean;
+  created_at?: string;
+  updated_at?: string;
+  last_login_at?: string | null;
+  key_count?: number;
+  active_key_count?: number;
+}
+
+export interface ApiKeyRecord {
+  id: number;
+  user_id: number;
+  name: string;
+  prefix: string;
+  suffix: string;
+  masked: string;
+  scopes: string[];
+  expires_at: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  disabled: boolean;
+  status: 'active' | 'expired' | 'revoked' | 'disabled' | 'user_disabled' | string;
+  username?: string;
+  display_name?: string;
+  user_role?: string;
+  user_disabled?: boolean;
+}
+
+export interface AccountOverview {
+  ok: boolean;
+  user: AccountUser;
+  keys: ApiKeyRecord[];
+  scopes: Record<string, string>;
+}
+
+export interface UsersAdminData {
+  ok: boolean;
+  users: AccountUser[];
+  keys: ApiKeyRecord[];
+  scopes: Record<string, string>;
+  current_user_id: number;
+}

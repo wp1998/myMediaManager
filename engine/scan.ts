@@ -14,6 +14,7 @@ import { expectedSeasonsJson } from './tvSeasons';
 import type { ExpectedSeason } from './tvSeasons';
 import { errMsg } from './util';
 import { parseSeasonDirName } from './seasonDir';
+import { invalidateAllMediaProbe, invalidateMediaProbeUnderDir } from './mediaProbe';
 
 /**
  * P1 全量扫描：只读访问媒体根目录。
@@ -1774,6 +1775,8 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
     summary.fts = Number((db.raw.prepare('SELECT COUNT(*) AS c FROM search_fts').get() as { c?: unknown } | undefined)?.c) || 0;
     summary.ok = true;
     summary.durationMs = Date.now() - started;
+    // 重新扫描后清空媒体探测缓存，下次播放重新探测实际文件
+    invalidateAllMediaProbe(db);
     finishJob(db, jobId, summary);
     return summary;
   } catch (e) {
@@ -2195,6 +2198,15 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
       if (collectionResults.length > 0) result.collections = collectionResults;
     }
 
+    // 定向刷新涉及目录时清空对应媒体探测缓存
+    for (const t of targets) {
+      try {
+        const c = classifyMediaPath(t, cfg.roots);
+        if (c) invalidateMediaProbeUnderDir(db, c.dir);
+      } catch {
+        // ignore
+      }
+    }
     result.ok = true;
     result.refreshed = refreshed;
     return result;

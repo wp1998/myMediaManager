@@ -140,7 +140,15 @@ if (isset($body['new_password']) && is_string($body['new_password']) && $body['n
     if (strlen($body['new_password']) < 6) {
         json_error('新密码至少 6 位', 200, 'weak_password');
     }
-    $settings['password_hash'] = password_hash($body['new_password'], PASSWORD_DEFAULT);
+    $newHash = password_hash($body['new_password'], PASSWORD_DEFAULT);
+    $settings['password_hash'] = $newHash;
+    $dbForUser = app_db();
+    $sessionUser = current_session_user();
+    if ($dbForUser && $sessionUser) {
+        $dbForUser->prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
+            ->execute([$newHash, gmdate('c'), (int)$sessionUser['id']]);
+        auth_audit_event($dbForUser, 'auth-user-reset-password', 'modify', '管理员 ' . $sessionUser['username'] . ' 在设置页修改了自己的密码');
+    }
 }
 
 if (!save_settings($settings)) {

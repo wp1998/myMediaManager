@@ -122,10 +122,18 @@ export function avatarUrl(id: string): string {
   return BASE + 'avatar.php?id=' + encodeURIComponent(id);
 }
 
+export interface AuthUser {
+  id: number;
+  username: string;
+  display_name: string;
+  role: 'admin' | 'member' | string;
+}
+
 export interface AuthStatus {
   ok: boolean;
   authenticated: boolean;
   csrf: string | null;
+  user?: AuthUser | null;
 }
 
 export async function authStatus(): Promise<AuthStatus> {
@@ -135,14 +143,17 @@ export async function authStatus(): Promise<AuthStatus> {
   return j;
 }
 
-export async function login(password: string): Promise<{ ok: boolean; error?: string; csrf?: string }> {
+export async function login(
+  username: string,
+  password: string,
+): Promise<{ ok: boolean; error?: string; code?: string; csrf?: string; user?: AuthUser }> {
   const r = await fetch(BASE + 'auth.php?action=login', {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password }),
+    body: JSON.stringify({ username, password }),
   });
-  const j = (await r.json()) as { ok: boolean; error?: string; csrf?: string };
+  const j = (await r.json()) as { ok: boolean; error?: string; code?: string; csrf?: string; user?: AuthUser };
   if (j && j.csrf) setCsrf(j.csrf);
   return j;
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError, apiGet, apiPost, authStatus, login, logout } from './api';
+import type { AuthUser } from './api';
+import AccountPage from './AccountPage';
 import { HomePage, LibraryPage, PendingPage, SearchPage } from './pages';
 import { MovieDetailPage } from './MovieDetailPage';
 import { TvDetailPage } from './TvDetailPage';
@@ -19,7 +21,8 @@ function NavLink({ href, label, active, badge }: { href: string; label: string; 
   );
 }
 
-function LoginPage({ onLoggedIn, siteTitle }: { onLoggedIn: () => void; siteTitle?: string }) {
+function LoginPage({ onLoggedIn, siteTitle }: { onLoggedIn: (user: AuthUser) => void; siteTitle?: string }) {
+  const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -29,10 +32,10 @@ function LoginPage({ onLoggedIn, siteTitle }: { onLoggedIn: () => void; siteTitl
     setError('');
     setBusy(true);
     try {
-      const j = await login(password);
-      if (j.ok) {
+      const j = await login(username.trim() || 'admin', password);
+      if (j.ok && j.user) {
         setPassword('');
-        onLoggedIn();
+        onLoggedIn(j.user);
       } else {
         setError(j.error || '登录失败');
       }
@@ -48,15 +51,25 @@ function LoginPage({ onLoggedIn, siteTitle }: { onLoggedIn: () => void; siteTitl
       <form className="login-card" onSubmit={submit}>
         <div className="brand">{siteTitle || 'myMediaManager'}</div>
         <div className="subtitle">NAS 媒体库管理 · 请登录</div>
-        <label className="field-label" htmlFor="pw">访问密码</label>
+        <label className="field-label" htmlFor="login-username">用户名</label>
+        <input
+          id="login-username"
+          className="input"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          placeholder="用户名（初始管理员为 admin）"
+          autoComplete="username"
+          autoFocus
+        />
+        <label className="field-label" htmlFor="pw">密码</label>
         <input
           id="pw"
           className="input"
           type="password"
-          autoFocus
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="输入访问密码"
+          placeholder="输入密码"
+          autoComplete="current-password"
         />
         {error ? <div className="error-text">{error}</div> : null}
         <button className="btn primary full" type="submit" disabled={busy}>{busy ? '登录中...' : '登录'}</button>
@@ -84,16 +97,19 @@ interface StartResponse {
 
 function Shell({
   authed,
+  user,
   onLoggedIn,
   onLogout,
   site,
 }: {
   authed: boolean;
-  onLoggedIn: () => void;
+  user: AuthUser | null;
+  onLoggedIn: (user: AuthUser) => void;
   onLogout: () => void;
   site: SiteInfo;
 }) {
   const route = useRoute();
+  const isAdmin = !!user && user.role === 'admin';
   const [scanJob, setScanJob] = useState<Job | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState('');
@@ -209,7 +225,7 @@ function Shell({
   }, [pollJob, stopPolling]);
 
   useEffect(() => {
-    if (!authed) {
+    if (!isAdmin) {
       stopPolling();
       setScanning(false);
       setScanJob(null);
@@ -231,7 +247,7 @@ function Shell({
       alive = false;
       stopPolling();
     };
-  }, [authed, pollJob, pollLatest, stopPolling]);
+  }, [isAdmin, pollJob, pollLatest, stopPolling]);
 
   const startScan = useCallback(async () => {
     setScanError('');
@@ -256,7 +272,7 @@ function Shell({
   }, []);
 
   useEffect(() => {
-    if (!authed) {
+    if (!isAdmin) {
       setPendingCount(0);
       return;
     }
@@ -269,7 +285,7 @@ function Shell({
     return () => {
       alive = false;
     };
-  }, [authed, refreshKey, route.path]);
+  }, [isAdmin, refreshKey, route.path]);
 
   useEffect(() => {
     const onHash = () => {
@@ -325,16 +341,22 @@ function Shell({
     page = <PersonDetailPage key={'person-' + id} id={id} refreshKey={refreshKey} authed={authed} />;
   } else if (route.path === '/pending') {
     page = authed ? (
-      <PendingPage route={route} refreshKey={refreshKey} onManaged={handleManaged} onDialogActive={handleDialogActive} />
+      isAdmin ? (
+        <PendingPage route={route} refreshKey={refreshKey} onManaged={handleManaged} onDialogActive={handleDialogActive} />
+      ) : (
+        <div className="page"><div className="empty-state"><div className="empty-title">需要管理员权限</div><div className="empty-hint">待整理管理仅管理员网页会话可用</div><a className="btn primary" href="#/account">前往账号设置</a></div></div>
+      )
     ) : (
       <LoginPage onLoggedIn={onLoggedIn} siteTitle={site.title} />
     );
   } else if (route.path === '/search') {
     page = <SearchPage route={route} refreshKey={refreshKey} />;
   } else if (route.path === '/settings') {
-    page = authed ? <SettingsPage /> : <LoginPage onLoggedIn={onLoggedIn} siteTitle={site.title} />;
+    page = authed ? (isAdmin ? <SettingsPage /> : <AccountPage />) : <LoginPage onLoggedIn={onLoggedIn} siteTitle={site.title} />;
+  } else if (route.path === '/account') {
+    page = authed ? <AccountPage /> : <LoginPage onLoggedIn={onLoggedIn} siteTitle={site.title} />;
   } else if (route.path === '/login') {
-    page = authed ? <HomePage refreshKey={refreshKey} authed={authed} /> : <LoginPage onLoggedIn={() => { onLoggedIn(); navigate('/'); }} siteTitle={site.title} />;
+    page = authed ? <HomePage refreshKey={refreshKey} authed={authed} /> : <LoginPage onLoggedIn={(u) => { onLoggedIn(u); navigate('/'); }} siteTitle={site.title} />;
   } else {
     page = (
       <div className="page">
@@ -366,7 +388,7 @@ function Shell({
               label="系列电影"
               active={route.path === '/collections' || route.path.startsWith('/collection/')}
             />
-            {authed ? (
+            {isAdmin ? (
               <NavLink
                 href="#/pending"
                 label="待整理"
@@ -389,13 +411,15 @@ function Shell({
           </form>
           {authed ? (
             <>
-              <button className="btn primary scan-btn" onClick={() => void startScan()} disabled={scanning}>
-                {scanning && scanJob && scanJob.total > 0 ? (
-                  <span>{scanLabel}</span>
-                ) : (
-                  <span>{scanLabel}</span>
-                )}
-              </button>
+              {isAdmin ? (
+                <button className="btn primary scan-btn" onClick={() => void startScan()} disabled={scanning}>
+                  {scanning && scanJob && scanJob.total > 0 ? (
+                    <span>{scanLabel}</span>
+                  ) : (
+                    <span>{scanLabel}</span>
+                  )}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn ghost theme-toggle"
@@ -405,12 +429,13 @@ function Shell({
               >
                 {theme === 'light' ? '☾ 深色' : '☀ 浅色'}
               </button>
-              <a className={'btn ghost' + (route.path === '/settings' ? ' active-btn' : '')} href="#/settings">设置</a>
+              <a className={'btn ghost' + (route.path === '/account' ? ' active-btn' : '')} href="#/account" title={user ? user.username + ' · ' + (isAdmin ? '管理员' : '成员') : ''}>账号</a>
+              {isAdmin ? <a className={'btn ghost' + (route.path === '/settings' ? ' active-btn' : '')} href="#/settings">设置</a> : null}
               <button
                 className="btn ghost"
                 onClick={() => {
                   onLogout();
-                  if (route.path === '/pending' || route.path === '/settings') navigate('/');
+                  if (route.path === '/pending' || route.path === '/settings' || route.path === '/account') navigate('/');
                 }}
               >
                 退出
@@ -459,16 +484,22 @@ function Shell({
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [site, setSite] = useState<SiteInfo>({ title: 'myMediaManager', subtitle: '', intro: '', footer: '' });
 
   useEffect(() => {
     let alive = true;
     authStatus()
       .then((j) => {
-        if (alive) setAuthed(!!j.authenticated);
+        if (!alive) return;
+        setAuthed(!!j.authenticated);
+        setUser(j.authenticated && j.user ? j.user : null);
       })
       .catch(() => {
-        if (alive) setAuthed(false);
+        if (alive) {
+          setAuthed(false);
+          setUser(null);
+        }
       });
     apiGet<{ ok: boolean; site?: SiteInfo }>('site.php')
       .then((r) => {
@@ -479,7 +510,10 @@ export default function App() {
       const detail = (e as CustomEvent<SiteInfo>).detail;
       if (detail && typeof detail.title === 'string') setSite(detail);
     };
-    const onUnauthorized = () => setAuthed(false);
+    const onUnauthorized = () => {
+      setAuthed(false);
+      setUser(null);
+    };
     window.addEventListener('mm-unauthorized', onUnauthorized);
     window.addEventListener('mm-site-updated', onSiteUpdated);
     return () => {
@@ -518,10 +552,22 @@ export default function App() {
   const doLogout = useCallback(async () => {
     await logout();
     setAuthed(false);
+    setUser(null);
   }, []);
 
   if (authed === null) {
     return <div className="center-page">正在检查登录状态...</div>;
   }
-  return <Shell authed={authed} onLoggedIn={() => setAuthed(true)} onLogout={() => void doLogout()} site={site} />;
+  return (
+    <Shell
+      authed={authed}
+      user={user}
+      onLoggedIn={(u) => {
+        setUser(u);
+        setAuthed(true);
+      }}
+      onLogout={() => void doLogout()}
+      site={site}
+    />
+  );
 }

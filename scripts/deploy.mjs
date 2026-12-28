@@ -131,8 +131,10 @@ async function main() {
   } else {
     fs.mkdirSync(path.join(dataDir, 'engine'), { recursive: true });
     fs.mkdirSync(path.join(dataDir, 'sessions'), { recursive: true });
+    fs.mkdirSync(path.join(dataDir, 'playback', 'sessions'), { recursive: true });
     fs.copyFileSync(engineOut, path.join(dataDir, 'engine', 'engine.bundle.mjs'));
     console.log('引擎 bundle：' + path.join(dataDir, 'engine', 'engine.bundle.mjs'));
+    console.log('播放会话目录：' + path.join(dataDir, 'playback', 'sessions') + '（站点根之外）');
     const remoteSettings = path.join(dataDir, 'settings.php');
     if (!fs.existsSync(remoteSettings)) {
       fs.copyFileSync(path.join(root, 'scripts', 'settings.template.php'), remoteSettings);

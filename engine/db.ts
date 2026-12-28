@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_GENRE_MAP, translateGenre } from './genres';
 
@@ -24,10 +24,12 @@ export interface OperationStepRow {
 
 export class AppDb {
   private db: DatabaseSync;
+  private dataDir: string;
 
   constructor(dataDir: string) {
     const file = path.join(dataDir, 'app.db');
     ensureDirSync(dataDir);
+    this.dataDir = dataDir;
     this.db = new DatabaseSync(file);
     this.db.exec('PRAGMA journal_mode=WAL');
     this.db.exec('PRAGMA synchronous=NORMAL');
@@ -542,6 +544,98 @@ export class AppDb {
       this.db
         .prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
         .run(12, 'tv-expected-seasons', now);
+    }
+
+    const clientAuthMigrationDone = this.db.prepare('SELECT 1 FROM schema_migrations WHERE version = 13').get() as { 1?: number } | undefined;
+    if (!clientAuthMigrationDone) {
+      // ---------- migration 13: 客户端用户 / API Key / 媒体探测缓存 ----------
+      const now = new Date().toISOString();
+      this.backupBeforeMigration('13');
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS users (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          username TEXT NOT NULL UNIQUE,
+          display_name TEXT NOT NULL DEFAULT '',
+          password_hash TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'member',
+          disabled INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          last_login_at TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_nocase ON users(username COLLATE NOCASE);
+        CREATE TABLE IF NOT EXISTS api_keys (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          prefix TEXT NOT NULL,
+          suffix TEXT NOT NULL,
+          key_hash TEXT NOT NULL UNIQUE,
+          scopes TEXT NOT NULL,
+          expires_at TEXT,
+          created_at TEXT NOT NULL,
+          last_used_at TEXT,
+          revoked_at TEXT,
+          disabled INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
+        CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
+        CREATE TABLE IF NOT EXISTS media_probe (
+          media_kind TEXT NOT NULL,
+          media_id TEXT NOT NULL,
+          file_path TEXT NOT NULL,
+          file_size INTEGER,
+          file_mtime INTEGER,
+          probe_json TEXT NOT NULL,
+          probed_at TEXT NOT NULL,
+          PRIMARY KEY (media_kind, media_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_media_probe_path ON media_probe(file_path);
+      `);
+      this.db
+        .prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
+        .run(13, 'client-auth-api-keys-media-probe', now);
+    }
+
+    const mediaProbeMigrationDone = this.db.prepare('SELECT 1 FROM schema_migrations WHERE version = 14').get() as { 1?: number } | undefined;
+    if (!mediaProbeMigrationDone) {
+      const now = new Date().toISOString();
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS media_probe (
+          media_kind TEXT NOT NULL,
+          media_id TEXT NOT NULL,
+          file_path TEXT NOT NULL,
+          file_size INTEGER,
+          file_mtime INTEGER,
+          probe_json TEXT NOT NULL,
+          probed_at TEXT NOT NULL,
+          PRIMARY KEY (media_kind, media_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_media_probe_path ON media_probe(file_path);
+      `);
+      this.db
+        .prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
+        .run(14, 'media-probe-cache', now);
+    }
+  }
+
+  /** 迁移前备份数据库（VACUUM INTO 一致快照），失败时抛出以阻止在未备份情况下迁移 */
+  private backupBeforeMigration(label: string): void {
+    try {
+      const backupDir = path.join(this.dataDir, 'backups', 'db');
+      ensureDirSync(backupDir);
+      const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+      let name = 'app-pre-migration' + label + '-' + stamp + '.db';
+      let i = 1;
+      while (existsSync(path.join(backupDir, name))) {
+        name = 'app-pre-migration' + label + '-' + stamp + '-' + i + '.db';
+        i++;
+      }
+      const dest = path.join(backupDir, name);
+      this.db.exec("VACUUM INTO '" + dest.replace(/'/g, "''") + "'");
+    } catch (e) {
+      // 备份失败时不阻断已有迁移机制？此处明确抛出，避免无备份迁移
+      throw new Error('迁移前数据库备份失败：' + (e instanceof Error ? e.message : String(e)));
     }
   }
 

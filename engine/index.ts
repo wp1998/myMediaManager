@@ -24,6 +24,9 @@ import { personAvatarCommand } from './avatar';
 import { personScrapeCommand } from './person';
 import type { PersonScrapeConfig } from './person';
 import type { AvatarConfig } from './avatar';
+import { mediaProbeCommand } from './mediaProbe';
+import type { MediaProbeConfig } from './mediaProbe';
+import { playbackWorkerCommand } from './playbackWorker';
 import { errMsg, readStdin } from './util';
 
 async function main(): Promise<void> {
@@ -250,6 +253,30 @@ async function main(): Promise<void> {
       if (!result.ok) process.exitCode = 1;
     } catch (e) {
       process.stdout.write(JSON.stringify({ ok: false, error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'media-probe') {
+    try {
+      const raw = await readStdin();
+      const cfg = JSON.parse(raw || '{}') as MediaProbeConfig;
+      const result = await mediaProbeCommand(cfg);
+      process.stdout.write(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ ok: false, code: 'probe_failed', error: errMsg(e) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'playback-worker') {
+    const configFile = process.argv[3] || '';
+    try {
+      if (!configFile) throw new Error('缺少播放工作进程配置文件参数');
+      await playbackWorkerCommand(configFile);
+    } catch (e) {
+      process.stderr.write('playback-worker failed: ' + errMsg(e) + '\n');
       process.exitCode = 1;
     }
     return;

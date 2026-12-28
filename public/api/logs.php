@@ -56,6 +56,16 @@ $opLabels = [
     'manual-set-image' => '更换封面/同人画',
     'manual-set-theme' => '手动刮削主题曲',
     'normalize-season-dirs' => '季目录规范化',
+    'auth-user-create' => '创建用户',
+    'auth-user-update' => '更新用户',
+    'auth-user-disable' => '禁用用户',
+    'auth-user-enable' => '启用用户',
+    'auth-user-reset-password' => '重置用户密码',
+    'auth-user-delete' => '删除用户',
+    'auth-key-create' => '创建 API Key',
+    'auth-key-revoke' => '撤销 API Key',
+    'auth-key-disable' => '禁用 API Key',
+    'auth-key-enable' => '启用 API Key',
 ];
 
 $counts = ['all' => 0, 'add' => 0, 'modify' => 0, 'delete' => 0];

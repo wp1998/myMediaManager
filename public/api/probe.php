@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/playback_lib.php';
 
 require_auth();
 // 探测包含外部网络检查，耗时较长；释放会话锁，避免阻塞同站其他接口（日志/编辑等）
@@ -210,6 +211,36 @@ if ($procOk && is_file($engineFile)) {
 } else {
     $add('engine_probe', 'engine', 'Node 引擎探测执行', 'skip', '引擎文件缺失或 proc_open 不可用');
 }
+
+// ---------- 平台自有播放服务诊断（不依赖 Jellyfin） ----------
+$playbackCaps = playback_ffmpeg_capabilities(true);
+$playbackLimits = playback_limits();
+$playbackUsage = playback_cleanup_sessions();
+$add('playback_ffmpeg', 'playback', '播放服务 FFmpeg 可执行', !empty($playbackCaps['available']) ? 'pass' : 'fail',
+    !empty($playbackCaps['available'])
+        ? ((string)$playbackCaps['bin'] . ' · ' . (string)$playbackCaps['version'])
+        : '未找到可执行的 FFmpeg（候选：' . implode(', ', playback_ffmpeg_candidates()) . '）');
+$add('playback_h264', 'playback', 'FFmpeg H.264 编码器（libx264）', !empty($playbackCaps['h264']) ? 'pass' : 'fail',
+    !empty($playbackCaps['h264']) ? '可用' : '缺少 libx264/H.264 编码器');
+$add('playback_aac', 'playback', 'FFmpeg AAC 编码器', !empty($playbackCaps['aac']) ? 'pass' : 'fail',
+    !empty($playbackCaps['aac']) ? '可用' : '缺少 AAC 编码器');
+$add('playback_hls', 'playback', 'FFmpeg HLS 复用器', !empty($playbackCaps['hls']) ? 'pass' : 'fail',
+    !empty($playbackCaps['hls']) ? '可用（MPEG-TS 分片）' : '缺少 hls 复用器');
+$add('playback_subtitles', 'playback', 'FFmpeg 字幕烧录滤镜（libass）', !empty($playbackCaps['subtitles']) ? 'pass' : 'warn',
+    !empty($playbackCaps['subtitles']) ? '可用（仅完整转码烧录文本字幕）' : '不可用：首版仅返回字幕轨列表，不烧录');
+$workerAvailable = is_file($engineFile) && $nodeExists;
+$add('playback_worker', 'playback', '播放工作进程可用', $workerAvailable ? 'pass' : 'fail',
+    $workerAvailable ? 'Node 26 单文件引擎播放工作进程（playback-worker）' : '引擎 bundle 缺失或 Node 不可用');
+$sessionsDir = playback_sessions_root();
+if (!is_dir($sessionsDir)) @mkdir($sessionsDir, 0775, true);
+$sessionsWritable = is_dir($sessionsDir) && is_writable($sessionsDir);
+$add('playback_temp', 'playback', '播放临时目录可写（站点根之外）', $sessionsWritable ? 'pass' : 'fail',
+    $sessionsDir . ' (writable=' . ($sessionsWritable ? 'yes' : 'no') . ')');
+$add('playback_sessions', 'playback', '播放会话与并发上限', 'pass',
+    '并发上限=' . $playbackLimits['maxConcurrent'] . ', 活动会话=' . $playbackUsage['activeSessions']
+    . ', 活动转封装/转码=' . $playbackUsage['activeTranscodes']
+    . ', 临时分片=' . $playbackUsage['tempBytes'] . ' bytes'
+    . ', 空闲超时=' . $playbackLimits['idleSeconds'] . 's, 会话有效期=' . $playbackLimits['sessionTtl'] . 's');
 
 $summary = ['pass' => 0, 'fail' => 0, 'warn' => 0, 'skip' => 0];
 foreach ($checks as $c) {

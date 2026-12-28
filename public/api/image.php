@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/bootstrap.php';
+require_catalog_read_if_bearer();
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
