@@ -379,6 +379,19 @@ function client_schema_ensure(PDO $db): void
                 PRIMARY KEY (media_kind, media_id)
             );
             CREATE INDEX IF NOT EXISTS idx_media_probe_path ON media_probe(file_path);
+            CREATE TABLE IF NOT EXISTS playback_progress (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                media_kind TEXT NOT NULL,
+                media_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                episode_id TEXT NOT NULL DEFAULT '',
+                position_ms INTEGER NOT NULL DEFAULT 0,
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                playing INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, media_kind, media_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_playback_progress_user_updated ON playback_progress(user_id, updated_at DESC);
         ");
         $now = gmdate('c');
         if (!$hasVersion13) {

@@ -72,5 +72,6 @@ json_out([
             'subtitles' => !empty($caps['subtitles']),
         ],
         'media' => $media,
+        'progressSync' => true,
     ],
 ]);
