@@ -267,6 +267,40 @@ async function main() {
         'keys=' + (listAfter.json && listAfter.json.keys ? listAfter.json.keys.length : 0),
       );
 
+      // 修改现有 API Key 权限（管理员接口与账号接口）
+      const kScope = await keyCreate(memberId, 'verify-scope-edit', ['catalog:read']);
+      const keyScope = kScope.json && kScope.json.key ? kScope.json.key : '';
+      const kScopeId = kScope.json && kScope.json.record ? kScope.json.record.id : 0;
+      const beforeScopeLib = await bearerGet('library.php?action=stats', keyScope);
+      const beforeScopePlay = await bearerPost('playback.php?action=start', keyScope, { itemId: 'none' });
+      const adminUpdateScopes = await adminPost('users.php', { action: 'key_update_scopes', id: kScopeId, scopes: ['playback:play'] });
+      const afterScopeLib = await bearerGet('library.php?action=stats', keyScope);
+      const afterScopeIdentity = await bearerGet('client.php', keyScope);
+      const afterScopePlay = await bearerPost('playback.php?action=start', keyScope, { itemId: 'none' });
+      record(
+        '管理员修改 API Key 权限即时生效',
+        !!(keyScope && kScopeId && beforeScopeLib.r.status === 200 && beforeScopePlay.json && beforeScopePlay.json.code === 'insufficient_scope' && adminUpdateScopes.json && adminUpdateScopes.json.ok && adminUpdateScopes.json.record && Array.isArray(adminUpdateScopes.json.record.scopes) && adminUpdateScopes.json.record.scopes.length === 1 && adminUpdateScopes.json.record.scopes[0] === 'playback:play' && afterScopeLib.r.status === 403 && afterScopeIdentity.json && afterScopeIdentity.json.key && afterScopeIdentity.json.key.scopes.includes('playback:play') && !afterScopeIdentity.json.key.scopes.includes('catalog:read') && afterScopePlay.json && afterScopePlay.json.code !== 'insufficient_scope'),
+        'HTTP lib ' + beforeScopeLib.r.status + '->' + afterScopeLib.r.status + ' play ' + (afterScopePlay.json && afterScopePlay.json.code),
+      );
+
+      const memberUpdateScopes = await parse(await fetch(url('api/account.php'), {
+        method: 'POST',
+        headers: { Cookie: memberCookie, 'Content-Type': 'application/json', 'X-CSRF-Token': mLogin.json && mLogin.json.csrf ? mLogin.json.csrf : '' },
+        body: JSON.stringify({ action: 'key_update_scopes', id: kScopeId, scopes: ['catalog:read', 'personal:read'] }),
+      }));
+      const memberUpdateIdentity = await bearerGet('client.php', keyScope);
+      const memberUpdateOther = await parse(await fetch(url('api/account.php'), {
+        method: 'POST',
+        headers: { Cookie: memberCookie, 'Content-Type': 'application/json', 'X-CSRF-Token': mLogin.json && mLogin.json.csrf ? mLogin.json.csrf : '' },
+        body: JSON.stringify({ action: 'key_update_scopes', id: kAdmin.json && kAdmin.json.record ? kAdmin.json.record.id : 0, scopes: ['catalog:read'] }),
+      }));
+      const invalidScopeUpdate = await adminPost('users.php', { action: 'key_update_scopes', id: kScopeId, scopes: ['admin:write'] });
+      record(
+        '成员账号接口可修改自己的 Key 权限但不能修改他人 Key，非法 Scope 被拒',
+        !!(memberUpdateScopes.json && memberUpdateScopes.json.ok && memberUpdateIdentity.json && memberUpdateIdentity.json.key && JSON.stringify(memberUpdateIdentity.json.key.scopes) === JSON.stringify(['catalog:read', 'personal:read']) && memberUpdateOther.r.status === 404 && invalidScopeUpdate.json && invalidScopeUpdate.json.ok === false && invalidScopeUpdate.json.code === 'bad_scope'),
+        'own=' + (memberUpdateScopes.json && memberUpdateScopes.json.ok) + ' otherHTTP=' + memberUpdateOther.r.status + ' bad=' + (invalidScopeUpdate.json && invalidScopeUpdate.json.code),
+      );
+
       // 3) 身份能力与 Bearer 鉴权矩阵
       const identity = await bearerGet('client.php', keyAll);
       const caps = identity.json && identity.json.capabilities ? identity.json.capabilities : {};

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { apiGet, apiPost } from './api';
 import type { AccountOverview, ApiKeyRecord } from './types';
@@ -177,20 +177,68 @@ export function ApiKeyCreateForm({ users, fixedUserId, endpoint, scopes, onCreat
 
 export function ApiKeyTable({
   keys,
+  scopes,
   onRevoke,
   onToggleDisable,
+  onUpdateScopes,
   busyId,
   showUser,
 }: {
   keys: ApiKeyRecord[];
+  scopes: Record<string, string>;
   onRevoke: (key: ApiKeyRecord) => void;
   onToggleDisable: (key: ApiKeyRecord) => void;
+  onUpdateScopes: (key: ApiKeyRecord, scopes: string[]) => Promise<void>;
   busyId: number | null;
   showUser?: boolean;
 }) {
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [draftScopes, setDraftScopes] = useState<string[]>([]);
+  const [savingScopes, setSavingScopes] = useState(false);
+  const [editorError, setEditorError] = useState('');
+
+  useEffect(() => {
+    if (editingId !== null && !keys.some((k) => k.id === editingId && !k.revoked_at)) {
+      setEditingId(null);
+    }
+  }, [keys, editingId]);
+
   if (keys.length === 0) {
     return <div className="empty-state compact">暂无 API Key</div>;
   }
+
+  const startEdit = (k: ApiKeyRecord) => {
+    if (editingId === k.id) {
+      setEditingId(null);
+      setEditorError('');
+      return;
+    }
+    setEditingId(k.id);
+    setDraftScopes(k.scopes.slice());
+    setEditorError('');
+  };
+
+  const toggleDraft = (scope: string) => {
+    setDraftScopes((prev) => (prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope]));
+  };
+
+  const saveScopes = async (k: ApiKeyRecord) => {
+    if (draftScopes.length === 0) {
+      setEditorError('请至少选择一个 Scope');
+      return;
+    }
+    setSavingScopes(true);
+    setEditorError('');
+    try {
+      await onUpdateScopes(k, draftScopes);
+      setEditingId(null);
+    } catch (err) {
+      setEditorError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingScopes(false);
+    }
+  };
+
   return (
     <div className="table-wrap">
       <table className="data-table key-table">
@@ -209,43 +257,100 @@ export function ApiKeyTable({
         <tbody>
           {keys.map((k) => {
             const canDisable = !k.revoked_at;
+            const editing = editingId === k.id;
+            const busy = busyId === k.id;
             return (
-              <tr key={k.id}>
-                {showUser ? <td>{k.username || ('#' + k.user_id)}</td> : null}
-                <td>{k.name}</td>
-                <td><code>{k.masked || (k.prefix + '...' + k.suffix)}</code></td>
-                <td>{k.scopes.map((s) => <span key={s} className="tag-pill">{s}</span>)}</td>
-                <td><span className={'key-status key-status-' + k.status}>{keyStatusLabel(k.status)}</span></td>
-                <td>
-                  <div>{fmtTime(k.created_at)}</div>
-                  <div className="hint">过期：{k.expires_at ? fmtTime(k.expires_at) : '永久'}</div>
-                </td>
-                <td>{fmtTime(k.last_used_at)}</td>
-                <td>
-                  <div className="row-actions">
-                    {canDisable ? (
-                      <button
-                        type="button"
-                        className="btn small"
-                        disabled={busyId === k.id}
-                        onClick={() => onToggleDisable(k)}
-                      >
-                        {k.disabled ? '启用' : '禁用'}
-                      </button>
-                    ) : null}
-                    {!k.revoked_at ? (
-                      <button
-                        type="button"
-                        className="btn small danger-outline"
-                        disabled={busyId === k.id}
-                        onClick={() => onRevoke(k)}
-                      >
-                        撤销
-                      </button>
-                    ) : null}
-                  </div>
-                </td>
-              </tr>
+              <Fragment key={k.id}>
+                <tr>
+                  {showUser ? <td>{k.username || ('#' + k.user_id)}</td> : null}
+                  <td>{k.name}</td>
+                  <td><code>{k.masked || (k.prefix + '...' + k.suffix)}</code></td>
+                  <td>{k.scopes.map((s) => <span key={s} className="tag-pill">{s}</span>)}</td>
+                  <td><span className={'key-status key-status-' + k.status}>{keyStatusLabel(k.status)}</span></td>
+                  <td>
+                    <div>{fmtTime(k.created_at)}</div>
+                    <div className="hint">过期：{k.expires_at ? fmtTime(k.expires_at) : '永久'}</div>
+                  </td>
+                  <td>{fmtTime(k.last_used_at)}</td>
+                  <td>
+                    <div className="row-actions">
+                      {canDisable ? (
+                        <button
+                          type="button"
+                          className="btn small"
+                          disabled={busy || savingScopes}
+                          onClick={() => startEdit(k)}
+                        >
+                          {editing ? '收起' : '修改权限'}
+                        </button>
+                      ) : null}
+                      {canDisable ? (
+                        <button
+                          type="button"
+                          className="btn small"
+                          disabled={busy || savingScopes}
+                          onClick={() => onToggleDisable(k)}
+                        >
+                          {k.disabled ? '启用' : '禁用'}
+                        </button>
+                      ) : null}
+                      {!k.revoked_at ? (
+                        <button
+                          type="button"
+                          className="btn small danger-outline"
+                          disabled={busy || savingScopes}
+                          onClick={() => onRevoke(k)}
+                        >
+                          撤销
+                        </button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+                {editing ? (
+                  <tr className="key-row-editing">
+                    <td colSpan={showUser ? 8 : 7}>
+                      <div className="key-scope-editor">
+                        <div className="scope-options">
+                          {ALL_SCOPES.map((sc) => (
+                            <label key={sc} className="scope-option">
+                              <input
+                                type="checkbox"
+                                checked={draftScopes.includes(sc)}
+                                onChange={() => toggleDraft(sc)}
+                                disabled={savingScopes}
+                              />
+                              <span><code>{sc}</code> {scopes[sc] || ''}</span>
+                            </label>
+                          ))}
+                        </div>
+                        {editorError ? <div className="error-text">{editorError}</div> : null}
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="btn small primary"
+                            disabled={savingScopes || draftScopes.length === 0}
+                            onClick={() => void saveScopes(k)}
+                          >
+                            {savingScopes ? '保存中...' : '保存权限'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn small"
+                            disabled={savingScopes}
+                            onClick={() => {
+                              setEditingId(null);
+                              setEditorError('');
+                            }}
+                          >
+                            取消
+                          </button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
             );
           })}
         </tbody>
@@ -308,6 +413,19 @@ export default function AccountPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function updateKeyScopes(k: ApiKeyRecord, scopes: string[]) {
+    setBusyId(k.id);
+    setNotice('');
+    setError('');
+    try {
+      await apiPost('account.php', { action: 'key_update_scopes', id: k.id, scopes });
+      setNotice('已更新 API Key「' + k.name + '」的权限');
+      await load();
     } finally {
       setBusyId(null);
     }
@@ -383,7 +501,14 @@ export default function AccountPage() {
                 }}
               />
             </div>
-            <ApiKeyTable keys={data.keys} busyId={busyId} onRevoke={(k) => void revoke(k)} onToggleDisable={(k) => void toggleDisable(k)} />
+            <ApiKeyTable
+              keys={data.keys}
+              scopes={data.scopes}
+              busyId={busyId}
+              onRevoke={(k) => void revoke(k)}
+              onToggleDisable={(k) => void toggleDisable(k)}
+              onUpdateScopes={updateKeyScopes}
+            />
           </section>
 
           <section className="panel">

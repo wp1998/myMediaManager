@@ -2504,6 +2504,10 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
 .key-status-expired { color: var(--yellow); border-color: var(--yellow); background: rgba(210, 153, 34, 0.1); }
 .key-status-revoked, .key-status-disabled, .key-status-user_disabled { color: var(--red); border-color: var(--red); background: rgba(248, 81, 73, 0.1); }
 .row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.key-row-editing > td { background: var(--panel-2); }
+.key-scope-editor { display: flex; flex-direction: column; gap: 8px; }
+.key-scope-editor .scope-options { flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
+.key-scope-editor .error-text { font-size: 12px; }
 .empty-state.compact { padding: 18px 10px; }
 .user-create-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; align-items: end; }
 .user-create-form .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }

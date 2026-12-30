@@ -249,4 +249,18 @@ if ($action === 'key_disable') {
     json_out(['ok' => true, 'record' => $record, 'users' => $payload['users'], 'keys' => $payload['keys']]);
 }
 
+if ($action === 'key_update_scopes') {
+    $id = isset($body['id']) ? (int)$body['id'] : 0;
+    $res = api_key_update_scopes($db, $id, $body['scopes'] ?? []);
+    if (!$res['ok']) {
+        json_error($res['error'], $res['code'] === 'key_not_found' ? 404 : 200, $res['code']);
+    }
+    $payload = users_list_payload($db);
+    $record = null;
+    foreach ($payload['keys'] as $k) {
+        if ((int)$k['id'] === $id) { $record = $k; break; }
+    }
+    json_out(['ok' => true, 'record' => $record, 'users' => $payload['users'], 'keys' => $payload['keys']]);
+}
+
 json_error('未知操作', 400, 'bad_action');

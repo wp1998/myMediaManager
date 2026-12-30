@@ -91,6 +91,15 @@ if ($action === 'key_disable') {
     json_out(['ok' => true, 'record' => api_key_public($stmt->fetch())]);
 }
 
+if ($action === 'key_update_scopes') {
+    $id = isset($body['id']) ? (int)$body['id'] : 0;
+    $res = api_key_update_scopes($db, $id, $body['scopes'] ?? [], $uid);
+    if (!$res['ok']) {
+        json_error($res['error'], $res['code'] === 'key_not_found' ? 404 : 200, $res['code']);
+    }
+    json_out(['ok' => true, 'record' => $res['record']]);
+}
+
 if ($action === 'password_change') {
     $current = isset($body['current_password']) ? (string)$body['current_password'] : '';
     $next = isset($body['new_password']) ? (string)$body['new_password'] : '';

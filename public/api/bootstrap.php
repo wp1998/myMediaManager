@@ -907,6 +907,50 @@ function api_key_create_for_user(PDO $db, int $userId, string $name, $scopesInpu
     return ['ok' => true, 'key' => $plain, 'record' => api_key_public($row)];
 }
 
+/** 修改现有 API Key 的 Scope；传入 $ownerUserId 时仅允许修改该用户自己的 Key */
+function api_key_update_scopes(PDO $db, int $keyId, $scopesInput, ?int $ownerUserId = null): array
+{
+    $scopeRes = api_key_scopes_from_input($scopesInput);
+    if ($scopeRes['error'] !== '') {
+        return ['ok' => false, 'error' => $scopeRes['error'], 'code' => 'bad_scope'];
+    }
+    $newScopes = $scopeRes['scopes'];
+    if ($ownerUserId === null) {
+        $stmt = $db->prepare('SELECT k.*, u.username FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ? LIMIT 1');
+        $stmt->execute([$keyId]);
+    } else {
+        $stmt = $db->prepare('SELECT k.*, u.username FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ? AND k.user_id = ? LIMIT 1');
+        $stmt->execute([$keyId, $ownerUserId]);
+    }
+    $row = $stmt->fetch();
+    if (!$row) {
+        return ['ok' => false, 'error' => 'API Key 不存在', 'code' => 'key_not_found'];
+    }
+    if (!empty($row['revoked_at'])) {
+        return ['ok' => false, 'error' => '已撤销的 API Key 不能修改权限', 'code' => 'key_revoked'];
+    }
+    $oldScopes = [];
+    $decoded = json_decode((string)$row['scopes'], true);
+    if (is_array($decoded)) {
+        foreach ($decoded as $s) {
+            $s = trim((string)$s);
+            if ($s !== '') $oldScopes[] = $s;
+        }
+    }
+    $encoded = json_encode($newScopes, JSON_UNESCAPED_SLASHES);
+    if ($oldScopes !== $newScopes) {
+        $db->prepare('UPDATE api_keys SET scopes = ? WHERE id = ?')->execute([$encoded, $keyId]);
+        auth_audit_event(
+            $db,
+            'auth-key-update-scopes',
+            'modify',
+            '修改用户 ' . (string)$row['username'] . ' 的 API Key「' . (string)$row['name'] . '」(前缀 ' . (string)$row['prefix'] . '...' . (string)$row['suffix'] . ') 权限：' . (count($oldScopes) ? implode(',', $oldScopes) : '(无)') . ' -> ' . implode(',', $newScopes)
+        );
+    }
+    $row['scopes'] = $encoded;
+    return ['ok' => true, 'record' => api_key_public($row)];
+}
+
 // 每个请求自动解析 Authorization: Bearer（无效不降级）
 mm_init_bearer();
 

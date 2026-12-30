@@ -204,6 +204,17 @@ export default function UsersTab() {
     }
   }
 
+  async function updateKeyScopes(k: ApiKeyRecord, keyScopes: string[]) {
+    setBusyKeyId(k.id);
+    setError('');
+    try {
+      await apiPost('users.php', { action: 'key_update_scopes', id: k.id, scopes: keyScopes });
+      await refreshWithMessage('已更新 API Key「' + k.name + '」的权限');
+    } finally {
+      setBusyKeyId(null);
+    }
+  }
+
   async function toggleKeyDisable(k: ApiKeyRecord) {
     setBusyKeyId(k.id);
     setError('');
@@ -312,10 +323,12 @@ export default function UsersTab() {
             </div>
             <ApiKeyTable
               keys={keys}
+              scopes={scopes}
               showUser
               busyId={busyKeyId}
               onRevoke={(k) => void revokeKey(k)}
               onToggleDisable={(k) => void toggleKeyDisable(k)}
+              onUpdateScopes={updateKeyScopes}
             />
           </section>
         </>
