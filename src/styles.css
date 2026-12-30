@@ -2488,6 +2488,26 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
 .scope-options { display: flex; flex-direction: column; gap: 4px; }
 .scope-option { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--text); cursor: pointer; }
 .scope-option input { margin-top: 2px; }
+.scope-option-text { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.info-tip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  background: var(--panel-2);
+  font-size: 11px;
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+  user-select: none;
+}
+.info-tip:hover { color: var(--c-58a6ff); border-color: var(--c-58a6ff); background: rgba(88, 166, 255, 0.14); }
 .key-reveal-box { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--green); border-radius: 10px; background: rgba(63, 185, 80, 0.1); }
 .key-reveal-title { font-size: 12px; font-weight: 600; color: var(--green); margin-bottom: 6px; }
 .key-reveal-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

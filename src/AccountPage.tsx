@@ -59,6 +59,23 @@ interface KeyFormProps {
   onCreated: (plainKey: string) => void;
 }
 
+function ScopeOptionLabel({ scope, description }: { scope: string; description: string }) {
+  return (
+    <span className="scope-option-text">
+      <code>{scope}</code>
+      <span
+        className="info-tip"
+        role="img"
+        title={description}
+        aria-label={description}
+        onClick={(e) => e.preventDefault()}
+      >
+        i
+      </span>
+    </span>
+  );
+}
+
 export function ApiKeyCreateForm({ users, fixedUserId, endpoint, scopes, onCreated }: KeyFormProps) {
   const [userId, setUserId] = useState<number>(fixedUserId ?? users?.[0]?.id ?? 0);
   const [name, setName] = useState('');
@@ -153,7 +170,7 @@ export function ApiKeyCreateForm({ users, fixedUserId, endpoint, scopes, onCreat
                 onChange={() => toggleScope(sc)}
                 disabled={busy}
               />
-              <span><code>{sc}</code> {scopes[sc] || ''}</span>
+              <ScopeOptionLabel scope={sc} description={scopes[sc] || ''} />
             </label>
           ))}
         </div>
@@ -320,7 +337,7 @@ export function ApiKeyTable({
                                 onChange={() => toggleDraft(sc)}
                                 disabled={savingScopes}
                               />
-                              <span><code>{sc}</code> {scopes[sc] || ''}</span>
+                              <ScopeOptionLabel scope={sc} description={scopes[sc] || ''} />
                             </label>
                           ))}
                         </div>
