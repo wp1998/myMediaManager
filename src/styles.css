@@ -808,6 +808,39 @@ a.stat-card:hover { border-color: var(--c-3d4b5c); }
   padding: 26px;
   align-items: flex-start;
 }
+.detail-favorite-wrap {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 36px);
+}
+.detail-favorite-error { font-size: 12px; color: var(--red); overflow-wrap: anywhere; }
+.detail-favorite-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(9, 12, 17, 0.72);
+  color: var(--c-f2f7fd);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.detail-favorite-btn:hover { border-color: #ff7b9c; color: #ffd7e2; background: rgba(248, 81, 73, 0.2); }
+.detail-favorite-btn:focus-visible { outline: 2px solid var(--c-58a6ff); outline-offset: 2px; }
+.detail-favorite-btn:disabled { opacity: 0.65; cursor: default; }
+.detail-favorite-btn.active { color: #ff9db6; border-color: rgba(255, 123, 156, 0.7); background: rgba(248, 81, 73, 0.22); }
+.favorite-heart { font-size: 16px; line-height: 1; }
+.detail-favorite-btn.active .favorite-heart { color: #ff5c84; }
 .detail-poster {
   width: 200px;
   flex: 0 0 200px;
@@ -2542,6 +2575,19 @@ a.collection-part:hover .collection-part-title { color: var(--c-9ecbff); }
 .reset-pw-row .input { width: 110px; }
 .password-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; align-items: end; }
 .password-form .field { display: flex; flex-direction: column; gap: 5px; }
+.account-likes { display: flex; flex-direction: column; gap: 16px; }
+.like-progress-list { display: flex; flex-direction: column; gap: 10px; }
+.like-progress-row { display: flex; gap: 14px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); text-decoration: none; color: inherit; align-items: center; transition: border-color 0.15s, background 0.15s; }
+.like-progress-row:hover { border-color: var(--c-58a6ff); background: rgba(88, 166, 255, 0.06); }
+.like-progress-poster { width: 56px; flex: 0 0 56px; }
+.like-progress-poster .poster { width: 100%; border-radius: 6px; }
+.like-progress-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
+.like-progress-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; font-weight: 600; color: var(--c-eaf2fb); }
+.like-progress-title .tag-pill { margin: 0; }
+.like-progress-sub { font-size: 12px; color: var(--muted); }
+.like-progress-bar { height: 6px; border-radius: 999px; background: rgba(110, 118, 129, 0.28); overflow: hidden; }
+.like-progress-bar > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--blue), var(--c-58a6ff)); }
+.like-progress-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
 @media (max-width: 720px) {
   .key-create-form, .user-create-form, .password-form { grid-template-columns: 1fr; }
   .data-table th, .data-table td { padding: 7px 8px; }

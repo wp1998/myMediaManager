@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { apiGet, imageUrl, useFetch } from './api';
 import { ErrorBox, Loading, Poster, RatingPair, StatePill, formatRuntime } from './components';
 import { CastPanel, DirectoryTreeModal, NfoModal, ProductionInfoPanel } from './DetailShared';
+import { FavoriteButton } from './FavoriteButton';
 import { ItemDeleteDialog, ItemImageDialog, ItemRescrapeDialog, VideoPlayerDialog } from './ManageDialogs';
 import { navigate } from './router';
 import type { ItemData, MediaInfo } from './types';
@@ -241,6 +242,7 @@ export function MovieDetailPage({ id, refreshKey, authed, from }: { id: string; 
             </div>
           </div>
         </div>
+        <FavoriteButton type="movie" id={it.id} authed={authed} />
       </div>
 
       {warnings.length > 0 ? (

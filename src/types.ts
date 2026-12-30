@@ -972,6 +972,38 @@ export interface AccountOverview {
   scopes: Record<string, string>;
 }
 
+export interface PlaybackProgressItem {
+  kind: 'movie' | 'tv' | string;
+  media_id: string;
+  item_id: string;
+  episode_id?: string;
+  title: string;
+  episode_title?: string;
+  season?: number;
+  episode?: number;
+  poster_path?: string;
+  fanart_path?: string;
+  year?: number;
+  runtime?: number;
+  image_path?: string;
+  position_ms: number;
+  duration_ms: number;
+  playing: boolean;
+  updated_at: string;
+}
+
+export interface MediaFavoriteItem {
+  id: string;
+  type: 'movie' | 'tv' | string;
+  title: string;
+  original_title?: string;
+  year?: number | null;
+  rating?: number | null;
+  poster_path?: string;
+  favorite: boolean;
+  created_at: string;
+}
+
 export interface UsersAdminData {
   ok: boolean;
   users: AccountUser[];

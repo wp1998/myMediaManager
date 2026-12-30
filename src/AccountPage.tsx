@@ -1,9 +1,28 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { apiGet, apiPost } from './api';
-import type { AccountOverview, ApiKeyRecord } from './types';
+import { Poster, episodeCode } from './components';
+import type {
+  AccountOverview,
+  ApiKeyRecord,
+  MediaFavoriteItem,
+  PlaybackProgressItem,
+} from './types';
 
 const ALL_SCOPES = ['catalog:read', 'playback:play', 'personal:read', 'personal:write'];
+
+function fmtPlaybackTime(ms: number): string {
+  const total = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return h + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  return m + ':' + String(s).padStart(2, '0');
+}
+
+function mediaHref(type: string, id: string): string {
+  return '#/' + (type === 'tv' ? 'tv/' : 'movie/') + encodeURIComponent(id);
+}
 
 function fmtTime(v?: string | null): string {
   if (!v) return '—';
@@ -377,6 +396,7 @@ export function ApiKeyTable({
 }
 
 export default function AccountPage() {
+  const [tab, setTab] = useState<'settings' | 'likes'>('settings');
   const [data, setData] = useState<AccountOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -388,6 +408,14 @@ export default function AccountPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState('');
+
+  const [favItems, setFavItems] = useState<MediaFavoriteItem[]>([]);
+  const [favTotal, setFavTotal] = useState(0);
+  const [favLoading, setFavLoading] = useState(false);
+  const [favError, setFavError] = useState('');
+  const [progressItems, setProgressItems] = useState<PlaybackProgressItem[]>([]);
+  const [progressLoading, setProgressLoading] = useState(false);
+  const [progressError, setProgressError] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -402,9 +430,37 @@ export default function AccountPage() {
     }
   }, []);
 
+  const loadLikes = useCallback(async () => {
+    setFavLoading(true);
+    setProgressLoading(true);
+    setFavError('');
+    setProgressError('');
+    const [favResult, progressResult] = await Promise.allSettled([
+      apiGet<{ ok: boolean; items: MediaFavoriteItem[]; total: number }>('favorite.php', { action: 'list', pageSize: 100 }),
+      apiGet<{ ok: boolean; items: PlaybackProgressItem[] }>('progress.php', { action: 'list', limit: 100 }),
+    ]);
+    if (favResult.status === 'fulfilled') {
+      setFavItems(favResult.value.items || []);
+      setFavTotal(Number(favResult.value.total) || 0);
+    } else {
+      setFavError(favResult.reason instanceof Error ? favResult.reason.message : String(favResult.reason));
+    }
+    if (progressResult.status === 'fulfilled') {
+      setProgressItems(progressResult.value.items || []);
+    } else {
+      setProgressError(progressResult.reason instanceof Error ? progressResult.reason.message : String(progressResult.reason));
+    }
+    setFavLoading(false);
+    setProgressLoading(false);
+  }, []);
+
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (tab === 'likes') void loadLikes();
+  }, [tab, loadLikes]);
 
   async function revoke(k: ApiKeyRecord) {
     if (!window.confirm('确认撤销 API Key「' + k.name + '」？撤销后客户端将立即无法使用。')) return;
@@ -477,16 +533,33 @@ export default function AccountPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>账号设置</h1>
-          <p className="page-sub">管理当前账号的 API Key 与登录密码；API Key 仅用于客户端 Bearer 鉴权，不能调用管理接口</p>
+          <h1>我的</h1>
+          <p className="page-sub">管理账号设置与 API Key，并查看播放进度未完成和喜欢的影视</p>
         </div>
       </div>
 
-      {loading && !data ? <div className="empty-state">加载中...</div> : null}
-      {error ? <div className="error-box">{error}</div> : null}
+      <div className="tabs">
+        <button
+          type="button"
+          className={'tab' + (tab === 'settings' ? ' active' : '')}
+          onClick={() => setTab('settings')}
+        >
+          账号设置
+        </button>
+        <button
+          type="button"
+          className={'tab' + (tab === 'likes' ? ' active' : '')}
+          onClick={() => setTab('likes')}
+        >
+          我的喜欢
+        </button>
+      </div>
+
+      {tab === 'settings' && loading && !data ? <div className="empty-state">加载中...</div> : null}
+      {tab === 'settings' && error ? <div className="error-box">{error}</div> : null}
       {notice ? <div className="notice-box"><span>{notice}</span><button className="btn ghost small" onClick={() => setNotice('')}>关闭</button></div> : null}
 
-      {data ? (
+      {tab === 'settings' && data ? (
         <>
           <section className="panel">
             <div className="panel-head">
@@ -553,6 +626,94 @@ export default function AccountPage() {
             </form>
           </section>
         </>
+      ) : tab === 'likes' ? (
+        <div className="account-likes">
+          <section className="panel">
+            <div className="panel-head">
+              <h2>播放进度未完成</h2>
+              <span className="hint">共 {progressItems.length} 项</span>
+            </div>
+            {progressLoading ? <div className="empty-state compact">加载中...</div> : null}
+            {progressError ? <div className="error-box">{progressError}</div> : null}
+            {!progressLoading && !progressError && progressItems.length === 0 ? (
+              <div className="empty-state compact">暂无未完成的播放进度</div>
+            ) : null}
+            {progressItems.length > 0 ? (
+              <div className="like-progress-list">
+                {progressItems.map((p) => {
+                  const pct = p.duration_ms > 0
+                    ? Math.min(100, Math.max(0, Math.round((p.position_ms / p.duration_ms) * 100)))
+                    : 0;
+                  const epCode = p.kind === 'tv' ? episodeCode(p.season ?? 0, p.episode ?? 0) : '';
+                  const epLabel = p.kind === 'tv'
+                    ? epCode + (p.episode_title ? ' · ' + p.episode_title : '')
+                    : '';
+                  return (
+                    <a
+                      className="like-progress-row"
+                      key={p.kind + ':' + p.media_id}
+                      href={mediaHref(p.kind, p.item_id)}
+                      title={p.title}
+                    >
+                      <div className="like-progress-poster">
+                        <Poster path={p.poster_path || p.image_path} title={p.title} width={160} />
+                      </div>
+                      <div className="like-progress-main">
+                        <div className="like-progress-title">
+                          <span>{p.title}</span>
+                          <span className="tag-pill">{p.kind === 'tv' ? '电视剧' : '电影'}</span>
+                        </div>
+                        {epLabel ? <div className="like-progress-sub">{epLabel}</div> : null}
+                        <div className="like-progress-bar">
+                          <span style={{ width: pct + '%' }} />
+                        </div>
+                        <div className="like-progress-meta">
+                          <span>已观看 {pct}%</span>
+                          <span>{fmtPlaybackTime(p.position_ms)} / {fmtPlaybackTime(p.duration_ms)}</span>
+                          <span>更新于 {fmtTime(p.updated_at)}</span>
+                        </div>
+                      </div>
+                    </a>
+                  );
+                })}
+              </div>
+            ) : null}
+          </section>
+
+          <section className="panel">
+            <div className="panel-head">
+              <h2>我喜欢的影视</h2>
+              <span className="hint">共 {favTotal} 部</span>
+            </div>
+            {favLoading ? <div className="empty-state compact">加载中...</div> : null}
+            {favError ? <div className="error-box">{favError}</div> : null}
+            {!favLoading && !favError && favItems.length === 0 ? (
+              <div className="empty-state compact">还没有喜欢的影视</div>
+            ) : null}
+            {favItems.length > 0 ? (
+              <div className="poster-grid">
+                {favItems.map((f) => (
+                  <a
+                    className="item-card"
+                    key={f.type + ':' + f.id}
+                    href={mediaHref(f.type, f.id)}
+                    title={f.title}
+                  >
+                    <div className="poster-wrap">
+                      <Poster path={f.poster_path} title={f.title} />
+                    </div>
+                    <div className="item-card-title">{f.title}</div>
+                    <div className="item-card-sub">
+                      {f.year ? <span>{f.year}</span> : null}
+                      <span>{f.type === 'tv' ? '电视剧' : '电影'}</span>
+                      {f.rating != null ? <span>★ {Number(f.rating).toFixed(1)}</span> : null}
+                    </div>
+                  </a>
+                ))}
+              </div>
+            ) : null}
+          </section>
+        </div>
       ) : null}
     </div>
   );

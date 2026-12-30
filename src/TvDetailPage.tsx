@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiGet, apiPost, imageUrl, useFetch } from './api';
 import { ErrorBox, Loading, Poster, RatingPair, StatePill, episodeCode, formatSize } from './components';
 import { CastPanel, DirectoryTreeModal, NfoModal, ProductionInfoPanel, ThemeRow } from './DetailShared';
+import { FavoriteButton } from './FavoriteButton';
 import { aspectLabel, audioCodecInfo, channelLayout, videoCodecInfo } from './MovieDetailPage';
 import { EpisodeRescrapeDialog, ItemDeleteDialog, ItemImageDialog, ItemRescrapeDialog, SeasonDeleteDialog, ThemeDownloadDialog, VideoPlayerDialog } from './ManageDialogs';
 import { navigate } from './router';
@@ -316,6 +317,7 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
             </div>
           </div>
         </div>
+        <FavoriteButton type="tv" id={it.id} authed={authed} />
       </div>
 
       {warnings.length > 0 ? (
