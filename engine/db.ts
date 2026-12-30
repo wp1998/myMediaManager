@@ -617,6 +617,39 @@ export class AppDb {
         .prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
         .run(14, 'media-probe-cache', now);
     }
+
+    const personalDataMigrationDone = this.db.prepare('SELECT 1 FROM schema_migrations WHERE version = 15').get() as { 1?: number } | undefined;
+    if (!personalDataMigrationDone) {
+      const now = new Date().toISOString();
+      this.backupBeforeMigration('15');
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS playback_progress (
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          media_kind TEXT NOT NULL,
+          media_id TEXT NOT NULL,
+          item_id TEXT NOT NULL,
+          episode_id TEXT NOT NULL DEFAULT '',
+          position_ms INTEGER NOT NULL DEFAULT 0,
+          duration_ms INTEGER NOT NULL DEFAULT 0,
+          playing INTEGER NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (user_id, media_kind, media_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_playback_progress_user_updated ON playback_progress(user_id, updated_at DESC);
+        CREATE TABLE IF NOT EXISTS user_media_favorites (
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          media_kind TEXT NOT NULL CHECK (media_kind IN ('movie', 'tv')),
+          media_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (user_id, media_kind, media_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_media_favorites_user_kind_created
+          ON user_media_favorites(user_id, media_kind, created_at DESC);
+      `);
+      this.db
+        .prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
+        .run(15, 'user-media-favorites-personal-scopes', now);
+    }
   }
 
   /** 迁移前备份数据库（VACUUM INTO 一致快照），失败时抛出以阻止在未备份情况下迁移 */

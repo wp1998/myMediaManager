@@ -1522,3 +1522,13 @@ pm run verify 6 项通过 / 1 项登录失败（线上管理员密码非默认�
 - 实测真实样本（线上 NAS，Bearer Key）：direct `mv_77adaa0ce92e52ed`（牯岭街少年杀人事件 MP4 H264 720p AAC 2.0）HEAD 200 video/mp4、Range 206 1024 字节、越界 Range 416；remux `mv_6d46cf3cca53d2fc`（将军号 MKV H264+AC3）playlist 相对 `seg_00000.ts`、分片 video/mp2t，FFmpeg 输出探测 mpegts/h264/yuv420p 8-bit/AAC LC 2ch、plan.video=copy；transcode `mv_93ac26ce8855a60d`（平原上的夏洛克 2160p HEVC AAC）输出 H.264 High yuv420p 8-bit 1920×804 ≤1080p + AAC LC 2ch；单集 `episodeId` 启动 direct 正常；空闲超时 2s 后 3.5s 状态 `session_expired`、临时目录清理；并发 2 个 remux 会话时第 3 个返回 `playback_busy`，停止后可重新启动；重复停止幂等；旧网页 `video.php` 直连 HEAD/Range 与 AC3 MKV 本机转码（video/mp4 流）正常。EAC3/DTS/TrueHD 因 NAS FFmpeg 无解码器在启动阶段返回 `unsupported_media`。
 - **2026-12-28 FFmpeg 升级与字幕烧录**：NAS 升级到 `/usr/local/bin/ffmpeg7`（FFmpeg 7.1.5，含 libx264/libfdk-aac/libass，EAC3/DCA/TrueHD 解码器）；远端 `settings.php` 配置 `ffmpeg_bin` 指向该路径（原 settings 备份到 `data/backups/settings-pre-ffmpeg7-20261228-164159.php`）。`health.php` 显示 `ffmpeg7/7.1.5/h264/aac/hls/subtitles:true`，`probe.php` 字幕滤镜转 pass；实测 2160p HEVC Main10 HDR10 + EAC3 5.1 样本《北极熊》转码输出 H.264 High yuv420p 8-bit 1920×1080 + AAC LC 2ch；外挂 SRT 字幕样本选择 `ext-0` 进入 transcode + `burn-in`，首个分片正常生成并输出 1280×720 H.264 + AAC 2ch。修复非 UTF-8 字幕（GBK/GB18030/UTF-16 BOM）烧录失败：创建会话时将外挂文本字幕自动转 UTF-8 再写入会话目录供 libass 使用。升级后线上 `verify` 仍 **81 项通过 / 0 失败**（临时管理员已清理）。
 - 自检：`scripts/verify-deploy.mjs` 扩展至 **81 项**：原网页/公开/登录/CSRF/管理/data 保护检查 + 用户管理（成员创建/改密/登录/成员不能访问管理员/不能禁用自己/临时管理员）+ API Key 创建一次明文/非法 Scope/列表无明文/日志无明文/过期/撤销/禁用 + 身份能力接口 + catalog/playback Scope 与 401/403 矩阵 + 管理员接口拒绝管理员 Key + 禁用用户即时失效 + direct/remux/transcode 真实样本与 HLS 输出探测 + 会话停止/幂等/空闲超时/并发上限/释放 + 单集/起始位置/无效条目/无效字幕轨错误码 + health/probe 播放诊断 + 播放模块 Jellyfin 引用检查。使用临时管理员与临时成员在线上执行 `verify` 得到 **81 项通过 / 0 失败**（临时用户与 Key 已清理；线上 `admin` 原密码保持不变，`npm run verify` 默认凭据仍因管理员已改非默认密码需传入 `MM_ADMIN_PASSWORD`）。`npm run build`、`php -l`、`node scripts/deploy.mjs` 通过。
+
+---
+
+## 61. 个人影视喜欢与播放进度 API（2026-12-30）
+
+- API Key Scope 新增 `personal:read` / `personal:write`，账号页可单独配置；`client.php` 的 Key Scope 列表会随 Scope 配置返回。
+- `public/api/favorite.php` 按当前用户读写电影/电视剧喜欢状态，支持 list/status 与幂等 liked true/false；`user_media_favorites` 以 `(user_id, media_kind, media_id)` 为主键。`public/api/progress.php` 的 list/get 要求 `personal:read`，upsert/finished 清理要求 `personal:write`。
+- 网页会话绑定当前 `users.id`，写请求继续校验 CSRF；Bearer 绑定 Key 的 `user_id`。同一账号的两种认证方式共享喜欢和进度；PHP PDO 开启 SQLite 外键，用户删除时级联清理个人数据。
+- migration 15 在 PHP bootstrap 与 Node `engine/db.ts` 中保持一致，并在建表前执行 app.db 一致快照备份。进度响应保留原有列表字段，兼容已有客户端。
+- 客户端契约见 `docs/client-api.md` §4。线上验证：`npm run build` / deploy 成功，`npm run verify` **82 项通过 / 0 失败**（既有 FTS5 PHP warn 1）；临时账号和测试数据均已清理；账号页显示两个 personal Scope，浏览器控制台 0 错误。

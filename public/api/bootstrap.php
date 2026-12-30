@@ -281,15 +281,38 @@ function require_csrf(): void
     }
 }
 
+/** 需要平台个人 Scope 的接口：Bearer Key 绑定 Key 用户，网页会话绑定登录用户。 */
+function require_personal_user(string $scope): array
+{
+    $identity = mm_api_identity();
+    if ($identity !== null) {
+        if (!in_array($scope, $identity['scopes'], true)) {
+            json_out(['ok' => false, 'error' => 'API Key 缺少权限：' . $scope, 'code' => 'insufficient_scope', 'httpStatus' => 403], 200);
+        }
+        return ['user_id' => (int)$identity['user_id'], 'via' => 'api_key'];
+    }
+
+    $user = current_session_user();
+    if ($user === null) {
+        json_out(['ok' => false, 'error' => '需要登录或有效 API Key', 'code' => 'unauthorized', 'httpStatus' => 401], 200);
+    }
+    if ($scope === 'personal:write') {
+        require_csrf();
+    }
+    return ['user_id' => (int)$user['id'], 'via' => 'session'];
+}
+
 // ==================== 用户 / API Key / Bearer 鉴权 ====================
 
-const API_KEY_SCOPES = ['catalog:read', 'playback:play'];
+const API_KEY_SCOPES = ['catalog:read', 'playback:play', 'personal:read', 'personal:write'];
 
 function api_key_scope_labels(): array
 {
     return [
         'catalog:read' => '浏览资料库（列表/详情/搜索/图片）',
         'playback:play' => '启动播放、读取播放流/HLS 与停止会话',
+        'personal:read' => '读取本人影视喜欢状态与播放进度',
+        'personal:write' => '修改本人影视喜欢状态与播放进度',
     ];
 }
 
@@ -304,6 +327,7 @@ function client_schema_ensure(PDO $db): void
     $hasUsers = false;
     $hasVersion13 = false;
     $hasVersion14 = false;
+    $hasVersion15 = false;
     try {
         $hasUsers = (bool)$db->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users' LIMIT 1")->fetchColumn();
     } catch (Throwable $e) {
@@ -312,9 +336,11 @@ function client_schema_ensure(PDO $db): void
     try {
         $hasVersion13 = (bool)$db->query('SELECT 1 FROM schema_migrations WHERE version = 13 LIMIT 1')->fetchColumn();
         $hasVersion14 = (bool)$db->query('SELECT 1 FROM schema_migrations WHERE version = 14 LIMIT 1')->fetchColumn();
+        $hasVersion15 = (bool)$db->query('SELECT 1 FROM schema_migrations WHERE version = 15 LIMIT 1')->fetchColumn();
     } catch (Throwable $e) {
         $hasVersion13 = false;
         $hasVersion14 = false;
+        $hasVersion15 = false;
     }
     if (!$hasUsers && !$hasVersion13) {
         // 迁移前对 app.db 做一致快照备份到 data/backups/db/
@@ -336,6 +362,24 @@ function client_schema_ensure(PDO $db): void
         } catch (Throwable $e) {
             // 备份失败不阻断但记录到错误日志
             @error_log('myMediaManager: pre-migration backup failed: ' . $e->getMessage());
+        }
+    }
+    if (!$hasVersion15 && $hasUsers) {
+        try {
+            $backupDir = data_dir() . '/backups/db';
+            if (!is_dir($backupDir)) @mkdir($backupDir, 0775, true);
+            if (is_dir($backupDir) && is_writable($backupDir)) {
+                $base = 'app-pre-personal-v15-' . gmdate('Ymd-His');
+                $dest = $backupDir . '/' . $base . '.db';
+                $i = 1;
+                while (file_exists($dest)) {
+                    $dest = $backupDir . '/' . $base . '-' . $i . '.db';
+                    $i++;
+                }
+                $db->exec('VACUUM INTO ' . $db->quote($dest));
+            }
+        } catch (Throwable $e) {
+            @error_log('myMediaManager: personal data pre-migration backup failed: ' . $e->getMessage());
         }
     }
     try {
@@ -392,6 +436,15 @@ function client_schema_ensure(PDO $db): void
                 PRIMARY KEY (user_id, media_kind, media_id)
             );
             CREATE INDEX IF NOT EXISTS idx_playback_progress_user_updated ON playback_progress(user_id, updated_at DESC);
+            CREATE TABLE IF NOT EXISTS user_media_favorites (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                media_kind TEXT NOT NULL CHECK (media_kind IN ('movie', 'tv')),
+                media_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, media_kind, media_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_user_media_favorites_user_kind_created
+                ON user_media_favorites(user_id, media_kind, created_at DESC);
         ");
         $now = gmdate('c');
         if (!$hasVersion13) {
@@ -401,6 +454,10 @@ function client_schema_ensure(PDO $db): void
         if (!$hasVersion14) {
             $db->prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
                 ->execute([14, 'media-probe-cache', $now]);
+        }
+        if (!$hasVersion15) {
+            $db->prepare('INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)')
+                ->execute([15, 'user-media-favorites-personal-scopes', $now]);
         }
         $count = (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn();
         if ($count === 0) {
@@ -438,6 +495,7 @@ function app_db(): ?PDO
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         ]);
+        $pdo->exec('PRAGMA foreign_keys=ON');
         $pdo->exec('PRAGMA busy_timeout=5000');
         $has = $pdo->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='items' LIMIT 1")->fetchColumn();
         if (!$has) {

@@ -247,7 +247,7 @@ async function main() {
       const keyCatalog = kCat.json && kCat.json.key ? kCat.json.key : '';
       const kPlay = await keyCreate(memberId, 'verify-playback', ['playback:play']);
       const keyPlayback = kPlay.json && kPlay.json.key ? kPlay.json.key : '';
-      const kAll = await keyCreate(memberId, 'verify-all', ['catalog:read', 'playback:play']);
+      const kAll = await keyCreate(memberId, 'verify-all', ['catalog:read', 'playback:play', 'personal:read', 'personal:write']);
       keyAll = kAll.json && kAll.json.key ? kAll.json.key : '';
       const kAdmin = await keyCreate(tempAdminId, 'verify-admin-key', ['catalog:read', 'playback:play']);
       const keyAdmin = kAdmin.json && kAdmin.json.key ? kAdmin.json.key : '';
@@ -263,7 +263,7 @@ async function main() {
       const listText = listAfter.text || '';
       record(
         'API Key 列表/接口不回显明文',
-        !!(listAfter.json && listAfter.json.ok && keyAll && !listText.includes(keyAll) && listAfter.json.keys.some((k) => k.masked && k.name === 'verify-all' && k.scopes.length === 2)),
+        !!(listAfter.json && listAfter.json.ok && keyAll && !listText.includes(keyAll) && listAfter.json.keys.some((k) => k.masked && k.name === 'verify-all' && k.scopes.length === 4)),
         'keys=' + (listAfter.json && listAfter.json.keys ? listAfter.json.keys.length : 0),
       );
 
@@ -272,7 +272,7 @@ async function main() {
       const caps = identity.json && identity.json.capabilities ? identity.json.capabilities : {};
       record(
         '身份与能力接口（Bearer）',
-        !!(identity.json && identity.json.ok && identity.json.user && identity.json.user.username === memberUsername && Array.isArray(identity.json.key.scopes) && identity.json.key.scopes.includes('catalog:read') && identity.json.key.scopes.includes('playback:play') && Array.isArray(caps.playbackModes) && caps.playbackModes.includes('direct') && caps.playbackModes.includes('remux') && caps.playbackModes.includes('transcode') && caps.hls === true && typeof caps.subtitles === 'string' && typeof caps.audioTrackSelection === 'boolean'),
+        !!(identity.json && identity.json.ok && identity.json.user && identity.json.user.username === memberUsername && Array.isArray(identity.json.key.scopes) && identity.json.key.scopes.includes('catalog:read') && identity.json.key.scopes.includes('playback:play') && identity.json.key.scopes.includes('personal:read') && identity.json.key.scopes.includes('personal:write') && Array.isArray(caps.playbackModes) && caps.playbackModes.includes('direct') && caps.playbackModes.includes('remux') && caps.playbackModes.includes('transcode') && caps.hls === true && typeof caps.subtitles === 'string' && typeof caps.audioTrackSelection === 'boolean'),
         'modes=' + JSON.stringify(caps.playbackModes) + ' hls=' + caps.hls + ' subtitles=' + caps.subtitles,
       );
       const missingKey = await parse(await fetch(url('api/client.php')));
@@ -293,6 +293,53 @@ async function main() {
       }
       const avatarRes = await bearerReq('avatar.php?id=p_verify_nonexistent', keyCatalog);
       record('Bearer catalog:read 头像接口（未找到 404 而非 401/403）', avatarRes.r.status === 404 || avatarRes.r.status === 200, 'HTTP ' + avatarRes.r.status);
+
+      // 个人喜欢与进度：网页会话和同一用户 Bearer 共享数据，其他用户不可见。
+      const adminProgress = await adminGet('progress.php?action=list&limit=200');
+      const adminProgressIds = new Set((adminProgress.json && adminProgress.json.items ? adminProgress.json.items : []).map((x) => x.media_id));
+      const movieSample = firstList.json && firstList.json.items ? firstList.json.items.find((x) => x && x.id && !adminProgressIds.has(x.id)) : null;
+      let personalOk = !!(memberCookie && mLogin.json && mLogin.json.csrf && movieSample);
+      let personalDetail = personalOk ? '跨认证读写、Scope 拒绝与其他用户不可见' : '缺少成员会话或影视样本';
+      if (personalOk) {
+        const sessionFavorite = await parse(await fetch(url('api/favorite.php'), {
+          method: 'POST', headers: { Cookie: memberCookie, 'Content-Type': 'application/json', 'X-CSRF-Token': mLogin.json.csrf },
+          body: JSON.stringify({ type: 'movie', id: movieSample.id, liked: true }),
+        }));
+        const tokenFavorite = await bearerGet('favorite.php?action=status&type=movie&id=' + encodeURIComponent(movieSample.id), keyAll);
+        const tokenProgressWrite = await bearerPost('progress.php', keyAll, { itemId: movieSample.id, positionMs: 12345, durationMs: 900000, playing: false });
+        const sessionProgress = await parse(await fetch(url('api/progress.php?action=get&itemId=' + encodeURIComponent(movieSample.id)), { headers: { Cookie: memberCookie } }));
+        const sessionFavoriteRead = await parse(await fetch(url('api/favorite.php?action=status&type=movie&id=' + encodeURIComponent(movieSample.id)), { headers: { Cookie: memberCookie } }));
+        const sessionProgressWrite = await parse(await fetch(url('api/progress.php'), {
+          method: 'POST', headers: { Cookie: memberCookie, 'Content-Type': 'application/json', 'X-CSRF-Token': mLogin.json.csrf },
+          body: JSON.stringify({ itemId: movieSample.id, positionMs: 54321, durationMs: 900000, playing: true }),
+        }));
+        const tokenProgressRead = await bearerGet('progress.php?action=get&itemId=' + encodeURIComponent(movieSample.id), keyAll);
+        const noCsrf = await parse(await fetch(url('api/favorite.php'), {
+          method: 'POST', headers: { Cookie: memberCookie, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'movie', id: movieSample.id, liked: false }),
+        }));
+        const deniedFavorite = await bearerGet('favorite.php?action=list', keyCatalog);
+        const deniedProgress = await bearerGet('progress.php?action=list', keyCatalog);
+        const otherUserFavorite = await adminGet('favorite.php?action=status&type=movie&id=' + encodeURIComponent(movieSample.id));
+        const otherUserProgress = await adminGet('progress.php?action=get&itemId=' + encodeURIComponent(movieSample.id));
+        const personalChecks = {
+          sessionFavoriteWrite: !!(sessionFavorite.json && sessionFavorite.json.ok),
+          bearerReadsFavorite: !!(tokenFavorite.json && tokenFavorite.json.favorite === true),
+          bearerProgressWrite: !!(tokenProgressWrite.json && tokenProgressWrite.json.ok),
+          sessionReadsBearerProgress: !!(sessionProgress.json && sessionProgress.json.progress && sessionProgress.json.progress.position_ms === 12345),
+          sessionReadsFavorite: !!(sessionFavoriteRead.json && sessionFavoriteRead.json.favorite === true),
+          sessionProgressWrite: !!(sessionProgressWrite.json && sessionProgressWrite.json.ok),
+          bearerReadsSessionProgress: !!(tokenProgressRead.json && tokenProgressRead.json.progress && tokenProgressRead.json.progress.position_ms === 54321),
+          sessionCsrfRequired: noCsrf.r.status === 403 || !!(noCsrf.json && noCsrf.json.code === 'csrf'),
+          favoriteScopeRequired: !!(deniedFavorite.json && deniedFavorite.json.code === 'insufficient_scope'),
+          progressScopeRequired: !!(deniedProgress.json && deniedProgress.json.code === 'insufficient_scope'),
+          otherUserFavoriteIsolated: !!(otherUserFavorite.json && otherUserFavorite.json.favorite === false),
+          otherUserProgressIsolated: !!(otherUserProgress.json && otherUserProgress.json.progress === null),
+        };
+        personalOk = Object.values(personalChecks).every(Boolean);
+        if (!personalOk) personalDetail = JSON.stringify(personalChecks);
+      }
+      record('个人喜欢/进度按用户隔离并在网页会话与 Bearer 间共享', personalOk, personalDetail || '跨认证读写、Scope 拒绝与其他用户不可见');
 
       const playOnlyCatalog = await bearerGet('library.php?action=stats', keyPlayback);
       record('Scope 不足：仅 playback:play Key 访问资料库被拒', playOnlyCatalog.r.status === 403, 'HTTP ' + playOnlyCatalog.r.status);

@@ -20,10 +20,13 @@
 |---|---|
 | `catalog:read` | 现有公开资料只读接口：`library.php`（stats/movies/tv/item/facets/person/suggest）、`search.php`、`image.php`、`avatar.php`、`theme.php`、`collections.php`（list/detail） |
 | `playback:play` | 播放解析、播放会话、直连流、HLS 播放列表/分片、停止会话 |
+| `personal:read` | 读取当前用户的影视喜欢状态/列表与播放进度 |
+| `personal:write` | 设置或取消当前用户的影视喜欢，写入或清除播放进度 |
 
 - 管理/写接口对任何 API Key 关闭（包括管理员账号创建的 Key）：`library.php` 非公开 action（pending/tree/nfo/episode_media/pending_count/playback_samples）、`manage.php`、`settings.php`、`scan.php`、`probe.php`、`p0.php`、`logs.php`、`database.php`、`seasons.php`、`companies.php`、`genres.php`、`collections.php`（sync/sync_status）、`person.php`、`users.php`、`account.php`、`video.php` 等。
 - 公开资料接口保持游客可访问；**只要携带了 Authorization 请求头**，无效/过期/撤销/禁用 Key 一律拒绝，不降级为游客，也不回退到 Cookie 会话。
 - Bearer 写请求免 CSRF；Cookie 网页会话写请求仍校验 `X-CSRF-Token`。
+- `favorite.php` 与 `progress.php` 均按登录用户 ID 隔离数据；网页会话直接使用当前会话用户，Bearer 使用 API Key 所属用户。同一账号的网页会话与该账号 API Key 读写同一份数据。
 
 ### 稳定错误码
 
@@ -103,9 +106,38 @@ curl -H "Authorization: Bearer $MM_KEY" -o poster.jpg \
 - 返回的图片地址/路径保持相对站点或媒体根目录的形式，不包含服务器本地绝对路径。
 - 所有返回数据不包含 API Key 明文、服务器本地绝对路径、FFmpeg 命令行或内部临时目录。
 
-## 4. 播放接口（Bearer `playback:play`）
+## 4. 个人喜欢与播放进度（`personal:read` / `personal:write`）
 
-### 4.1 启动播放
+个人接口支持 Bearer API Key 和网页登录 Cookie。读取需要 `personal:read`，写入需要 `personal:write`；网页写入还必须附带 `X-CSRF-Token`。喜欢仅支持电影和剧集条目，不包含单集。
+
+```http
+GET api/favorite.php?action=list&type=movie&page=1&pageSize=40
+GET api/favorite.php?action=status&type=tv&id=tv_...
+POST api/favorite.php
+Content-Type: application/json
+
+{"type":"movie","id":"mv_...","liked":true}
+```
+
+喜欢列表返回 `{ "ok": true, "items": [...], "total": 1, "page": 1, "pageSize": 40 }`；状态查询返回 `favorite` 布尔值。POST 使用 `liked: false` 取消喜欢，操作可重复调用。
+
+```http
+GET api/progress.php?action=list&limit=50
+GET api/progress.php?action=get&itemId=mv_...
+GET api/progress.php?action=get&episodeId=ep_...
+POST api/progress.php
+Content-Type: application/json
+
+{"itemId":"mv_...","positionMs":125000,"durationMs":7200000,"playing":false}
+```
+
+进度 POST 的 `itemId`（电影）与 `episodeId`（剧集单集）二选一；`finished: true` 删除对应进度。列表与单项读取仅返回当前用户的数据。
+
+示例中的认证请求通过 `Authorization: Bearer $MM_KEY` 发送；网页请求使用现有 Cookie + CSRF 机制。
+
+## 5. 播放接口（Bearer `playback:play`）
+
+### 5.1 启动播放
 
 `POST api/playback.php?action=start`
 
@@ -167,7 +199,7 @@ HLS 模式（`remux` / `transcode`）下 `streamUrl` 为 `null`，`hlsUrl` 为 `
 - 起始位置：`-ss` 定位后生成新会话；拖动/跳转请重新调用 `start` 创建新会话，不需要对旧会话做字节偏移。
 - 失败：返回 `ok:false` + 稳定 `code`（如 `playback_busy`、`transcoder_unavailable`、`unsupported_media`、`session_expired`、`file_missing`、`subtitle_unsupported`）。
 
-### 4.2 直连流
+### 5.2 直连流
 
 `GET|HEAD api/playback.php?action=stream&sessionId=<sid>`
 
@@ -184,20 +216,20 @@ curl -H "Authorization: Bearer $MM_KEY" -H "Range: bytes=0-1023" \
   "http://192.168.1.37/mediamanager/api/playback.php?action=stream&sessionId=$SID"
 ```
 
-### 4.3 HLS 播放列表与分片
+### 5.3 HLS 播放列表与分片
 
 - 播放列表：`GET api/playback.php?action=hls&sessionId=<sid>&file=index.m3u8`（或 `action=playlist`）→ `application/vnd.apple.mpegurl`，内部为相对分片地址。
 - 分片：`GET api/playback.php?action=hls&sessionId=<sid>&file=seg_00000.ts`（或 `action=segment&name=seg_00000.ts`）→ `video/mp2t`。
 - 首次请求播放列表时会等待 FFmpeg 生成首个分片（最多约 12 秒）；若转码失败返回 503（`ok:false` 的对象可通过 `action=status` 获取 `errorCode`/`error`），尚未就绪返回 `transcoder_starting`，过期返回 410。
 - 仅允许 `index.m3u8` 与 `seg_\d{5}\.ts`；其他文件名一律 404，不能读取任意路径。
 
-### 4.4 状态与停止
+### 5.4 状态与停止
 
 - `GET api/playback.php?action=status&sessionId=<sid>`：返回模式、状态（`starting/running/exited/failed/stopped`）、`playlistReady`、`segments`、`plan`、`output`（对首个 HLS 分片用 FFmpeg 探测的编码信息，用于验证/诊断）、脱敏后的 `error`/`errorCode`。
 - `POST api/playback.php?action=stop`，请求体 `{ "sessionId": "<sid>" }`：终止工作进程与 FFmpeg、删除会话临时目录；重复停止幂等返回 `{ "ok": true, "stopped": false }`。
 - 客户端断开/未再访问：HLS 与直连会话超过空闲超时（默认 120s）自动回收；达到 `expiresAt`（默认 7200s）过期回收；工作进程异常退出后残留的孤儿进程与临时目录会在后续清理中回收。
 
-### 4.5 会话资源与限制
+### 5.5 会话资源与限制
 
 - 会话临时目录位于站点根之外的数据目录：`<data>/playback/sessions/<32位随机会话ID>/`；会话记录含 `userId`、条目、起始位置、创建/过期时间、模式。
 - 同时 `remux`/`transcode` 会话上限默认 **2**（`playback_max_concurrent`，可配置 1–4）；超限返回 `playback_busy`。直连会话不占转码并发名额。
@@ -205,7 +237,7 @@ curl -H "Authorization: Bearer $MM_KEY" -H "Range: bytes=0-1023" \
 - 工作进程由 PHP 以 `nohup ... &`（POSIX）/后台方式启动，不挂在单次 PHP-FPM 请求生命周期；FFmpeg 由工作进程管理。
 - 日志/审计/响应均不包含 API Key 明文、内部临时目录与 FFmpeg 命令行。
 
-## 5. FFmpeg 能力、探测缓存与限制
+## 6. FFmpeg 能力、探测缓存与限制
 
 - 媒体探测使用 NAS FFmpeg（`ffmpeg -hide_banner -i`）解析实际媒体文件；当前 NAS 无 `ffprobe`，因此 `ffprobe` 不可用，探测质量由 FFmpeg 输出解析承担。
 - 当前 NAS 在 `settings.php` 配置 `ffmpeg_bin = /usr/local/bin/ffmpeg7`（FFmpeg 7.1.5，含 libx264、原生 AAC/ libfdk_aac、HLS、libass 字幕滤镜，EAC3/DTS/TrueHD/AC3/AAC/FLAC 等解码器）。
@@ -214,19 +246,19 @@ curl -H "Authorization: Bearer $MM_KEY" -H "Range: bytes=0-1023" \
 - 若 FFmpeg 缺少所选音轨解码器，启动 HLS 播放会明确返回 `unsupported_media`（不静默丢音轨）；旧 CodecPack ffmpeg41 缺少 EAC3/DTS/TrueHD 解码器与 libass，升级到 ffmpeg7 后已全部可用。
 - FFmpeg 能力可在 `api/health.php`（公开摘要）与 `api/probe.php`（管理员部署探测 → playback 分组）查看；缺 H.264/AAC/HLS 时 HLS 播放返回 `transcoder_unavailable`。
 
-## 6. 网页兼容
+## 7. 网页兼容
 
 - 现有网页登录/管理/扫描/刮削/整理/数据库/日志等功能保持原有 Cookie + CSRF 行为。
 - 网页播放 `api/video.php` 已移除所有外部媒体服务器依赖：浏览器兼容格式直接 Range 输出，其余使用 NAS FFmpeg 本机转码为 H.264/AAC 渐进 MP4；客户端播放统一使用 `playback.php`。
 - 平台设置页原有 Jellyfin 探测/联动配置保留为管理员诊断项，但播放模块不引用它们。
 
-## 7. 数据库迁移与备份
+## 8. 数据库迁移与备份
 
-- Migration 13：`users`、`api_keys`、`media_probe` 及索引；Migration 14：`media_probe` 缓存表（与 PHP 侧补建逻辑一致）。
+- Migration 13：`users`、`api_keys`、`media_probe` 及索引；Migration 14：`media_probe` 缓存表；Migration 15：`playback_progress` 与 `user_media_favorites` 个人数据表及索引（PHP/Node 两侧结构一致）。
 - 首次迁移前自动通过 `VACUUM INTO` 备份数据库到 `<data>/backups/db/app-pre-client-YYYYMMDD-HHMMSS.db`（SQLite 一致快照）；旧 `settings.php` 原样保留，迁移为初始管理员 `admin`（沿用原 `password_hash`，原密码继续可用）。
 - 原有表/数据不变；未执行任何真实媒体写入（播放测试只读媒体并只写播放临时目录）。
 
-## 8. 部署与自检
+## 9. 部署与自检
 
 部署：`npm run build` → `node scripts/deploy.mjs`（创建 `<data>/playback/sessions`，保留远端 `settings.php` 与数据目录）。
 

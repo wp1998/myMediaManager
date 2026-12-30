@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { apiGet, apiPost } from './api';
 import type { AccountOverview, ApiKeyRecord } from './types';
 
-const ALL_SCOPES = ['catalog:read', 'playback:play'];
+const ALL_SCOPES = ['catalog:read', 'playback:play', 'personal:read', 'personal:write'];
 
 function fmtTime(v?: string | null): string {
   if (!v) return '—';
