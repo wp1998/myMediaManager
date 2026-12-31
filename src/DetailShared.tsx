@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { tr } from './i18n';
 import type { ReactNode } from 'react';
 import { apiGet, apiPost, avatarUrl, themeUrl, useFetch } from './api';
 import { ErrorBox, Loading, formatSize } from './components';
@@ -37,7 +38,7 @@ export function DetailModal({
             <h2>{title}</h2>
             {subtitle ? <div className="modal-sub">{subtitle}</div> : null}
           </div>
-          <button className="btn ghost modal-close" onClick={onClose} aria-label="关闭">✕</button>
+          <button className="btn ghost modal-close" onClick={onClose} aria-label={tr("关闭")}>✕</button>
         </div>
         <div className="modal-body">{children}</div>
       </div>
@@ -63,12 +64,12 @@ const FILE_ICON_EXTS: Record<string, FileIconKind> = {
 };
 
 const FILE_ICON_LABELS: Record<FileIconKind, string> = {
-  video: '视频文件',
-  subtitle: '字幕文件',
-  nfo: 'NFO 文件',
-  image: '图片文件',
-  audio: '音频文件',
-  other: '文件',
+  video: "视频文件",
+  subtitle: "字幕文件",
+  nfo: "NFO 文件",
+  image: "图片文件",
+  audio: "音频文件",
+  other: "文件",
 };
 
 function fileIconKind(name: string): FileIconKind {
@@ -127,7 +128,7 @@ export function FileTypeIcon({ name }: { name: string }) {
     );
   }
   return (
-    <span className={'dir-tree-icon dir-tree-icon-' + kind} aria-hidden="true" title={FILE_ICON_LABELS[kind]}>
+    <span className={'dir-tree-icon dir-tree-icon-' + kind} aria-hidden="true" title={tr(FILE_ICON_LABELS[kind])}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         {path}
       </svg>
@@ -137,7 +138,7 @@ export function FileTypeIcon({ name }: { name: string }) {
 
 export function FolderTypeIcon({ open }: { open: boolean }) {
   return (
-    <span className="dir-tree-icon dir-tree-icon-dir" aria-hidden="true" title={open ? '展开的目录' : '收起的目录'}>
+    <span className="dir-tree-icon dir-tree-icon-dir" aria-hidden="true" title={open ? tr("展开的目录") : tr("收起的目录")}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         {open ? (
           <>
@@ -213,7 +214,7 @@ export function DirTreeNodeView({
       <div className={'dir-tree-row dir-tree-file' + (marked ? ' deleting' : '')} style={{ paddingLeft: depth * 18 + 6 }}>
         <FileTypeIcon name={node.name} />
         <span className="dir-tree-name">{node.name}</span>
-        {marked ? <span className="dir-tree-delete-tag">将永久删除</span> : null}
+        {marked ? <span className="dir-tree-delete-tag">{tr("将永久删除")}</span> : null}
         <span className="dir-tree-size">{fileSizeText(node.size)}</span>
         {deletable && controls ? (
           <button
@@ -221,9 +222,9 @@ export function DirTreeNodeView({
             className={'btn small ' + (marked ? 'ghost' : 'danger-outline')}
             disabled={controls.busy}
             onClick={() => controls.onToggleDelete(rel)}
-            title={marked ? '取消删除' : '删除该白名单之外的文件'}
+            title={marked ? tr("取消删除") : tr("删除该白名单之外的文件")}
           >
-            {marked ? '取消删除' : '删除'}
+            {marked ? tr("取消删除") : tr("删除")}
           </button>
         ) : null}
       </div>
@@ -260,7 +261,7 @@ export function DirTreeNodeView({
         <FolderTypeIcon open={open} />
         <span className="dir-tree-name">{node.name}</span>
         <span className="dir-tree-size">{fileSizeText(node.size)}</span>
-        <span className="dir-tree-count">{node.files} 文件{node.dirs ? ' · ' + node.dirs + ' 目录' : ''}</span>
+        <span className="dir-tree-count">{node.files}{tr(" 文件")}{node.dirs ? ' · ' + node.dirs + tr(" 目录") : ''}</span>
       </button>
       {open
         ? children.map((ch, i) => (
@@ -322,9 +323,9 @@ export function DirectoryTreeModal({
     if (busy || deletes.size === 0) return;
     const list = Array.from(deletes);
     const ok = window.confirm(
-      '将永久删除以下 ' + list.length + ' 个白名单之外的文件（不可恢复，操作会记录到系统日志）：\n' +
+      tr("将永久删除以下 ") + list.length + tr(" 个白名单之外的文件（不可恢复，操作会记录到系统日志）：\n") +
         list.join('\n') +
-        '\n\n确认继续？',
+        tr("\n\n确认继续？"),
     );
     if (!ok) return;
     setBusy(true);
@@ -334,7 +335,7 @@ export function DirectoryTreeModal({
       if (dir) body.dir = dir;
       const r = await apiPost<ManageResult>('manage.php', body);
       const deletedCount = (r.deleted || []).length || list.length;
-      const message = '已删除 ' + deletedCount + ' 个白名单外文件';
+      const message = tr("已删除 ") + deletedCount + tr(" 个白名单外文件");
       setDeletes(new Set());
       setBusy(false);
       if (onDone) {
@@ -351,9 +352,9 @@ export function DirectoryTreeModal({
   const hasDeletable = treeData ? (treeData.tree.children || []).some((c) => treeHasDeletableFile(c, false)) : false;
 
   return (
-    <DetailModal title="目录内文件" subtitle={treeData?.folder_path || folderPath} onClose={onClose} wide>
+    <DetailModal title={tr("目录内文件")} subtitle={treeData?.folder_path || folderPath} onClose={onClose} wide>
       {tree.loading && !treeData ? (
-        <Loading text="加载目录..." />
+        <Loading text={tr("加载目录...")} />
       ) : tree.error && !treeData ? (
         <ErrorBox message={tree.error} onRetry={tree.reload} />
       ) : treeData ? (
@@ -365,8 +366,7 @@ export function DirectoryTreeModal({
               void applyDeletes();
             }}
           >
-            <div className="dir-tree-summary">
-              共 {treeData.tree.files} 个文件、{treeData.tree.dirs} 个目录 · 总大小 {fileSizeText(treeData.tree.size)}
+            <div className="dir-tree-summary">{tr("共")}{treeData.tree.files}{tr(" 个文件、")}{treeData.tree.dirs}{tr(" 个目录 · 总大小 ")}{fileSizeText(treeData.tree.size)}
             </div>
             <div className="dir-tree-scroll">
               <DirTreeNodeView
@@ -384,23 +384,20 @@ export function DirectoryTreeModal({
             <div className="modal-foot">
               <span className="hint">
                 {deletes.size > 0
-                  ? '共 ' + deletes.size + ' 项改动 · 将永久删除 ' + deletes.size + ' 个白名单外文件（不可恢复）'
-                  : '仅白名单之外的文件可删除'}
+                  ? tr("共 ") + deletes.size + tr(" 项改动 · 将永久删除 ") + deletes.size + tr(" 个白名单外文件（不可恢复）")
+                  : tr("仅白名单之外的文件可删除")}
               </span>
               <div className="modal-buttons">
-                <button type="button" className="btn" onClick={onClose} disabled={busy}>
-                  取消
-                </button>
+                <button type="button" className="btn" onClick={onClose} disabled={busy}>{tr("取消")}</button>
                 <button type="submit" className="btn primary" disabled={busy || deletes.size === 0}>
-                  {busy ? '处理中...' : '删除所选文件'}
+                  {busy ? tr("处理中...") : tr("删除所选文件")}
                 </button>
               </div>
             </div>
           </form>
         ) : (
           <>
-            <div className="dir-tree-summary">
-              共 {treeData.tree.files} 个文件、{treeData.tree.dirs} 个目录 · 总大小 {fileSizeText(treeData.tree.size)}
+            <div className="dir-tree-summary">{tr("共")}{treeData.tree.files}{tr(" 个文件、")}{treeData.tree.dirs}{tr(" 个目录 · 总大小 ")}{fileSizeText(treeData.tree.size)}
             </div>
             <div className="dir-tree-scroll">
               <DirTreeNodeView node={treeData.tree} depth={0} root />
@@ -438,14 +435,14 @@ export function NfoModal({ id, nfoPath, onClose }: { id: string; nfoPath: string
     };
   }, [id, attempt]);
   return (
-    <DetailModal title="NFO 文件内容" subtitle={data ? data.path : nfoPath} onClose={onClose} wide>
+    <DetailModal title={tr("NFO 文件内容")} subtitle={data ? data.path : nfoPath} onClose={onClose} wide>
       {loading ? (
-        <Loading text="读取 NFO..." />
+        <Loading text={tr("读取 NFO...")} />
       ) : error ? (
         <ErrorBox message={error} onRetry={() => setAttempt((a) => a + 1)} />
       ) : data ? (
         <>
-          <div className="dir-tree-summary">文件大小 {fileSizeText(data.size)} · 只读查看</div>
+          <div className="dir-tree-summary">{tr("文件大小 ")}{fileSizeText(data.size)}{tr(" · 只读查看")}</div>
           <pre className="nfo-view">{data.content}</pre>
         </>
       ) : null}
@@ -500,14 +497,14 @@ export function ThemeRow({
     if (p && typeof p.catch === 'function') {
       p.catch(() => {
         setPlaying(false);
-        setError('无法播放背景音乐，请检查文件或浏览器权限');
+        setError(tr("无法播放背景音乐，请检查文件或浏览器权限"));
       });
     }
   }
 
   return (
     <>
-      <dt>背景音乐</dt>
+      <dt>{tr("背景音乐")}</dt>
       <dd className="kv-action">
         {themePath ? (
           <>
@@ -517,8 +514,8 @@ export function ThemeRow({
               className="btn small theme-toggle"
               onClick={toggle}
               aria-pressed={playing}
-              aria-label={playing ? '停止背景音乐' : '播放背景音乐'}
-              title={error || (playing ? '停止背景音乐' : '播放背景音乐')}
+              aria-label={playing ? tr("停止背景音乐") : tr("播放背景音乐")}
+              title={error || (playing ? tr("停止背景音乐") : tr("播放背景音乐"))}
             >
               {playing ? '■' : '▶'}
             </button>
@@ -532,22 +529,20 @@ export function ThemeRow({
               onEnded={() => setPlaying(false)}
               onError={() => {
                 setPlaying(false);
-                setError('背景音乐加载失败');
+                setError(tr("背景音乐加载失败"));
               }}
             />
           </>
         ) : (
           <>
-            <span className="kv-empty">暂无</span>
+            <span className="kv-empty">{tr("暂无")}</span>
             {authed && onDownload ? (
               <button
                 type="button"
                 className="btn small theme-download-btn"
                 onClick={onDownload}
-                title="手动输入音频链接或上传本地音频文件作为背景音乐"
-              >
-                下载
-              </button>
+                title={tr("手动输入音频链接或上传本地音频文件作为背景音乐")}
+              >{tr("下载")}</button>
             ) : null}
           </>
         )}
@@ -604,51 +599,51 @@ export function ProductionInfoPanel({
   );
   return (
     <section className="panel">
-      <div className="panel-head"><h2>制作信息</h2></div>
+      <div className="panel-head"><h2>{tr("制作信息")}</h2></div>
       <dl className="kv">
         {hasDirectors ? (
           <>
-            <dt>导演</dt>
+            <dt>{tr("导演")}</dt>
             <dd><PersonLinks role="director" credits={credits} fallback={extra.directors} /></dd>
           </>
         ) : null}
         {hasWriters ? (
           <>
-            <dt>编剧</dt>
+            <dt>{tr("编剧")}</dt>
             <dd><PersonLinks role="writer" credits={credits} fallback={extra.writers} /></dd>
           </>
         ) : null}
         {extra.countries && extra.countries.length > 0 ? (
           <>
-            <dt>国家/地区</dt>
+            <dt>{tr("国家/地区")}</dt>
             <dd>{extra.countries.join(' / ')}</dd>
           </>
         ) : null}
         {companies.length > 0 ? (
           <>
-            <dt>制作公司</dt>
+            <dt>{tr("制作公司")}</dt>
             <dd>{companies.join(' / ')}</dd>
           </>
         ) : null}
         {platforms.length > 0 ? (
           <>
-            <dt>播放平台</dt>
+            <dt>{tr("播放平台")}</dt>
             <dd>{platforms.join(' / ')}</dd>
           </>
         ) : null}
         {extra.set_name ? (
           <>
-            <dt>合集</dt>
+            <dt>{tr("合集")}</dt>
             <dd>{extra.set_name}</dd>
           </>
         ) : null}
         {extra.tags && extra.tags.length > 0 ? (
           <>
-            <dt>标签</dt>
+            <dt>{tr("标签")}</dt>
             <dd>{extra.tags.join(' / ')}</dd>
           </>
         ) : null}
-        {!hasAny ? <div className="hint">NFO 中没有制作信息。</div> : null}
+        {!hasAny ? <div className="hint">{tr("NFO 中没有制作信息。")}</div> : null}
       </dl>
     </section>
   );
@@ -691,7 +686,7 @@ export function CastPanel({ credits, fallbackCast }: { credits?: PersonCredit[];
   if (list.length === 0) return null;
   return (
     <section className="panel">
-      <div className="panel-head"><h2>演职人员（{list.length}）</h2></div>
+      <div className="panel-head"><h2>{tr("演职人员（")}{list.length}）</h2></div>
       <div className="cast-grid">
         {list.map((c) => (
           <div className="cast-item" key={c.key}>

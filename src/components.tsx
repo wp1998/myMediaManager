@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { tr, getCurrentLocale } from './i18n';
 import type { ReactNode } from 'react';
 import { imageUrl } from './api';
 import { ImdbLogo, TmdbLogo } from './RatingLogos';
@@ -17,21 +18,21 @@ export function formatRuntime(min?: number | null): string {
   if (!min) return '';
   const h = Math.floor(min / 60);
   const m = min % 60;
-  return h > 0 ? h + ' 小时 ' + m + ' 分' : m + ' 分钟';
+  return h > 0 ? h + tr(" 小时 ") + m + tr(" 分") : m + tr(" 分钟");
 }
 
 export function formatTime(iso?: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('zh-CN', { hour12: false });
+  return d.toLocaleString(getCurrentLocale(), { hour12: false });
 }
 
 export function formatDuration(ms?: number | null): string {
   if (!ms) return '—';
   const s = Math.round(ms / 1000);
-  if (s < 60) return s + ' 秒';
-  return Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒';
+  if (s < 60) return s + tr(" 秒");
+  return Math.floor(s / 60) + tr(" 分 ") + (s % 60) + tr(" 秒");
 }
 
 export function formatRating(v?: number | null): string {
@@ -50,7 +51,7 @@ export interface RatingFields {
 
 function voteTitle(votes?: number | null): string | undefined {
   if (votes == null || !Number.isFinite(Number(votes)) || Number(votes) <= 0) return undefined;
-  return '评分人数：' + Number(votes).toLocaleString('zh-CN');
+  return tr("评分人数：") + Number(votes).toLocaleString(getCurrentLocale());
 }
 
 /** 主评分：IMDb 优先，缺失回退 TMDB，再兼容旧的单一 rating；评分人数仅在悬停提示中显示。mainOnly 只显示主评分（不带 IMDb/TMDB 来源标签），withLogos 用品牌图形替换 IMDb/TMDB 文字 */
@@ -127,15 +128,15 @@ export function ItemCard({ item, from }: { item: ItemSummary; from?: string }) {
             <span className="rating-badge">{mainRating}</span>
           </div>
         ) : null}
-        {item.state === 'missing_artwork' ? <span className="state-badge">缺图</span> : null}
+        {item.state === 'missing_artwork' ? <span className="state-badge">{tr("缺图")}</span> : null}
         {item.type === 'tv' && item.missing_season_count && item.missing_season_count > 0 ? (
-          <span className="missing-season-badge">缺 {item.missing_season_count} 季</span>
+          <span className="missing-season-badge">{tr("缺 ")}{item.missing_season_count}{tr(" 季")}</span>
         ) : null}
       </div>
       <div className="item-card-title">{item.title}</div>
       <div className="item-card-sub">
         {item.year ? <span>{item.year}</span> : null}
-        {item.type === 'tv' && item.episode_count ? <span>{item.episode_count} 集</span> : null}
+        {item.type === 'tv' && item.episode_count ? <span>{item.episode_count}{tr(" 集")}</span> : null}
         {item.resolution ? <span>{item.resolution}</span> : null}
       </div>
     </a>
@@ -143,11 +144,11 @@ export function ItemCard({ item, from }: { item: ItemSummary; from?: string }) {
 }
 
 const STATE_LABELS: Record<string, string> = {
-  ok: '已整理',
-  missing_artwork: '缺图',
-  pending: '待整理',
-  anomaly: '异常',
-  ignored: '已忽略',
+  ok: "已整理",
+  missing_artwork: "缺图",
+  pending: "待整理",
+  anomaly: "异常",
+  ignored: "已忽略",
 };
 
 const STATE_CLASSES: Record<string, string> = {
@@ -159,7 +160,7 @@ const STATE_CLASSES: Record<string, string> = {
 };
 
 export function StatePill({ state, label }: { state: string; label?: string }) {
-  return <span className={'pill ' + (STATE_CLASSES[state] || 'muted')}>{label || STATE_LABELS[state] || state}</span>;
+  return <span className={'pill ' + (STATE_CLASSES[state] || 'muted')}>{label ? label : tr(STATE_LABELS[state] || state)}</span>;
 }
 
 export function Pagination({
@@ -177,11 +178,11 @@ export function Pagination({
   if (pages <= 1) return null;
   return (
     <div className="pagination">
-      <button className="btn" disabled={page <= 1} onClick={() => onPage(1)}>« 首页</button>
-      <button className="btn" disabled={page <= 1} onClick={() => onPage(page - 1)}>上一页</button>
-      <span className="page-info">第 {page} / {pages} 页</span>
-      <button className="btn" disabled={page >= pages} onClick={() => onPage(page + 1)}>下一页</button>
-      <button className="btn" disabled={page >= pages} onClick={() => onPage(pages)}>末页 »</button>
+      <button className="btn" disabled={page <= 1} onClick={() => onPage(1)}>{tr("« 首页")}</button>
+      <button className="btn" disabled={page <= 1} onClick={() => onPage(page - 1)}>{tr("上一页")}</button>
+      <span className="page-info">{tr("第 ")}{page} / {pages}{tr(" 页")}</span>
+      <button className="btn" disabled={page >= pages} onClick={() => onPage(page + 1)}>{tr("下一页")}</button>
+      <button className="btn" disabled={page >= pages} onClick={() => onPage(pages)}>{tr("末页 »")}</button>
     </div>
   );
 }
@@ -190,7 +191,7 @@ export function Loading({ text }: { text?: string }) {
   return (
     <div className="loading-row">
       <span className="spinner" />
-      <span>{text || '加载中...'}</span>
+      <span>{text || tr("加载中...")}</span>
     </div>
   );
 }
@@ -199,7 +200,7 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
   return (
     <div className="error-box">
       <span>{message}</span>
-      {onRetry ? <button className="btn" onClick={onRetry}>重试</button> : null}
+      {onRetry ? <button className="btn" onClick={onRetry}>{tr("重试")}</button> : null}
     </div>
   );
 }

@@ -1,42 +1,43 @@
 import { useEffect, useRef, useState } from 'react';
+import { tr, getCurrentLocale } from './i18n';
 import { apiGet, apiPost, avatarUrl, useFetch } from './api';
 import { EmptyState, ErrorBox, Loading, Poster, RatingPair } from './components';
 import { navigate } from './router';
 import type { PersonCreditItem, PersonData } from './types';
 
 const ROLE_LABELS: Record<string, string> = {
-  director: '导演',
-  writer: '编剧',
-  actor: '演员',
+  director: "导演",
+  writer: "编剧",
+  actor: "演员",
 };
 
 const DEPARTMENT_LABELS: Record<string, string> = {
-  Acting: '表演',
-  Directing: '导演',
-  Writing: '编剧',
-  Production: '制片',
-  Crew: '剧组',
-  Sound: '音效',
-  Camera: '摄影',
-  Art: '美术',
-  Editing: '剪辑',
-  'Costume & Make-Up': '服装化妆',
-  'Visual Effects': '视觉效果',
-  Lighting: '灯光',
-  Creator: '创作者',
+  Acting: "表演",
+  Directing: "导演",
+  Writing: "编剧",
+  Production: "制片",
+  Crew: "剧组",
+  Sound: "音效",
+  Camera: "摄影",
+  Art: "美术",
+  Editing: "剪辑",
+  'Costume & Make-Up': "服装化妆",
+  'Visual Effects': "视觉效果",
+  Lighting: "灯光",
+  Creator: "创作者",
 };
 
 const GENDER_LABELS: Record<number, string> = {
-  1: '女',
-  2: '男',
-  3: '非二元性别',
+  1: "女",
+  2: "男",
+  3: "非二元性别",
 };
 
 function formatDetailsTime(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('zh-CN', { hour12: false });
+  return d.toLocaleString(getCurrentLocale(), { hour12: false });
 }
 
 function PersonAvatar({ id, name, hasPhoto }: { id: string; name: string; hasPhoto: boolean }) {
@@ -63,12 +64,12 @@ function CreditCard({ item }: { item: PersonCreditItem }) {
         <div className="credit-card-sub">
           {item.year ? <span>{item.year}</span> : null}
           <RatingPair item={item} compact mainOnly />
-          {item.type === 'tv' && item.episode_count ? <span>{item.episode_count} 集</span> : null}
+          {item.type === 'tv' && item.episode_count ? <span>{item.episode_count}{tr(" 集")}</span> : null}
           {item.type === 'movie' && item.resolution ? <span>{item.resolution}</span> : null}
         </div>
         <div className="credit-card-roles">
           {item.roles.map((r, i) => {
-            const label = ROLE_LABELS[r.role] || r.role;
+            const label = tr(ROLE_LABELS[r.role] || r.role);
             return (
               <span className="pill role-pill" key={r.role + ':' + i}>
                 {label}
@@ -107,11 +108,11 @@ export function PersonDetailPage({ id, refreshKey, authed }: { id: string; refre
     if (scraping) return;
     setScraping(true);
     setScrapeError('');
-    setScrapeMsg(auto ? '首次打开，正在从 TMDB 自动刮削人物详情...' : '');
+    setScrapeMsg(auto ? tr("首次打开，正在从 TMDB 自动刮削人物详情...") : '');
     try {
       await apiPost('person.php', { id });
       if (!aliveRef.current) return;
-      setScrapeMsg(auto ? '已从 TMDB 自动刮削人物详情并保存到本地' : '已从 TMDB 刮削人物详情并保存到本地');
+      setScrapeMsg(auto ? tr("已从 TMDB 自动刮削人物详情并保存到本地") : tr("已从 TMDB 刮削人物详情并保存到本地"));
       reload();
     } catch (e) {
       if (!aliveRef.current) return;
@@ -151,9 +152,9 @@ export function PersonDetailPage({ id, refreshKey, authed }: { id: string; refre
     p.details_updated_at
   );
   const department = p.known_for_department
-    ? DEPARTMENT_LABELS[p.known_for_department] || p.known_for_department
+    ? tr(DEPARTMENT_LABELS[p.known_for_department] || p.known_for_department)
     : '';
-  const gender = p.gender ? GENDER_LABELS[p.gender] || '' : '';
+  const gender = p.gender ? tr(GENDER_LABELS[p.gender] || '') : '';
   return (
     <div className="page person-page">
       <div className="detail-nav">
@@ -164,26 +165,24 @@ export function PersonDetailPage({ id, refreshKey, authed }: { id: string; refre
             if (window.history.length > 1) window.history.back();
             else navigate('/');
           }}
-        >
-          ← 返回
-        </button>
+        >{tr("← 返回")}</button>
       </div>
 
       <section className="panel person-hero">
         <PersonAvatar id={p.id} name={p.name} hasPhoto={!!p.photo_url} />
         <div className="person-info">
-          <div className="detail-type"><span className="chip">演职人员</span></div>
+          <div className="detail-type"><span className="chip">{tr("演职人员")}</span></div>
           <h1>{p.name}</h1>
           <div className="detail-meta">
-            <span>关联电影 {p.movie_count} 部</span>
-            <span>关联电视剧 {p.tv_count} 部</span>
+            <span>{tr("关联电影 ")}{p.movie_count}{tr(" 部")}</span>
+            <span>{tr("关联电视剧 ")}{p.tv_count}{tr(" 部")}</span>
             {p.tmdb_id ? (
               <a
                 className="link"
                 href={'https://www.themoviedb.org/person/' + encodeURIComponent(String(p.tmdb_id).trim())}
                 target="_blank"
                 rel="noopener noreferrer"
-                title="在 TMDB 打开人物页"
+                title={tr("在 TMDB 打开人物页")}
               >
                 TMDB {p.tmdb_id}
               </a>
@@ -194,16 +193,16 @@ export function PersonDetailPage({ id, refreshKey, authed }: { id: string; refre
 
       <section className="panel">
         <div className="panel-head">
-          <h2>人物资料</h2>
+          <h2>{tr("人物资料")}</h2>
           {authed || !hasDetails ? (
             <button
               type="button"
               className="btn small"
               onClick={() => void scrapePerson(false)}
               disabled={scraping}
-              title="从 TMDB 刮削人物详情并保存到本地 SQLite"
+              title={tr("从 TMDB 刮削人物详情并保存到本地 SQLite")}
             >
-              {scraping ? '刮削中...' : hasDetails ? '刷新详情' : '从 TMDB 刮削'}
+              {scraping ? tr("刮削中...") : hasDetails ? tr("刷新详情") : tr("从 TMDB 刮削")}
             </button>
           ) : null}
         </div>
@@ -214,37 +213,37 @@ export function PersonDetailPage({ id, refreshKey, authed }: { id: string; refre
             <dl className="rule-kv person-kv">
               {department ? (
                 <>
-                  <dt>知名领域</dt>
+                  <dt>{tr("知名领域")}</dt>
                   <dd>{department}</dd>
                 </>
               ) : null}
               {p.birthday ? (
                 <>
-                  <dt>出生日期</dt>
+                  <dt>{tr("出生日期")}</dt>
                   <dd>{p.birthday}</dd>
                 </>
               ) : null}
               {p.deathday ? (
                 <>
-                  <dt>逝世日期</dt>
+                  <dt>{tr("逝世日期")}</dt>
                   <dd>{p.deathday}</dd>
                 </>
               ) : null}
               {p.place_of_birth ? (
                 <>
-                  <dt>出生地</dt>
+                  <dt>{tr("出生地")}</dt>
                   <dd>{p.place_of_birth}</dd>
                 </>
               ) : null}
               {gender ? (
                 <>
-                  <dt>性别</dt>
+                  <dt>{tr("性别")}</dt>
                   <dd>{gender}</dd>
                 </>
               ) : null}
               {aliases.length > 0 ? (
                 <>
-                  <dt>别名</dt>
+                  <dt>{tr("别名")}</dt>
                   <dd>{aliases.join(' / ')}</dd>
                 </>
               ) : null}
@@ -265,7 +264,7 @@ export function PersonDetailPage({ id, refreshKey, authed }: { id: string; refre
               ) : null}
               {p.homepage ? (
                 <>
-                  <dt>个人主页</dt>
+                  <dt>{tr("个人主页")}</dt>
                   <dd>
                     <a className="person-link" href={p.homepage} target="_blank" rel="noopener noreferrer">
                       {p.homepage}
@@ -275,28 +274,26 @@ export function PersonDetailPage({ id, refreshKey, authed }: { id: string; refre
               ) : null}
               {p.details_updated_at ? (
                 <>
-                  <dt>刮削时间</dt>
+                  <dt>{tr("刮削时间")}</dt>
                   <dd>{formatDetailsTime(p.details_updated_at)}</dd>
                 </>
               ) : null}
             </dl>
             {p.biography ? (
               <div className="person-bio">
-                <div className="person-bio-title">简介</div>
+                <div className="person-bio-title">{tr("简介")}</div>
                 <div className="person-bio-text">{p.biography}</div>
               </div>
             ) : null}
           </>
         ) : (
-          <p className="hint">
-            尚未刮削人物详情（简介、出生日期、出生地等）。点击右上角按钮从 TMDB 刮削并保存到本地 SQLite。
-          </p>
+          <p className="hint">{tr("尚未刮削人物详情（简介、出生日期、出生地等）。点击右上角按钮从 TMDB 刮削并保存到本地 SQLite。")}</p>
         )}
       </section>
 
       {movies.length > 0 ? (
         <section className="panel">
-          <div className="panel-head"><h2>关联电影（{movies.length}）</h2></div>
+          <div className="panel-head"><h2>{tr("关联电影（")}{movies.length}）</h2></div>
           <div className="credit-grid">
             {movies.map((it) => (
               <CreditCard item={it} key={it.id} />
@@ -307,7 +304,7 @@ export function PersonDetailPage({ id, refreshKey, authed }: { id: string; refre
 
       {tv.length > 0 ? (
         <section className="panel">
-          <div className="panel-head"><h2>关联电视剧（{tv.length}）</h2></div>
+          <div className="panel-head"><h2>{tr("关联电视剧（")}{tv.length}）</h2></div>
           <div className="credit-grid">
             {tv.map((it) => (
               <CreditCard item={it} key={it.id} />
@@ -317,7 +314,7 @@ export function PersonDetailPage({ id, refreshKey, authed }: { id: string; refre
       ) : null}
 
       {movies.length === 0 && tv.length === 0 ? (
-        <EmptyState title="暂无关联影视" hint="该演职人员尚未关联到电影或电视剧。" />
+        <EmptyState title={tr("暂无关联影视")} hint={tr("该演职人员尚未关联到电影或电视剧。")} />
       ) : null}
     </div>
   );

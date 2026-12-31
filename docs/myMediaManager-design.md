@@ -1534,3 +1534,12 @@ pm run verify 6 项通过 / 1 项登录失败（线上管理员密码非默认�
 - 客户端契约见 `docs/client-api.md` §4。线上验证：`npm run build` / deploy 成功，`npm run verify` **84 项通过 / 0 失败**（既有 FTS5 PHP warn 1）；临时账号和测试数据均已清理；账号页显示两个 personal Scope，浏览器控制台 0 错误。
 - 现有 API Key 权限修改（2026-12-30）：`bootstrap.php` 新增 `api_key_update_scopes()`（校验 Scope 白名单、拒绝已撤销 Key、写 `auth-key-update-scopes` 审计且不含明文）；`users.php` 与 `account.php` 新增 `key_update_scopes` 动作，账号接口仅允许修改本人的 Key。账号页「我的」与设置 → 用户 API Key 表格新增「修改权限」行内编辑（复用 Scope 勾选项，支持展开/取消/保存），管理员修改与成员自助修改均即时生效。`scripts/verify-deploy.mjs` 增加管理员修改权限即时生效、成员自助修改/不能改他人 Key/非法 Scope 被拒检查，线上 **84 项通过 / 0 失败**；浏览器只读检查展开/取消编辑器正常、控制台 0 报错。Scope 中文说明折叠到 `i` 信息标识符（`title` / `aria-label` 悬停显示），创建表单与行内编辑器仅显示 Scope 代码。
 - 我的页面与详情页喜欢（2026-12-30）：`AccountPage.tsx` 的「我的」页面增加「账号设置 / 我的喜欢」切换页；「我的喜欢」并行调用 `favorite.php?action=list` 与 `progress.php?action=list`，分别展示“播放进度未完成”（封面、剧集、进度条、百分比、已看/总时长、更新时间）和“我喜欢的影视”海报网格，卡片可跳转详情页。`FavoriteButton.tsx` 接入电影与电视剧详情页 `detail-hero` 同人画背景右下角（绝对定位，支持加载状态、`aria-pressed`、错误提示与点击切换喜欢/取消喜欢）。`npm run build` / deploy 通过，线上 verify **84 项通过 / 0 失败**；浏览器检查切换页与两列表、电影/电视剧详情按钮位置（右下角）、喜欢/取消喜欢切换及「我的喜欢」列表联动正常，控制台无应用报错。
+
+---
+
+## 62. 界面国际化（简体中文 / 繁體中文 / English，2026-12-31）
+
+- 新增 `src/i18n.tsx`：`LocaleProvider` + `useI18n()` + 全局 `tr()`。文案以简体中文源串为键（`zh-CN` 为恒等映射，默认语言）；`zh-TW` 由短语映射 + 简繁字形表转换，`en` 由 `src/locales-en*.ts` 词典（A–E 分片 + 核心覆盖）按源串查表，支持 `{0}` 占位插值。语言偏好存浏览器 `localStorage["mm_locale"]`（与既有主题偏好 `mm_theme` 一致），切换立即生效、跨标签页同步，并同步 `document.documentElement.lang`（`index.html` 内联脚本首屏预置，避免闪烁）；游客在登录页亦生效。日期数字格式跟随当前语言。
+- 设置页在「基本」之后新增「外观」标签页：语言下拉（简体中文 / 繁體中文 / English，选项始终显示原生名称）与当前语言提示、示例文案。设置页标签顺序现为：基本 / 外观 / 规则 / 类型 / 数据库 / 日志 / 用户 / 部署探测。
+- 前端全部可见文案已迁移为 `tr()` 调用（共 1427 条源串，英文词典覆盖率 1427/1427）；模块级常量（状态/类型/排序等标签表）保留简体键并在渲染处调用 `tr()`，切换语言时随渲染更新。`switch`/`value` 等程序逻辑值、后端返回的错误/日志文本、数据库媒体标题不在翻译范围内；`src/seasonDir.ts` 的中文解析逻辑保持不变。
+- 验证：`npm run typecheck` / `npm run build` 通过；语言切换逻辑本地实测（`translateWith` 三语言输出正确）。部署与线上 verify 因本次交付时 NAS 网络不可达（SMB/HTTP 均超时）未完成，待 NAS 恢复后补跑 `node scripts/deploy.mjs`、`npm run verify` 与浏览器检查（设置 → 外观切换语言，控制台 0 报错）。

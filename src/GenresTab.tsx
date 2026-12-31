@@ -1,13 +1,14 @@
 import { useMemo, useRef, useState } from 'react';
+import { tr, getCurrentLocale } from './i18n';
 import type { FormEvent } from 'react';
 import { apiGet, apiPost, useFetch } from './api';
 import { ErrorBox, Loading } from './components';
 import type { GenreManageData, GenreMappingItem } from './types';
 
 const SOURCE_LABEL: Record<GenreMappingItem['source'], string> = {
-  builtin: '内置',
-  overridden: '已修改',
-  custom: '自定义',
+  builtin: "内置",
+  overridden: "已修改",
+  custom: "自定义",
 };
 
 const SOURCE_RANK: Record<GenreMappingItem['source'], number> = {
@@ -33,7 +34,7 @@ function formatTime(value: string | null): string {
   const t = Date.parse(value);
   if (!Number.isFinite(t)) return value;
   try {
-    return new Date(t).toLocaleString('zh-CN', { hour12: false });
+    return new Date(t).toLocaleString(getCurrentLocale(), { hour12: false });
   } catch {
     return value;
   }
@@ -139,11 +140,11 @@ export function GenresTab() {
     const o = original.trim();
     const n = name.trim();
     if (!o) {
-      setError('请输入原类型名（例如 Drama）');
+      setError(tr("请输入原类型名（例如 Drama）"));
       return;
     }
     if (!n) {
-      setError('请输入中文类型名（例如 剧情）');
+      setError(tr("请输入中文类型名（例如 剧情）"));
       return;
     }
     setBusy(true);
@@ -152,7 +153,7 @@ export function GenresTab() {
     try {
       await apiPost('genres.php', { action: 'save', original: o, name: n });
       const wasEdit = editingOriginal !== null;
-      setMessage((wasEdit ? '已保存修改：' : '已新增映射：') + o + ' → ' + n);
+      setMessage((wasEdit ? tr("已保存修改：") : tr("已新增映射：")) + o + ' → ' + n);
       setEditingOriginal(null);
       setOriginal('');
       setName('');
@@ -166,13 +167,13 @@ export function GenresTab() {
 
   async function removeMapping(m: GenreMappingItem): Promise<void> {
     if (busy) return;
-    if (!window.confirm('将删除自定义映射：' + m.original + ' → ' + m.name + '？删除后该原类型不再映射。')) return;
+    if (!window.confirm(tr("将删除自定义映射：") + m.original + ' → ' + m.name + tr("？删除后该原类型不再映射。"))) return;
     setBusy(true);
     setError('');
     setMessage('');
     try {
       await apiPost('genres.php', { action: 'delete', original: m.original });
-      setMessage('已删除自定义映射：' + m.original + ' → ' + m.name);
+      setMessage(tr("已删除自定义映射：") + m.original + ' → ' + m.name);
       if (editingOriginal === m.original) cancelEdit();
       dataQuery.reload();
     } catch (err) {
@@ -185,13 +186,13 @@ export function GenresTab() {
   async function resetMapping(m: GenreMappingItem): Promise<void> {
     if (busy) return;
     const def = m.defaultName || '';
-    if (!window.confirm('将恢复内置默认映射：' + m.original + ' → ' + def + '？')) return;
+    if (!window.confirm(tr("将恢复内置默认映射：") + m.original + ' → ' + def + '？')) return;
     setBusy(true);
     setError('');
     setMessage('');
     try {
       await apiPost('genres.php', { action: 'reset', original: m.original });
-      setMessage('已恢复内置默认映射：' + m.original + ' → ' + def);
+      setMessage(tr("已恢复内置默认映射：") + m.original + ' → ' + def);
       if (editingOriginal === m.original) cancelEdit();
       dataQuery.reload();
     } catch (err) {
@@ -201,14 +202,14 @@ export function GenresTab() {
     }
   }
 
-  if (dataQuery.loading && !d) return <Loading text="正在读取类型映射..." />;
+  if (dataQuery.loading && !d) return <Loading text={tr("正在读取类型映射...")} />;
   if (dataQuery.error && !d) return <ErrorBox message={dataQuery.error} onRetry={dataQuery.reload} />;
   if (!d) return null;
   if (d.initialized === false) {
     return (
       <section className="panel">
-        <div className="panel-head"><h2>类型映射</h2></div>
-        <div className="hint">类型映射表尚未初始化，请先运行扫描或等待引擎完成数据库迁移。</div>
+        <div className="panel-head"><h2>{tr("类型映射")}</h2></div>
+        <div className="hint">{tr("类型映射表尚未初始化，请先运行扫描或等待引擎完成数据库迁移。")}</div>
       </section>
     );
   }
@@ -216,45 +217,43 @@ export function GenresTab() {
   return (
     <div className="genre-manage">
       <div className="rule-banner">
-        <strong>中文类型管理</strong>
-        <span>
-          展示库内中文类型与原始类型名的映射关系。内置映射来自引擎标准表；修改或新增映射保存在数据库{' '}
-          <code>genre_map</code> 表，扫描 NFO、重建 NFO 与刮削下次运行即按新映射写入中文类型；已入库条目的类型不会被自动改写。
-        </span>
+        <strong>{tr("中文类型管理")}</strong>
+        <span>{tr("展示库内中文类型与原始类型名的映射关系。内置映射来自引擎标准表；修改或新增映射保存在数据库")}{' '}
+          <code>genre_map</code>{tr("表，扫描 NFO、重建 NFO 与刮削下次运行即按新映射写入中文类型；已入库条目的类型不会被自动改写。")}</span>
       </div>
 
       <div className="genre-stats">
         <div className="genre-stat">
-          <div className="genre-stat-label">映射总数</div>
+          <div className="genre-stat-label">{tr("映射总数")}</div>
           <div className="genre-stat-num">{stats?.mappingCount ?? 0}</div>
-          <div className="genre-stat-sub">内置 {stats?.defaultCount ?? 0} 条</div>
+          <div className="genre-stat-sub">{tr("内置 ")}{stats?.defaultCount ?? 0}{tr(" 条")}</div>
         </div>
         <div className="genre-stat">
-          <div className="genre-stat-label">内置映射</div>
+          <div className="genre-stat-label">{tr("内置映射")}</div>
           <div className="genre-stat-num">{stats?.builtinCount ?? 0}</div>
-          <div className="genre-stat-sub">未修改</div>
+          <div className="genre-stat-sub">{tr("未修改")}</div>
         </div>
         <div className="genre-stat">
-          <div className="genre-stat-label">已修改</div>
+          <div className="genre-stat-label">{tr("已修改")}</div>
           <div className="genre-stat-num">{stats?.overriddenCount ?? 0}</div>
-          <div className="genre-stat-sub">覆盖内置映射</div>
+          <div className="genre-stat-sub">{tr("覆盖内置映射")}</div>
         </div>
         <div className="genre-stat">
-          <div className="genre-stat-label">自定义</div>
+          <div className="genre-stat-label">{tr("自定义")}</div>
           <div className="genre-stat-num">{stats?.customCount ?? 0}</div>
-          <div className="genre-stat-sub">新增原类型映射</div>
+          <div className="genre-stat-sub">{tr("新增原类型映射")}</div>
         </div>
         <div className="genre-stat">
-          <div className="genre-stat-label">库内中文类型</div>
+          <div className="genre-stat-label">{tr("库内中文类型")}</div>
           <div className="genre-stat-num">{stats?.libraryTypeCount ?? 0}</div>
-          <div className="genre-stat-sub">映射中文名 {stats?.mappedNameCount ?? 0} 个</div>
+          <div className="genre-stat-sub">{tr("映射中文名 ")}{stats?.mappedNameCount ?? 0}{tr(" 个")}</div>
         </div>
       </div>
 
       {message ? (
         <div className="notice-box">
           <span>{message}</span>
-          <button type="button" className="btn ghost small" onClick={() => setMessage('')}>关闭</button>
+          <button type="button" className="btn ghost small" onClick={() => setMessage('')}>{tr("关闭")}</button>
         </div>
       ) : null}
       {error ? (
@@ -265,37 +264,37 @@ export function GenresTab() {
 
       <section className="panel">
         <div className="panel-head">
-          <h2>{editingOriginal ? '编辑映射' : '新增映射'}</h2>
+          <h2>{editingOriginal ? tr("编辑映射") : tr("新增映射")}</h2>
           <span className="hint">
             {editingOriginal
-              ? '正在编辑：' + editingOriginal + '（原类型名不可修改）'
-              : '将原类型名映射为中文规范类型；同一原类型名不区分大小写'}
+              ? tr("正在编辑：") + editingOriginal + tr("（原类型名不可修改）")
+              : tr("将原类型名映射为中文规范类型；同一原类型名不区分大小写")}
           </span>
         </div>
         <form className="genre-form" onSubmit={save}>
           <div className="field">
-            <label className="field-label" htmlFor="genre-original">原类型名</label>
+            <label className="field-label" htmlFor="genre-original">{tr("原类型名")}</label>
             <input
               id="genre-original"
               ref={originalInputRef}
               className="input"
               value={original}
               onChange={(e) => setOriginal(e.target.value)}
-              placeholder="如 Drama / Science Fiction"
+              placeholder={tr("如 Drama / Science Fiction")}
               readOnly={editingOriginal !== null}
               disabled={busy}
               spellCheck={false}
             />
           </div>
           <div className="field">
-            <label className="field-label" htmlFor="genre-name">中文类型名</label>
+            <label className="field-label" htmlFor="genre-name">{tr("中文类型名")}</label>
             <input
               id="genre-name"
               ref={nameInputRef}
               className="input"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="如 剧情 / 科幻"
+              placeholder={tr("如 剧情 / 科幻")}
               list="genre-name-options"
               disabled={busy}
               spellCheck={false}
@@ -308,10 +307,10 @@ export function GenresTab() {
           </div>
           <div className="field actions genre-form-actions">
             <button type="submit" className="btn primary" disabled={busy}>
-              {busy ? '保存中...' : editingOriginal ? '保存修改' : '保存映射'}
+              {busy ? tr("保存中...") : editingOriginal ? tr("保存修改") : tr("保存映射")}
             </button>
             {editingOriginal ? (
-              <button type="button" className="btn" onClick={cancelEdit} disabled={busy}>取消编辑</button>
+              <button type="button" className="btn" onClick={cancelEdit} disabled={busy}>{tr("取消编辑")}</button>
             ) : null}
             {!editingOriginal && (original || name) ? (
               <button
@@ -323,9 +322,7 @@ export function GenresTab() {
                   setError('');
                 }}
                 disabled={busy}
-              >
-                清空
-              </button>
+              >{tr("清空")}</button>
             ) : null}
           </div>
         </form>
@@ -333,32 +330,28 @@ export function GenresTab() {
 
       <section className="panel">
         <div className="panel-head">
-          <h2>
-            映射关系{' '}
+          <h2>{tr("映射关系")}{' '}
             <span className="hint">
-              ({filteredGroups.length} / {groups.length} 个中文类型 · {stats?.mappingCount ?? 0} 条映射)
-            </span>
+              ({filteredGroups.length} / {groups.length}{tr(" 个中文类型 · ")}{stats?.mappingCount ?? 0}{tr("条映射)")}</span>
           </h2>
           <div className="genre-toolbar">
             <input
               className="input genre-search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索中文类型或原类型名..."
-              aria-label="搜索类型映射"
+              placeholder={tr("搜索中文类型或原类型名...")}
+              aria-label={tr("搜索类型映射")}
             />
             <label className="genre-check">
               <input
                 type="checkbox"
                 checked={onlyChanged}
                 onChange={(e) => setOnlyChanged(e.target.checked)}
-              />
-              仅看已修改/自定义
-            </label>
+              />{tr("仅看已修改/自定义")}</label>
           </div>
         </div>
         {filteredGroups.length === 0 ? (
-          <div className="hint">没有匹配的类型映射。</div>
+          <div className="hint">{tr("没有匹配的类型映射。")}</div>
         ) : (
           <div className="genre-grid">
             {filteredGroups.map((group) => {
@@ -369,15 +362,15 @@ export function GenresTab() {
                     <div className="genre-card-title">
                       <h3>{group.name}</h3>
                       <span className="genre-count">
-                        {group.count > 0 ? '库内 ' + group.count + ' 部/剧' : '库内暂未使用'}
+                        {group.count > 0 ? tr("库内 ") + group.count + tr(" 部/剧") : tr("库内暂未使用")}
                       </span>
                     </div>
                     {group.count > 0 ? (
-                      <span className="genre-split">电影 {group.movieCount} · 电视剧 {group.tvCount}</span>
+                      <span className="genre-split">{tr("电影 ")}{group.movieCount}{tr(" · 电视剧 ")}{group.tvCount}</span>
                     ) : null}
                   </div>
                   {group.sources.length === 0 ? (
-                    <div className="hint genre-empty">库内直接写入的中文类型，暂无原类型映射。</div>
+                    <div className="hint genre-empty">{tr("库内直接写入的中文类型，暂无原类型映射。")}</div>
                   ) : (
                     <div className="genre-source-list">
                       {group.sources.map((m) => (
@@ -386,21 +379,16 @@ export function GenresTab() {
                             <code className="genre-original">{m.original}</code>
                             <span className="genre-arrow">→</span>
                             <span className="genre-target">{m.name}</span>
-                            <span className={'genre-badge ' + m.source}>{SOURCE_LABEL[m.source]}</span>
+                            <span className={'genre-badge ' + m.source}>{tr(SOURCE_LABEL[m.source])}</span>
                           </div>
                           <div className="genre-source-side">
                             {m.source !== 'builtin' && m.defaultName ? (
-                              <span className="genre-default-hint" title="内置默认映射">
-                                默认 {m.defaultName}
+                              <span className="genre-default-hint" title={tr("内置默认映射")}>{tr("默认")}{m.defaultName}
                               </span>
                             ) : null}
-                            <button type="button" className="btn small" onClick={() => startEdit(m)} disabled={busy}>
-                              编辑
-                            </button>
+                            <button type="button" className="btn small" onClick={() => startEdit(m)} disabled={busy}>{tr("编辑")}</button>
                             {m.source === 'overridden' ? (
-                              <button type="button" className="btn small" onClick={() => void resetMapping(m)} disabled={busy}>
-                                恢复默认
-                              </button>
+                              <button type="button" className="btn small" onClick={() => void resetMapping(m)} disabled={busy}>{tr("恢复默认")}</button>
                             ) : null}
                             {m.source === 'custom' ? (
                               <button
@@ -408,13 +396,11 @@ export function GenresTab() {
                                 className="btn small danger-outline"
                                 onClick={() => void removeMapping(m)}
                                 disabled={busy}
-                              >
-                                删除
-                              </button>
+                              >{tr("删除")}</button>
                             ) : null}
                           </div>
                           {m.updatedAt && m.source !== 'builtin' ? (
-                            <div className="genre-updated">更新于 {formatTime(m.updatedAt)}</div>
+                            <div className="genre-updated">{tr("更新于 ")}{formatTime(m.updatedAt)}</div>
                           ) : null}
                         </div>
                       ))}
@@ -426,11 +412,9 @@ export function GenresTab() {
                       className="btn ghost small"
                       onClick={() => startAddAlias(group.name)}
                       disabled={busy}
-                    >
-                      + 新增映射到此中文类型
-                    </button>
+                    >{tr("+ 新增映射到此中文类型")}</button>
                     {changedCount > 0 ? (
-                      <span className="hint">{changedCount} 条已修改/自定义</span>
+                      <span className="hint">{changedCount}{tr(" 条已修改/自定义")}</span>
                     ) : null}
                   </div>
                 </article>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { tr } from './i18n';
 import { apiGet, apiPost, imageUrl, useFetch } from './api';
 import { ErrorBox, Loading, Poster, RatingPair, StatePill, episodeCode, formatSize } from './components';
 import { CastPanel, DirectoryTreeModal, NfoModal, ProductionInfoPanel, ThemeRow } from './DetailShared';
@@ -15,8 +16,8 @@ function seasonKey(season: number | null): string {
 }
 
 function seasonLabel(season: number | null): string {
-  if (season == null) return '未知季';
-  return season === 0 ? '特别篇' : '第 ' + season + ' 季';
+  if (season == null) return tr("未知季");
+  return season === 0 ? tr("特别篇") : tr("第 ") + season + tr(" 季");
 }
 
 function SeasonPoster({ path, title, version }: { path?: string | null; title: string; version?: number }) {
@@ -26,12 +27,12 @@ function SeasonPoster({ path, title, version }: { path?: string | null; title: s
   }, [path, version]);
   if (!path || failed) {
     return (
-      <div className="poster season-poster-empty" aria-label="暂无季海报">
-        <span>暂无季海报</span>
+      <div className="poster season-poster-empty" aria-label={tr("暂无季海报")}>
+        <span>{tr("暂无季海报")}</span>
       </div>
     );
   }
-  return <img className="poster" src={imageUrl(path, 320) + (version ? '&v=' + version : '')} alt={title + ' 海报'} loading="lazy" onError={() => setFailed(true)} />;
+  return <img className="poster" src={imageUrl(path, 320) + (version ? '&v=' + version : '')} alt={title + tr(" 海报")} loading="lazy" onError={() => setFailed(true)} />;
 }
 
 function EpisodeImage({ path, title, code, version }: { path?: string | null; title: string; code: string; version?: number }) {
@@ -43,7 +44,7 @@ function EpisodeImage({ path, title, code, version }: { path?: string | null; ti
     return (
       <div className="detail-episode-still detail-episode-still-empty">
         <span>{code}</span>
-        <span>暂无剧照</span>
+        <span>{tr("暂无剧照")}</span>
       </div>
     );
   }
@@ -183,9 +184,9 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
   async function fixSeasonDir(): Promise<void> {
     if (normalizingSeason || !selectedMeta || !desiredSeasonDir) return;
     const fromDir = selectedMeta.dir || '';
-    if (!window.confirm('将把季目录「' + fromDir + '」规范为「' + desiredSeasonDir + '」并刷新索引，是否继续？')) return;
+    if (!window.confirm(tr("将把季目录「") + fromDir + tr("」规范为「") + desiredSeasonDir + tr("」并刷新索引，是否继续？"))) return;
     setNormalizingSeason(true);
-    setPageNotice('正在规范季目录...');
+    setPageNotice(tr("正在规范季目录..."));
     try {
       const r = await apiPost<{
         ok: boolean;
@@ -195,15 +196,15 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
       const changes = r.changes || [];
       const skipped = r.skipped || [];
       if (changes.length > 0) {
-        setPageNotice('已规范季目录：' + changes.map((c) => (c.from || '') + ' → ' + (c.to || '')).join('、'));
+        setPageNotice(tr("已规范季目录：") + changes.map((c) => (c.from || '') + ' → ' + (c.to || '')).join('、'));
       } else if (skipped.length > 0) {
-        setPageNotice('未能规范季目录：' + skipped.map((s) => s.reason || '未知原因').join('；'));
+        setPageNotice(tr("未能规范季目录：") + skipped.map((s) => s.reason || tr("未知原因")).join('；'));
       } else {
-        setPageNotice('季目录已规范');
+        setPageNotice(tr("季目录已规范"));
       }
       reload();
     } catch (err) {
-      setPageNotice('规范季目录失败：' + (err instanceof Error ? err.message : String(err)));
+      setPageNotice(tr("规范季目录失败：") + (err instanceof Error ? err.message : String(err)));
     } finally {
       setNormalizingSeason(false);
     }
@@ -229,13 +230,13 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
   return (
     <div className="page detail-page detail-page-tv">
       <div className="detail-nav">
-        <a className="link" href={backHref}>← 返回电视剧</a>
+        <a className="link" href={backHref}>{tr("← 返回电视剧")}</a>
         {authed ? (
           <div className="detail-admin-actions">
-            <button type="button" className="btn small" onClick={() => setRescrapeOpen(true)} title="搜索并选择 TMDB 目标，按需更新元数据与图片">重选刮削</button>
-            <button type="button" className="btn small" onClick={() => setImageDialog({ kind: 'poster', title: '封面 · ' + it.title })} title="从 TMDB 或目录内图片中选择封面">选择封面</button>
-            <button type="button" className="btn small" onClick={() => setImageDialog({ kind: 'fanart', title: '同人画 · ' + it.title })} title="从 TMDB 或目录内图片中选择同人画">选择同人画</button>
-            <button type="button" className="btn small danger-outline" onClick={() => setDeleteOpen(true)} title="永久删除该电视剧目录及所有数据库关联信息">删除电视剧</button>
+            <button type="button" className="btn small" onClick={() => setRescrapeOpen(true)} title={tr("搜索并选择 TMDB 目标，按需更新元数据与图片")}>{tr("重选刮削")}</button>
+            <button type="button" className="btn small" onClick={() => setImageDialog({ kind: 'poster', title: tr("封面 · ") + it.title })} title={tr("从 TMDB 或目录内图片中选择封面")}>{tr("选择封面")}</button>
+            <button type="button" className="btn small" onClick={() => setImageDialog({ kind: 'fanart', title: tr("同人画 · ") + it.title })} title={tr("从 TMDB 或目录内图片中选择同人画")}>{tr("选择同人画")}</button>
+            <button type="button" className="btn small danger-outline" onClick={() => setDeleteOpen(true)} title={tr("永久删除该电视剧目录及所有数据库关联信息")}>{tr("删除电视剧")}</button>
           </div>
         ) : null}
       </div>
@@ -243,7 +244,7 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
       {pageNotice ? (
         <div className="notice-box">
           <span>{pageNotice}</span>
-          <button type="button" className="btn ghost small" onClick={() => setPageNotice('')}>关闭</button>
+          <button type="button" className="btn ghost small" onClick={() => setPageNotice('')}>{tr("关闭")}</button>
         </div>
       ) : null}
 
@@ -253,18 +254,18 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
           <Poster path={it.poster_path} title={it.title} className="detail-poster" version={imgVer} width={400} />
           <div className="detail-info">
             <div className="detail-type">
-              <span className="chip">电视剧</span>
+              <span className="chip">{tr("电视剧")}</span>
               <StatePill state={it.state} />
-              {missingSeasonCount > 0 ? <span className="pill warn">缺失 {missingSeasonCount} 季</span> : null}
-              {it.watched ? <span className="pill ok">已看</span> : null}
+              {missingSeasonCount > 0 ? <span className="pill warn">{tr("缺失 ")}{missingSeasonCount}{tr(" 季")}</span> : null}
+              {it.watched ? <span className="pill ok">{tr("已看")}</span> : null}
             </div>
             <h1>{it.title}</h1>
             {it.original_title && it.original_title !== it.title ? <div className="detail-original">{it.original_title}</div> : null}
             <div className="detail-meta">
               {it.year ? <span>{it.year}</span> : null}
               <RatingPair item={it} withLogos />
-              {it.runtime ? <span>{it.runtime} 分钟/集</span> : null}
-              {it.mpaa ? <span className="content-rating" title="元数据分级（TV 内容评级）">评级 {it.mpaa}</span> : null}
+              {it.runtime ? <span>{it.runtime}{tr(" 分钟/集")}</span> : null}
+              {it.mpaa ? <span className="content-rating" title={tr("元数据分级（TV 内容评级）")}>{tr("评级 ")}{it.mpaa}</span> : null}
               {it.premiered ? <span>{it.premiered}</span> : null}
               {it.status ? <span>{it.status}</span> : null}
             </div>
@@ -285,7 +286,7 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
                   href={'https://www.themoviedb.org/tv/' + encodeURIComponent(it.tmdb_id.trim())}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="在 TMDB 打开详情页"
+                  title={tr("在 TMDB 打开详情页")}
                 >
                   TMDB {it.tmdb_id}
                 </a>
@@ -295,7 +296,7 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
                   href={'https://www.imdb.com/title/' + encodeURIComponent(/^tt/i.test(it.imdb_id.trim()) ? it.imdb_id.trim() : 'tt' + it.imdb_id.trim()) + '/'}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="在 IMDb 打开详情页"
+                  title={tr("在 IMDb 打开详情页")}
                 >
                   IMDb {it.imdb_id}
                 </a>
@@ -305,14 +306,13 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
                   href={'https://thetvdb.com/dereferrer/series/' + encodeURIComponent(it.tvdb_id.trim())}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="在 TVDB 打开详情页"
+                  title={tr("在 TVDB 打开详情页")}
                 >
                   TVDB {it.tvdb_id}
                 </a>
               ) : null}
               <span>
-                {it.season_count || 0} 季 · {it.episode_count || 0} 集
-                {it.episode_pending ? ' · 集待整理 ' + it.episode_pending : ''}
+                {it.season_count || 0}{tr(" 季 · ")}{it.episode_count || 0}{tr("集")}{it.episode_pending ? tr(" · 集待整理 ") + it.episode_pending : ''}
               </span>
             </div>
           </div>
@@ -322,22 +322,22 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
 
       {warnings.length > 0 ? (
         <div className="warn-box">
-          <strong>提示：</strong>
+          <strong>{tr("提示：")}</strong>
           {warnings.join('；')}
         </div>
       ) : null}
 
       <div className="detail-grid">
         <section className="panel">
-          <div className="panel-head"><h2>电视剧文件</h2></div>
+          <div className="panel-head"><h2>{tr("电视剧文件")}</h2></div>
           <dl className="kv">
             {it.folder_path ? (
               <>
-                <dt>目录</dt>
+                <dt>{tr("目录")}</dt>
                 <dd className="kv-action">
                   <code>{it.folder_path}</code>
                   {authed ? (
-                    <button type="button" className="btn small" onClick={() => setTreeOpen(true)} aria-label="查看目录文件树" title="查看目录文件树">详情</button>
+                    <button type="button" className="btn small" onClick={() => setTreeOpen(true)} aria-label={tr("查看目录文件树")} title={tr("查看目录文件树")}>{tr("详情")}</button>
                   ) : null}
                 </dd>
               </>
@@ -348,7 +348,7 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
                 <dd className="kv-action">
                   <code>{it.nfo_path}</code>
                   {authed ? (
-                    <button type="button" className="btn small" onClick={() => setNfoOpen(true)} aria-label="查看 NFO 文件内容" title="查看 NFO 文件内容">详情</button>
+                    <button type="button" className="btn small" onClick={() => setNfoOpen(true)} aria-label={tr("查看 NFO 文件内容")} title={tr("查看 NFO 文件内容")}>{tr("详情")}</button>
                   ) : null}
                 </dd>
               </>
@@ -370,39 +370,39 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
 
       <section className="panel">
         <div className="panel-head">
-          <h2>季与分集</h2>
+          <h2>{tr("季与分集")}</h2>
           {expectedSeasons.length > 0 ? (
-            <span className="hint">TMDB 共 {expectedSeasons.length} 季 · 本地 {presentSeasonCount} 季</span>
+            <span className="hint">{tr("TMDB 共 ")}{expectedSeasons.length}{tr(" 季 · 本地 ")}{presentSeasonCount}{tr(" 季")}</span>
           ) : null}
           <div className="season-head-tags">
-            {missingSeasonCount > 0 ? <span className="pill warn">缺失 {missingSeasonCount} 季</span> : null}
-            {it.episode_pending ? <span className="pill warn">集待整理 {it.episode_pending}</span> : null}
+            {missingSeasonCount > 0 ? <span className="pill warn">{tr("缺失 ")}{missingSeasonCount}{tr(" 季")}</span> : null}
+            {it.episode_pending ? <span className="pill warn">{tr("集待整理 ")}{it.episode_pending}</span> : null}
           </div>
         </div>
         {seasonCards.length === 0 ? (
-          <div className="hint">没有可显示的分集。</div>
+          <div className="hint">{tr("没有可显示的分集。")}</div>
         ) : (
           <>
             <div className="season-grid">
               {seasonCards.map((card) => {
                 const { season, eps, missing } = card;
                 if (missing) {
-                  const bits = ['缺失'];
+                  const bits = [tr("缺失")];
                   if (missing.air_date) bits.push(missing.air_date.slice(0, 4));
-                  if (missing.episode_count != null) bits.push('共 ' + missing.episode_count + ' 集');
+                  if (missing.episode_count != null) bits.push(tr("共 ") + missing.episode_count + tr(" 集"));
                   return (
                     <div className="season-item" key={'missing-' + season}>
                       <div
                         className="season-card season-card-missing"
-                        aria-label={seasonLabel(season) + ' 缺失'}
-                        title={seasonLabel(season) + ' 缺失' + (missing.name ? ' · ' + missing.name : '')}
+                        aria-label={seasonLabel(season) + tr(" 缺失")}
+                        title={seasonLabel(season) + tr(" 缺失") + (missing.name ? ' · ' + missing.name : '')}
                       >
-                        <div className="poster season-poster-empty season-poster-missing" aria-label="缺失季海报">
-                          <span>缺失季</span>
+                        <div className="poster season-poster-empty season-poster-missing" aria-label={tr("缺失季海报")}>
+                          <span>{tr("缺失季")}</span>
                         </div>
                         <span className="season-card-title">{seasonLabel(season)}</span>
                         <span className="season-card-sub">{bits.join(' · ')}</span>
-                        <span className="collection-part-badge missing season-missing-badge">缺失</span>
+                        <span className="collection-part-badge missing season-missing-badge">{tr("缺失")}</span>
                       </div>
                     </div>
                   );
@@ -421,8 +421,7 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
                       <SeasonPoster path={season != null ? meta?.poster_path : null} title={seasonLabel(season)} version={imgVer} />
                       <span className="season-card-title">{seasonLabel(season)}</span>
                       <span className="season-card-sub">
-                        {eps.length} 集
-                        {season != null && meta && meta.dir !== 'Season ' + season ? ' · 目录不规范' : ''}
+                        {eps.length}{tr("集")}{season != null && meta && meta.dir !== 'Season ' + season ? tr(" · 目录不规范") : ''}
                       </span>
                     </button>
                     {authed && season != null ? (
@@ -433,13 +432,11 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
                           setImageDialog({
                             kind: 'season_poster',
                             season: Number(season),
-                            title: (season === 0 ? '特别篇' : seasonLabel(season)) + '海报 · ' + it.title,
+                            title: (season === 0 ? tr("特别篇") : seasonLabel(season)) + tr("海报 · ") + it.title,
                           })
                         }
-                        title="从 TMDB 或目录内图片中选择季海报"
-                      >
-                        换季海报
-                      </button>
+                        title={tr("从 TMDB 或目录内图片中选择季海报")}
+                      >{tr("换季海报")}</button>
                     ) : null}
                   </div>
                 );
@@ -448,35 +445,35 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
             {selected && selected[1].length > 0 ? (
               <div className="episode-panel">
                 <div className="episode-panel-head">
-                  <h3>{seasonLabel(selected[0])} · 分集</h3>
-                  <span className="hint">{selected[1].length} 集</span>
-                  <button className="btn ghost" type="button" onClick={() => setSelectedSeason(null)}>收起</button>
+                  <h3>{seasonLabel(selected[0])}{tr(" · 分集")}</h3>
+                  <span className="hint">{selected[1].length}{tr(" 集")}</span>
+                  <button className="btn ghost" type="button" onClick={() => setSelectedSeason(null)}>{tr("收起")}</button>
                 </div>
                 {authed && selectedMeta ? (
                   <div className="season-info-block">
                     <div className="season-meta">
                       <div className="season-meta-dir">
-                        <span className="hint">季目录 </span>
+                        <span className="hint">{tr("季目录 ")}</span>
                         <code>{(it.folder_path ? it.folder_path.replace(/[\\/]+$/, '') + '/' : '') + selectedMeta.dir}</code>
                         {seasonDirNonStandard ? (
                           <>
-                            <span className="pill warn season-dir-warn">命名不规范</span>
+                            <span className="pill warn season-dir-warn">{tr("命名不规范")}</span>
                             <button
                               type="button"
                               className="btn small season-dir-fix"
                               onClick={() => void fixSeasonDir()}
                               disabled={normalizingSeason}
-                              title={'重命名为 ' + desiredSeasonDir}
+                              title={tr("重命名为 ") + desiredSeasonDir}
                             >
-                              {normalizingSeason ? '规范中...' : '规范为 ' + desiredSeasonDir}
+                              {normalizingSeason ? tr("规范中...") : tr("规范为 ") + desiredSeasonDir}
                             </button>
                           </>
                         ) : null}
                       </div>
                       <div className="season-meta-stats">
-                        <span>文件 {selectedMeta.file_count ?? 0} 个</span>
-                        <span>视频 {selectedMeta.episodes} 集 / {formatSize(selectedMeta.video_size)}</span>
-                        <span>目录共 {formatSize(selectedMeta.total_size)}</span>
+                        <span>{tr("文件 ")}{selectedMeta.file_count ?? 0}{tr(" 个")}</span>
+                        <span>{tr("视频 ")}{selectedMeta.episodes}{tr(" 集 / ")}{formatSize(selectedMeta.video_size)}</span>
+                        <span>{tr("目录共 ")}{formatSize(selectedMeta.total_size)}</span>
                         <span className="season-meta-actions">
                           {selectedMeta.files && selectedMeta.files.length > 0 ? (
                             <button
@@ -487,21 +484,17 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
                                 const base = (it.folder_path || '').replace(/[\\/]+$/, '');
                                 setSeasonTree({ dir, folderPath: dir ? base + '/' + dir : base });
                               }}
-                              aria-label="查看季目录文件树"
-                              title="查看季目录文件树"
-                            >
-                              文件详情
-                            </button>
+                              aria-label={tr("查看季目录文件树")}
+                              title={tr("查看季目录文件树")}
+                            >{tr("文件详情")}</button>
                           ) : null}
                           <button
                             type="button"
                             className="btn small danger-outline season-delete-btn"
                             onClick={() => setDeleteSeasonOpen(true)}
-                            aria-label="删除当前季"
-                            title="删除当前季目录及其全部文件与数据信息"
-                          >
-                            删除当前季
-                          </button>
+                            aria-label={tr("删除当前季")}
+                            title={tr("删除当前季目录及其全部文件与数据信息")}
+                          >{tr("删除当前季")}</button>
                         </span>
                       </div>
                     </div>
@@ -515,11 +508,11 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
                     const epVideo = mi ? videoCodecInfo(mi.video_codec) : null;
                     const epAudio = mi ? audioCodecInfo(mi.audio_codec) : null;
                     const epChannelsRaw = mi ? channelLayout(mi.channels) : null;
-                    const epChannels = epChannelsRaw ? (epChannelsRaw.endsWith('声道') ? epChannelsRaw : epChannelsRaw + ' 声道') : null;
+                    const epChannels = epChannelsRaw ? (epChannelsRaw.endsWith(tr("声道")) ? epChannelsRaw : epChannelsRaw + tr(" 声道")) : null;
                     return (
                     <div className="detail-episode-row" key={e.id}>
                       <div className="episode-thumb-wrap">
-                        <EpisodeImage path={e.image_path} title={e.title || '未命名'} code={episodeCode(e.season, e.episode)} version={imgVer} />
+                        <EpisodeImage path={e.image_path} title={e.title || tr("未命名")} code={episodeCode(e.season, e.episode)} version={imgVer} />
                         {authed ? (
                           <button
                             type="button"
@@ -528,47 +521,41 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
                               setImageDialog({
                                 kind: 'episode_image',
                                 episodeId: e.id,
-                                title: episodeCode(e.season, e.episode) + ' 缩略图 · ' + it.title,
+                                title: episodeCode(e.season, e.episode) + tr(" 缩略图 · ") + it.title,
                               })
                             }
-                            title="从 TMDB 或季目录内图片中选择分集缩略图"
-                          >
-                            换缩略图
-                          </button>
+                            title={tr("从 TMDB 或季目录内图片中选择分集缩略图")}
+                          >{tr("换缩略图")}</button>
                         ) : null}
                       </div>
                       <div className="detail-episode-main">
                         <div className="detail-episode-title">
                           <span className="detail-episode-code">{episodeCode(e.season, e.episode)}</span>
-                          <span>{e.title || '未命名'}</span>
-                          {e.state === 'pending' ? <span className="pill warn">待整理</span> : null}
-                          {e.watched ? <span className="pill ok">已看</span> : null}
+                          <span>{e.title || tr("未命名")}</span>
+                          {e.state === 'pending' ? <span className="pill warn">{tr("待整理")}</span> : null}
+                          {e.watched ? <span className="pill ok">{tr("已看")}</span> : null}
                           {authed ? (
                             <span className="detail-episode-actions">
                               <button
                                 type="button"
                                 className="btn small"
                                 onClick={() => setPlayerEpisode(e)}
-                                title="在线播放本集"
-                              >
-                                播放
-                              </button>
+                                title={tr("在线播放本集")}
+                              >{tr("播放")}</button>
                               <button
                                 type="button"
                                 className="btn small detail-episode-rescrape"
                                 onClick={() => setRescrapeEpisode(e)}
-                                title="从当前电视剧的 TMDB 单集中选择一个单集，重新刮削该单集 NFO 与缩略图"
-                              >
-                                削刮单集
-                              </button>
+                                title={tr("从当前电视剧的 TMDB 单集中选择一个单集，重新刮削该单集 NFO 与缩略图")}
+                              >{tr("削刮单集")}</button>
                             </span>
                           ) : null}
                         </div>
                         {e.original_title && e.original_title !== e.title ? <div className="detail-episode-original">{e.original_title}</div> : null}
-                        <div className="detail-episode-overview">{e.overview || '暂无剧情介绍。'}</div>
+                        <div className="detail-episode-overview">{e.overview || tr("暂无剧情介绍。")}</div>
                         <div className="detail-episode-meta">
                           {e.air_date ? <span>{e.air_date}</span> : null}
-                          {e.runtime ? <span>{e.runtime} 分钟</span> : null}
+                          {e.runtime ? <span>{e.runtime}{tr(" 分钟")}</span> : null}
                           <RatingPair item={e} compact />
                           {epResolution ? <span>{epResolution}</span> : null}
                           {epAspect ? <span>{epAspect}</span> : null}
@@ -583,7 +570,7 @@ export function TvDetailPage({ id, refreshKey, authed, from }: { id: string; ref
                 </div>
               </div>
             ) : (
-              <div className="hint season-tip">点击季海报查看该季分集海报、名称与剧情介绍。</div>
+              <div className="hint season-tip">{tr("点击季海报查看该季分集海报、名称与剧情介绍。")}</div>
             )}
           </>
         )}

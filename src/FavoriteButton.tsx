@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { tr } from './i18n';
 import { apiGet, apiPost } from './api';
 
 export function FavoriteButton({
@@ -57,7 +58,7 @@ export function FavoriteButton({
     }
   }
 
-  const label = favorite ? '取消喜欢' : '标记为喜欢';
+  const label = favorite ? tr("取消喜欢") : tr("标记为喜欢");
   return (
     <div className="detail-favorite-wrap">
       {error ? <span className="detail-favorite-error">{error}</span> : null}
@@ -71,7 +72,7 @@ export function FavoriteButton({
         aria-pressed={favorite}
       >
         <span className="favorite-heart" aria-hidden="true">{favorite ? '♥' : '♡'}</span>
-        <span>{busy ? '保存中...' : favorite ? '已喜欢' : '喜欢'}</span>
+        <span>{busy ? tr("保存中...") : favorite ? tr("已喜欢") : tr("喜欢")}</span>
       </button>
     </div>
   );

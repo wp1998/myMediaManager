@@ -18,6 +18,8 @@
         try {
           var t = localStorage.getItem('mm_theme');
           if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+          var l = localStorage.getItem('mm_locale');
+          if (l === 'zh-CN' || l === 'zh-TW' || l === 'en') document.documentElement.setAttribute('lang', l);
         } catch (e) {}
       })();
     </script>

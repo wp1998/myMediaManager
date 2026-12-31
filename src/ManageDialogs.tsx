@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { tr } from './i18n';
 import type { FormEvent } from 'react';
 import { ApiError, apiGet, apiPost, apiUpload, imageUrl, useFetch, videoUrl } from './api';
 import { EmptyState, ErrorBox, Loading, episodeCode, formatRating, formatSize } from './components';
@@ -60,7 +61,7 @@ function Modal({
             <h2>{title}</h2>
             {subtitle ? <div className="modal-sub">{subtitle}</div> : null}
           </div>
-          <button className="btn ghost modal-close" onClick={onClose} aria-label="关闭" disabled={closeDisabled}>✕</button>
+          <button className="btn ghost modal-close" onClick={onClose} aria-label={tr("关闭")} disabled={closeDisabled}>✕</button>
         </div>
         <div className={'modal-body' + (bodyClass ? ' ' + bodyClass : '')}>{children}</div>
       </div>
@@ -71,7 +72,7 @@ function Modal({
 export function VideoPlayerDialog({ id, episodeId, title, onClose }: { id: string; episodeId?: string; title: string; onClose: () => void }) {
   const [error, setError] = useState('');
   return (
-    <Modal title={'在线播放 · ' + title} onClose={onClose} wide bodyClass="video-modal-body">
+    <Modal title={tr("在线播放 · ") + title} onClose={onClose} wide bodyClass="video-modal-body">
       <div className="video-player-wrap">
         <video
           className="video-player"
@@ -80,15 +81,13 @@ export function VideoPlayerDialog({ id, episodeId, title, onClose }: { id: strin
           playsInline
           preload="metadata"
           src={videoUrl(id, episodeId)}
-          onError={() => setError('视频无法播放：文件可能不存在，或浏览器不支持该视频/音频编码。')}
-        >
-          当前浏览器不支持 HTML5 视频播放。
-        </video>
+          onError={() => setError(tr("视频无法播放：文件可能不存在，或浏览器不支持该视频/音频编码。"))}
+        >{tr("当前浏览器不支持 HTML5 视频播放。")}</video>
       </div>
       {error ? (
         <div className="error-text">{error}</div>
       ) : (
-        <div className="hint video-player-hint">在线播放仅对登录用户开放；AC3 / DTS 等浏览器不支持的音频会自动转为 AAC 播放，视频编码不兼容时可能无法播放。</div>
+        <div className="hint video-player-hint">{tr("在线播放仅对登录用户开放；AC3 / DTS 等浏览器不支持的音频会自动转为 AAC 播放，视频编码不兼容时可能无法播放。")}</div>
       )}
     </Modal>
   );
@@ -163,7 +162,7 @@ export function RenameDialog({
     const title = (item.title || '').trim();
     const year = item.year || null;
     if (!title || !year) {
-      setError('缺少片名或年份，无法自动填充，请手动输入。');
+      setError(tr("缺少片名或年份，无法自动填充，请手动输入。"));
       return;
     }
     const base = title + ' (' + year + ')';
@@ -176,7 +175,7 @@ export function RenameDialog({
     const suggested = data.suggestedNames || {};
     const keys = Object.keys(suggested);
     if (keys.length === 0) {
-      setError(data.suggestionError || '无法自动生成电影视频规范文件名，请手动填写。');
+      setError(data.suggestionError || tr("无法自动生成电影视频规范文件名，请手动填写。"));
       return;
     }
     let changed = false;
@@ -186,7 +185,7 @@ export function RenameDialog({
     const dirWillChange = !!(data.canRenameDir && data.rootDirName !== undefined && nextDir !== data.rootDirName);
     setNames((prev) => ({ ...prev, ...suggested }));
     if (!changed && !dirWillChange) {
-      setError(data.suggestionError || '当前名称已符合规范，无需修改。');
+      setError(data.suggestionError || tr("当前名称已符合规范，无需修改。"));
     } else {
       setError('');
     }
@@ -198,19 +197,19 @@ export function RenameDialog({
     for (const en of changedEntries) {
       const v = names[en.rel] ?? en.name;
       if (v.trim() === '' || /[\\/]/.test(v)) {
-        setError('新名称不能为空，且不能包含路径分隔符：' + en.name);
+        setError(tr("新名称不能为空，且不能包含路径分隔符：") + en.name);
         return;
       }
     }
     if (dirChanged && (dirName.trim() === '' || /[\\/]/.test(dirName))) {
-      setError('目录名不能为空，且不能包含路径分隔符');
+      setError(tr("目录名不能为空，且不能包含路径分隔符"));
       return;
     }
     if (deletes.size > 0) {
       const ok = window.confirm(
-        '将永久删除以下 ' + deletes.size + ' 个白名单之外的文件（不可恢复，操作会记录到系统日志）：\n' +
+        tr("将永久删除以下 ") + deletes.size + tr(" 个白名单之外的文件（不可恢复，操作会记录到系统日志）：\n") +
           Array.from(deletes).join('\n') +
-          '\n\n确认继续？',
+          tr("\n\n确认继续？"),
       );
       if (!ok) return;
     }
@@ -227,12 +226,12 @@ export function RenameDialog({
       const count = (r.renamed || []).length;
       const deletedCount = (r.deleted || []).length;
       const parts: string[] = [];
-      if (count > 0) parts.push('已重命名 ' + count + ' 项');
-      if (deletedCount > 0) parts.push('已删除 ' + deletedCount + ' 个白名单外文件');
-      if (r.nfoRebuild?.ok) parts.push('已自动重建 NFO');
-      else if (r.nfoRebuild && r.nfoRebuild.ok === false) parts.push('自动重建 NFO 失败：' + (r.nfoRebuild.error || '未知错误'));
-      if (parts.length === 0) parts.push('操作已完成');
-      onDone(parts.join('，') + (r.sourcePath ? '，当前路径：' + r.sourcePath : ''));
+      if (count > 0) parts.push(tr("已重命名 ") + count + tr(" 项"));
+      if (deletedCount > 0) parts.push(tr("已删除 ") + deletedCount + tr(" 个白名单外文件"));
+      if (r.nfoRebuild?.ok) parts.push(tr("已自动重建 NFO"));
+      else if (r.nfoRebuild && r.nfoRebuild.ok === false) parts.push(tr("自动重建 NFO 失败：") + (r.nfoRebuild.error || tr("未知错误")));
+      if (parts.length === 0) parts.push(tr("操作已完成"));
+      onDone(parts.join('，') + (r.sourcePath ? tr("，当前路径：") + r.sourcePath : ''));
     } catch (err) {
       setError(msg(err));
     } finally {
@@ -241,31 +240,31 @@ export function RenameDialog({
   }
 
   return (
-    <Modal title="重命名目录与文件" subtitle={item.source_path} onClose={onClose} wide>
+    <Modal title={tr("重命名目录与文件")} subtitle={item.source_path} onClose={onClose} wide>
       {inspect.error && !data ? <ErrorBox message={inspect.error} onRetry={inspect.reload} /> : null}
-      {inspect.loading && !data ? <Loading text="读取目录内容..." /> : null}
+      {inspect.loading && !data ? <Loading text={tr("读取目录内容...")} /> : null}
       {data ? (
         <form className="manage-form" onSubmit={submit}>
           {data.truncated ? (
-            <div className="warn-box">目录条目较多，仅列出前 {entries.length} 项；仍可重命名目录本身或已列出的条目。</div>
+            <div className="warn-box">{tr("目录条目较多，仅列出前 ")}{entries.length}{tr(" 项；仍可重命名目录本身或已列出的条目。")}</div>
           ) : null}
           <div className="rename-section">
             <div className="rename-section-head">
               <div>
-                <strong>目录</strong>
+                <strong>{tr("目录")}</strong>
                 <span className="hint">
-                  {' '}· {data.rootKind === 'movie' ? '电影库' : '电视剧库'} · {data.totals?.files || 0} 个文件 · {formatSize(data.totals?.size)}
+                  {' '}· {data.rootKind === 'movie' ? tr("电影库") : tr("电视剧库")} · {data.totals?.files || 0}{tr(" 个文件 · ")}{formatSize(data.totals?.size)}
                 </span>
               </div>
               {data.canRenameDir && (item.guessed_type === 'movie' || item.guessed_type === 'tv') ? (
                 <button type="button" className="btn small" onClick={applySuggestion} disabled={busy}>
-                  {item.guessed_type === 'movie' ? '按规范填充建议' : '按「剧名 (年份)」填充'}
+                  {item.guessed_type === 'movie' ? tr("按规范填充建议") : tr("按「剧名 (年份)」填充")}
                 </button>
               ) : null}
             </div>
             {data.canRenameDir ? (
               <label className="rename-root-row">
-                <span className="field-label">目录名</span>
+                <span className="field-label">{tr("目录名")}</span>
                 <input
                   className="input"
                   value={dirName}
@@ -275,9 +274,9 @@ export function RenameDialog({
                 />
               </label>
             ) : (
-              <div className="hint">待整理项是文件，不能重命名所在目录「{data.rootDirName}」。</div>
+              <div className="hint">{tr("待整理项是文件，不能重命名所在目录「")}{data.rootDirName}」。</div>
             )}
-            {dirChanged ? <div className="hint">原目录名：{data.rootDirName}</div> : null}
+            {dirChanged ? <div className="hint">{tr("原目录名：")}{data.rootDirName}</div> : null}
           </div>
 
           {groups.length > 0 ? (
@@ -285,7 +284,7 @@ export function RenameDialog({
               {groups.map(([parent, list]) => (
                 <div className="rename-group" key={parent || '__root__'}>
                   <div className="rename-group-head">
-                    {parent === '' ? (data.targetKind === 'file' ? '同目录文件' : '目录内文件 / 子目录') : parent + '/'}
+                    {parent === '' ? (data.targetKind === 'file' ? tr("同目录文件") : tr("目录内文件 / 子目录")) : parent + '/'}
                   </div>
                   {list.map((en) => {
                     const val = names[en.rel] ?? en.name;
@@ -294,7 +293,7 @@ export function RenameDialog({
                     const canDelete = en.kind === 'file' && !!en.deletable;
                     return (
                       <div className={'rename-row' + (changed ? ' changed' : '') + (markedDelete ? ' deleting' : '')} key={en.rel}>
-                        <span className="rename-kind-icon" title={en.kind === 'dir' ? '目录' : en.kind === 'file' ? '文件' : '其他'}>
+                        <span className="rename-kind-icon" title={en.kind === 'dir' ? tr("目录") : en.kind === 'file' ? tr("文件") : tr("其他")}>
                           {en.kind === 'dir' ? <FolderTypeIcon open={false} /> : <FileTypeIcon name={en.name} />}
                         </span>
                         <div className="rename-field">
@@ -304,15 +303,15 @@ export function RenameDialog({
                             onChange={(e) => setNames((prev) => ({ ...prev, [en.rel]: e.target.value }))}
                             disabled={busy || !en.editable || markedDelete}
                             spellCheck={false}
-                            aria-label={'重命名 ' + en.rel}
+                            aria-label={tr("重命名 ") + en.rel}
                           />
                           {markedDelete ? (
-                            <div className="rename-origin danger-text">白名单之外的文件，将被永久删除（不可恢复）</div>
+                            <div className="rename-origin danger-text">{tr("白名单之外的文件，将被永久删除（不可恢复）")}</div>
                           ) : changed ? (
-                            <div className="rename-origin">原名：{en.rel}</div>
+                            <div className="rename-origin">{tr("原名：")}{en.rel}</div>
                           ) : null}
                         </div>
-                        <span className="rename-meta">{en.kind === 'file' ? formatSize(en.size) : en.kind === 'dir' ? '子目录' : ''}</span>
+                        <span className="rename-meta">{en.kind === 'file' ? formatSize(en.size) : en.kind === 'dir' ? tr("子目录") : ''}</span>
                         <div className="rename-actions">
                           {changed ? (
                             <button
@@ -320,10 +319,8 @@ export function RenameDialog({
                               className="btn ghost small"
                               disabled={busy}
                               onClick={() => setNames((prev) => ({ ...prev, [en.rel]: en.name }))}
-                              title={'还原为 ' + en.name}
-                            >
-                              还原
-                            </button>
+                              title={tr("还原为 ") + en.name}
+                            >{tr("还原")}</button>
                           ) : null}
                           {canDelete ? (
                             <button
@@ -331,9 +328,9 @@ export function RenameDialog({
                               className={'btn small ' + (markedDelete ? 'ghost' : 'danger-outline')}
                               disabled={busy}
                               onClick={() => toggleDelete(en.rel)}
-                              title={markedDelete ? '取消删除' : '删除该白名单之外的文件'}
+                              title={markedDelete ? tr("取消删除") : tr("删除该白名单之外的文件")}
                             >
-                              {markedDelete ? '取消删除' : '删除'}
+                              {markedDelete ? tr("取消删除") : tr("删除")}
                             </button>
                           ) : null}
                         </div>
@@ -344,25 +341,25 @@ export function RenameDialog({
               ))}
             </div>
           ) : (
-            <div className="hint">目录内没有可列出的文件。</div>
+            <div className="hint">{tr("目录内没有可列出的文件。")}</div>
           )}
 
           {error ? <div className="error-box"><span>{error}</span></div> : null}
           <div className="modal-foot">
             <span className="hint">
               {dirty
-                ? '共 ' + (changedEntries.length + (dirChanged ? 1 : 0) + deletes.size) + ' 项改动' +
-                  (deletes.size > 0 ? ' · 将永久删除 ' + deletes.size + ' 个白名单外文件（不可恢复）' : '')
-                : '尚未修改任何名称'}
+                ? tr("共 ") + (changedEntries.length + (dirChanged ? 1 : 0) + deletes.size) + tr(" 项改动") +
+                  (deletes.size > 0 ? tr(" · 将永久删除 ") + deletes.size + tr(" 个白名单外文件（不可恢复）") : '')
+                : tr("尚未修改任何名称")}
             </span>
             <div className="modal-buttons">
-              <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
+              <button type="button" className="btn" onClick={onClose} disabled={busy}>{tr("取消")}</button>
               <button type="submit" className="btn primary" disabled={busy || !dirty}>
                 {busy
-                  ? '处理中...'
+                  ? tr("处理中...")
                   : deletes.size > 0
-                    ? (changedEntries.length > 0 || dirChanged ? '应用重命名并删除' : '删除所选文件')
-                    : '应用重命名'}
+                    ? (changedEntries.length > 0 || dirChanged ? tr("应用重命名并删除") : tr("删除所选文件"))
+                    : tr("应用重命名")}
               </button>
             </div>
           </div>
@@ -387,8 +384,8 @@ export function ScrapeDialog({
   const groupCount = Math.max(item.tv_group_count || 0, (item.tv_group_members || []).length, 1);
   const isNewSeason = isEpisode && (item.tv_group_mode === 'new_season' || (item.tv_season_ok_count ?? 0) === 0);
   const isSeasonGroup = isEpisode && !!item.tv_group_key && (isNewSeason || groupCount > 1);
-  const episodeShowTitle = item.tv_show_title || item.show_hint || '该剧';
-  const label = isNewSeason ? '刮削新季' : isSeasonGroup ? '刮削本季' : isEpisode ? '刮削本集' : mediaType === 'tv' ? '刮削电视剧' : '刮削电影';
+  const episodeShowTitle = item.tv_show_title || item.show_hint || tr("该剧");
+  const label = isNewSeason ? tr("刮削新季") : isSeasonGroup ? tr("刮削本季") : isEpisode ? tr("刮削本集") : mediaType === 'tv' ? tr("刮削电视剧") : tr("刮削电影");
   const pathSegs = String(item.source_path || '').split(/[\\/]/).filter(Boolean);
   const initialQuery = (() => {
     if (item.guessed_type === 'episode') {
@@ -434,7 +431,7 @@ export function ScrapeDialog({
     async (q: string) => {
       const keyword = q.trim();
       if (!keyword) {
-        setError('请输入要搜索的目录名、片名或 IMDb ID');
+        setError(tr("请输入要搜索的目录名、片名或 IMDb ID"));
         return;
       }
       setSearching(true);
@@ -489,12 +486,12 @@ export function ScrapeDialog({
       });
       const info = r.tmdb;
       const tvCaseLabel = typeof r.tvCaseLabel === 'string' && r.tvCaseLabel ? '（' + r.tvCaseLabel + '）' : '';
-      const parts = ['已刮削并重命名' + tvCaseLabel + (info ? '：' + info.title + (info.year ? ' (' + info.year + ')' : '') : '')];
+      const parts = [tr("已刮削并重命名") + tvCaseLabel + (info ? '：' + info.title + (info.year ? ' (' + info.year + ')' : '') : '')];
       const nfo = r.nfoRebuild;
-      if (nfo && nfo.ok) parts.push('已写入 NFO');
-      else if (nfo && nfo.ok === false) parts.push('NFO 重建失败：' + (nfo.error || '未知错误'));
+      if (nfo && nfo.ok) parts.push(tr("已写入 NFO"));
+      else if (nfo && nfo.ok === false) parts.push(tr("NFO 重建失败：") + (nfo.error || tr("未知错误")));
       const imgs = r.images?.downloaded || [];
-      if (imgs.length > 0) parts.push('已下载图片 ' + imgs.length + ' 张');
+      if (imgs.length > 0) parts.push(tr("已下载图片 ") + imgs.length + tr(" 张"));
       onDone(parts.join('，'));
     } catch (e) {
       if (e instanceof ApiError && e.code === 'already_in_library') {
@@ -512,17 +509,13 @@ export function ScrapeDialog({
       {isSeasonGroup ? (
         <div className="hint">
           {isNewSeason
-            ? `将使用 TMDB 数据整理《${episodeShowTitle}》第 ${episodeSeason ?? '?'} 季共 ${groupCount} 集（整季待整理）；不会修改已入库的其他季与 tvshow.nfo，覆盖前自动备份。`
-            : `将使用 TMDB 数据仅整理《${episodeShowTitle}》第 ${episodeSeason ?? '?'} 季中待整理的 ${groupCount} 集（已有分集、其他季与 tvshow.nfo 保持不变），覆盖前自动备份。`}
+            ? tr("将使用 TMDB 数据整理《{0}》第 {1} 季共 {2} 集（整季待整理）；不会修改已入库的其他季与 tvshow.nfo，覆盖前自动备份。", [episodeShowTitle, episodeSeason ?? '?', groupCount])
+            : tr("将使用 TMDB 数据仅整理《{0}》第 {1} 季中待整理的 {2} 集（已有分集、其他季与 tvshow.nfo 保持不变），覆盖前自动备份。", [episodeShowTitle, episodeSeason ?? '?', groupCount])}
         </div>
       ) : isEpisode ? (
-        <div className="hint">
-          仅处理当前单集 {episodeCode(item.season, item.episode)}，不改动同季其他分集；选择目标后将按 TMDB 元数据写入 NFO、下载剧照并自动重命名（覆盖前自动备份）。
-        </div>
+        <div className="hint">{tr("仅处理当前单集")}{episodeCode(item.season, item.episode)}{tr("，不改动同季其他分集；选择目标后将按 TMDB 元数据写入 NFO、下载剧照并自动重命名（覆盖前自动备份）。")}</div>
       ) : (
-        <div className="hint">
-          根据目录名、片名或 IMDb ID（如 tt0068646）搜索 TMDB；选择目标后将按该影视元数据写入 NFO、下载海报/背景，并按命名规范自动重命名目录与视频文件（覆盖前自动备份）。
-          {mediaType === 'tv' ? ' 全新电视剧会完整刮削。' : ''}
+        <div className="hint">{tr("根据目录名、片名或 IMDb ID（如 tt0068646）搜索 TMDB；选择目标后将按该影视元数据写入 NFO、下载海报/背景，并按命名规范自动重命名目录与视频文件（覆盖前自动备份）。")}{mediaType === 'tv' ? tr(" 全新电视剧会完整刮削。") : ''}
         </div>
       )}
       <form
@@ -536,28 +529,28 @@ export function ScrapeDialog({
           className="input filter-search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="目录名 / 片名 / IMDb ID（tt...）"
-          aria-label="TMDB 搜索关键词"
+          placeholder={tr("目录名 / 片名 / IMDb ID（tt...）")}
+          aria-label={tr("TMDB 搜索关键词")}
           disabled={searching || busy}
         />
         <button className="btn primary" type="submit" disabled={searching || busy || query.trim() === ''}>
-          {searching ? '搜索中...' : '搜索'}
+          {searching ? tr("搜索中...") : tr("搜索")}
         </button>
       </form>
 
       {error ? <div className="error-box"><span>{error}</span></div> : null}
-      {searching ? <Loading text="正在查询 TMDB..." /> : null}
+      {searching ? <Loading text={tr("正在查询 TMDB...")} /> : null}
       {!searching && searched && candidates.length === 0 && !error ? (
-        <EmptyState title="没有找到匹配结果" hint="可尝试输入更准确的片名、英文原名或 IMDb ID（tt...），或调整年份后重试。" />
+        <EmptyState title={tr("没有找到匹配结果")} hint={tr("可尝试输入更准确的片名、英文原名或 IMDb ID（tt...），或调整年份后重试。")} />
       ) : null}
       {candidates.length > 0 ? (
         <div className="scrape-layout">
-          <div className="scrape-results" role="listbox" aria-label="搜索结果">
+          <div className="scrape-results" role="listbox" aria-label={tr("搜索结果")}>
             <div className="scrape-results-head">
-              <span>名称</span>
-              <span>年份</span>
+              <span>{tr("名称")}</span>
+              <span>{tr("年份")}</span>
               <span>TMDB ID</span>
-              <span>匹配度</span>
+              <span>{tr("匹配度")}</span>
             </div>
             {candidates.map((c) => (
               <button
@@ -577,7 +570,7 @@ export function ScrapeDialog({
                   <span className="scrape-result-name">
                     <span>{c.title}</span>
                     {c.in_library || (c.existing_items && c.existing_items.length > 0) ? (
-                      <span className="scrape-inlib-badge">已入库</span>
+                      <span className="scrape-inlib-badge">{tr("已入库")}</span>
                     ) : null}
                   </span>
                   {c.original_title && c.original_title !== c.title ? <small>{c.original_title}</small> : null}
@@ -601,7 +594,7 @@ export function ScrapeDialog({
                     }}
                   />
                 ) : (
-                  <div className="scrape-poster scrape-poster-empty">无海报</div>
+                  <div className="scrape-poster scrape-poster-empty">{tr("无海报")}</div>
                 )}
                 <div className="scrape-preview-body">
                   <h3>
@@ -619,26 +612,26 @@ export function ScrapeDialog({
                   </div>
                   {isExisting ? (
                     <div className="warn-box scrape-existing-box">
-                      <strong>该 TMDB 已在库中</strong>
+                      <strong>{tr("该 TMDB 已在库中")}</strong>
                       {existingItems.length > 0 ? (
                         <ul className="scrape-existing-list">
                           {existingItems.map((it) => (
                             <li key={it.id}>
-                              {(it.title || '未命名') + (it.year ? ' (' + it.year + ')' : '')}
+                              {(it.title || tr("未命名")) + (it.year ? ' (' + it.year + ')' : '')}
                               <span className="scrape-existing-path">{it.folder_path}</span>
                             </li>
                           ))}
                         </ul>
                       ) : (
-                        <div>库内已有相同 TMDB ID 的条目，请重新搜索确认详情。</div>
+                        <div>{tr("库内已有相同 TMDB ID 的条目，请重新搜索确认详情。")}</div>
                       )}
                     </div>
                   ) : null}
-                  <p className="scrape-overview">{selected.overview || '暂无简介。'}</p>
+                  <p className="scrape-overview">{selected.overview || tr("暂无简介。")}</p>
                 </div>
               </>
             ) : (
-              <div className="hint">请选择左侧搜索结果。</div>
+              <div className="hint">{tr("请选择左侧搜索结果。")}</div>
             )}
           </div>
         </div>
@@ -654,9 +647,9 @@ export function ScrapeDialog({
               onChange={(e) => setAllowExisting(e.target.checked)}
               disabled={busy}
             />
-            <span>我已知晓该影视已在库中，仍要作为单独条目刮削</span>
+            <span>{tr("我已知晓该影视已在库中，仍要作为单独条目刮削")}</span>
           </label>
-          <div className="hint">继续后不会覆盖已有目录；若目标目录同名，仍会被文件系统冲突保护阻止。</div>
+          <div className="hint">{tr("继续后不会覆盖已有目录；若目标目录同名，仍会被文件系统冲突保护阻止。")}</div>
         </div>
       ) : null}
 
@@ -667,21 +660,21 @@ export function ScrapeDialog({
               ? allowExisting
                 ? (isSeasonGroup
                     ? (isNewSeason
-                        ? '将整理《' + episodeShowTitle + '》第 ' + (episodeSeason ?? '?') + ' 季共 ' + groupCount + ' 集'
-                        : '将整理《' + episodeShowTitle + '》第 ' + (episodeSeason ?? '?') + ' 季待整理的 ' + groupCount + ' 集')
+                        ? tr("将整理《") + episodeShowTitle + tr("》第 ") + (episodeSeason ?? '?') + tr(" 季共 ") + groupCount + tr(" 集")
+                        : tr("将整理《") + episodeShowTitle + tr("》第 ") + (episodeSeason ?? '?') + tr(" 季待整理的 ") + groupCount + tr(" 集"))
                     : isEpisode
-                      ? '将刮削当前单集并重命名'
-                      : '将作为单独条目刮削并重命名：「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」')
-                : '该 TMDB 已在库中，请先勾选确认后再继续'
+                      ? tr("将刮削当前单集并重命名")
+                      : tr("将作为单独条目刮削并重命名：「") + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」')
+                : tr("该 TMDB 已在库中，请先勾选确认后再继续")
               : isSeasonGroup
-                ? '将按「' + selected.title + '」元数据整理《' + episodeShowTitle + '》第 ' + (episodeSeason ?? '?') + ' 季' + (isNewSeason ? '共 ' : '待整理的 ') + groupCount + ' 集'
+                ? tr("将按「") + selected.title + tr("」元数据整理《") + episodeShowTitle + tr("》第 ") + (episodeSeason ?? '?') + tr(" 季") + (isNewSeason ? tr("共 ") : tr("待整理的 ")) + groupCount + tr(" 集")
                 : isEpisode
-                  ? '将按「' + selected.title + '」元数据刮削并重命名当前单集'
-                  : '将按「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」元数据刮削并自动重命名'
-            : '请搜索并选择目标影视'}
+                  ? tr("将按「") + selected.title + tr("」元数据刮削并重命名当前单集")
+                  : tr("将按「") + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + tr("」元数据刮削并自动重命名")
+            : tr("请搜索并选择目标影视")}
         </span>
         <div className="modal-buttons">
-          <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>{tr("取消")}</button>
           <button
             type="button"
             className="btn primary"
@@ -689,14 +682,14 @@ export function ScrapeDialog({
             disabled={!selected || busy || searching || (needsExistingConfirm && !allowExisting)}
           >
             {busy
-              ? '正在刮削并重命名...'
+              ? tr("正在刮削并重命名...")
               : needsExistingConfirm
-                ? '仍要单独整理'
+                ? tr("仍要单独整理")
                 : isSeasonGroup
-                  ? (isNewSeason ? '刮削整季并重命名' : '刮削本季并重命名')
+                  ? (isNewSeason ? tr("刮削整季并重命名") : tr("刮削本季并重命名"))
                   : isEpisode
-                    ? '刮削本集并重命名'
-                    : '刮削并重命名'}
+                    ? tr("刮削本集并重命名")
+                    : tr("刮削并重命名")}
           </button>
         </div>
       </div>
@@ -736,18 +729,18 @@ function batchPendingMeta(item: PendingItem): { label: string; typeLabel: string
     else if (segs.length >= 4 && parseSeasonDirName(segs[segs.length - 2]) != null) query = segs[segs.length - 3];
     else if (segs.length >= 3) query = segs[segs.length - 2];
     else query = (item.title || '').trim();
-    const seasonLabel = season === 0 ? '特别篇' : '第 ' + (season ?? '?') + ' 季';
+    const seasonLabel = season === 0 ? tr("特别篇") : tr("第 ") + (season ?? '?') + tr(" 季");
     return {
-      label: (showTitle || '未命名') + (showYear ? ' (' + showYear + ')' : '') + ' · ' + seasonLabel,
-      typeLabel: '电视剧',
+      label: (showTitle || tr("未命名")) + (showYear ? ' (' + showYear + ')' : '') + ' · ' + seasonLabel,
+      typeLabel: tr("电视剧"),
       query,
       year: item.year,
     };
   }
-  const title = (item.title || segs[segs.length - 1] || '未命名').trim();
+  const title = (item.title || segs[segs.length - 1] || tr("未命名")).trim();
   return {
     label: title + (item.year ? ' (' + item.year + ')' : ''),
-    typeLabel: item.guessed_type === 'tv' ? '电视剧' : '电影',
+    typeLabel: item.guessed_type === 'tv' ? tr("电视剧") : tr("电影"),
     query: (item.title || '').trim() || segs[segs.length - 1] || '',
     year: item.year,
   };
@@ -757,13 +750,13 @@ function batchScrapeMessage(r: ManageResult): string {
   const parts: string[] = [];
   const tvCaseLabel = typeof r.tvCaseLabel === 'string' && r.tvCaseLabel ? '（' + r.tvCaseLabel + '）' : '';
   const info = r.tmdb;
-  if (info) parts.push('已刮削并重命名' + tvCaseLabel + '：' + info.title + (info.year ? ' (' + info.year + ')' : ''));
-  else parts.push('已刮削并重命名' + tvCaseLabel);
+  if (info) parts.push(tr("已刮削并重命名") + tvCaseLabel + '：' + info.title + (info.year ? ' (' + info.year + ')' : ''));
+  else parts.push(tr("已刮削并重命名") + tvCaseLabel);
   const nfo = r.nfoRebuild;
-  if (nfo && nfo.ok) parts.push('已写入 NFO');
-  else if (nfo && nfo.ok === false) parts.push('NFO 重建失败：' + (nfo.error || '未知错误'));
+  if (nfo && nfo.ok) parts.push(tr("已写入 NFO"));
+  else if (nfo && nfo.ok === false) parts.push(tr("NFO 重建失败：") + (nfo.error || tr("未知错误")));
   const imgs = r.images?.downloaded || [];
-  if (imgs.length > 0) parts.push('已下载图片 ' + imgs.length + ' 张');
+  if (imgs.length > 0) parts.push(tr("已下载图片 ") + imgs.length + tr(" 张"));
   return parts.join('，');
 }
 
@@ -869,17 +862,17 @@ export function BatchScrapeDialog({
       prev.map((e) => {
         if (targetKeys.has(e.key)) return { ...e, status: 'idle' as const, message: '' };
         const cand = selectedCandidate(e);
-        let m = '未勾选，跳过';
-        if (e.error) m = '搜索失败：' + e.error;
-        else if (!e.loading && e.candidates.length === 0) m = '未找到匹配，跳过';
-        else if (candidateInLibrary(cand)) m = 'TMDB 已在库中，跳过';
+        let m = tr("未勾选，跳过");
+        if (e.error) m = tr("搜索失败：") + e.error;
+        else if (!e.loading && e.candidates.length === 0) m = tr("未找到匹配，跳过");
+        else if (candidateInLibrary(cand)) m = tr("TMDB 已在库中，跳过");
         return { ...e, status: 'skipped' as const, message: m };
       }),
     );
     let failed = 0;
     const succeeded: PendingItem[] = [];
     for (const t of targets) {
-      patchEntry(t.key, { status: 'running', message: '正在刮削并重命名...' });
+      patchEntry(t.key, { status: 'running', message: tr("正在刮削并重命名...") });
       try {
         const r = await apiPost<ManageResult>('manage.php', {
           action: 'scrape_rename',
@@ -904,9 +897,9 @@ export function BatchScrapeDialog({
     if (phase === 'running') return;
     if (phase === 'done') {
       const c = countsRef.current;
-      const parts = ['批量刮削完成：成功 ' + c.success + ' 项'];
-      if (c.failed > 0) parts.push('失败 ' + c.failed + ' 项');
-      if (c.skipped > 0) parts.push('跳过 ' + c.skipped + ' 项');
+      const parts = [tr("批量刮削完成：成功 ") + c.success + tr(" 项")];
+      if (c.failed > 0) parts.push(tr("失败 ") + c.failed + tr(" 项"));
+      if (c.skipped > 0) parts.push(tr("跳过 ") + c.skipped + tr(" 项"));
       onDone(parts.join('，'), succeededRef.current);
       return;
     }
@@ -915,8 +908,8 @@ export function BatchScrapeDialog({
 
   return (
     <Modal
-      title={'批量刮削（' + entries.length + ' 项）'}
-      subtitle="自动匹配 TMDB 后逐个刮削并重命名；覆盖前自动备份，已在库条目跳过"
+      title={tr("批量刮削（") + entries.length + tr(" 项）")}
+      subtitle={tr("自动匹配 TMDB 后逐个刮削并重命名；覆盖前自动备份，已在库条目跳过")}
       onClose={finish}
       wide
       closeDisabled={phase === 'running'}
@@ -925,12 +918,12 @@ export function BatchScrapeDialog({
       {phase === 'review' ? (
         <div className="hint">
           {searchingAll
-            ? '正在搜索 TMDB 候选（' + loadedCount + '/' + entries.length + '）...'
-            : '已按标题/年份自动匹配 TMDB 候选（只读预览）；可逐项改选或取消勾选，确认后按顺序逐个刮削并重命名。已在库中的 TMDB 不参与批量。'}
+            ? tr("正在搜索 TMDB 候选（") + loadedCount + '/' + entries.length + '）...'
+            : tr("已按标题/年份自动匹配 TMDB 候选（只读预览）；可逐项改选或取消勾选，确认后按顺序逐个刮削并重命名。已在库中的 TMDB 不参与批量。")}
         </div>
       ) : phase === 'running' ? (
         <div className="batch-progress-wrap">
-          <div className="hint">正在批量刮削：已完成 {doneCount} / {included.length} 项；请勿关闭页面或中断操作。</div>
+          <div className="hint">{tr("正在批量刮削：已完成 ")}{doneCount} / {included.length}{tr(" 项；请勿关闭页面或中断操作。")}</div>
           <div className="batch-progress">
             <div
               className="batch-progress-inner"
@@ -940,10 +933,10 @@ export function BatchScrapeDialog({
         </div>
       ) : (
         <div className="hint">
-          {'完成：成功 ' + countsRef.current.success + ' 项' +
-            (countsRef.current.failed > 0 ? '，失败 ' + countsRef.current.failed + ' 项' : '') +
-            (countsRef.current.skipped > 0 ? '，跳过 ' + countsRef.current.skipped + ' 项' : '') +
-            '。成功项已写入 NFO/图片并重命名，备份与操作日志已记录；关闭后刷新列表。'}
+          {tr("完成：成功 ") + countsRef.current.success + tr(" 项") +
+            (countsRef.current.failed > 0 ? tr("，失败 ") + countsRef.current.failed + tr(" 项") : '') +
+            (countsRef.current.skipped > 0 ? tr("，跳过 ") + countsRef.current.skipped + tr(" 项") : '') +
+            tr("。成功项已写入 NFO/图片并重命名，备份与操作日志已记录；关闭后刷新列表。")}
         </div>
       )}
 
@@ -959,24 +952,24 @@ export function BatchScrapeDialog({
                   checked={e.include}
                   disabled={phase !== 'review' || e.loading || !!e.error || !cand || candidateInLibrary(cand)}
                   onChange={(ev) => patchEntry(e.key, { include: ev.target.checked })}
-                  aria-label={'选择刮削 ' + e.label}
+                  aria-label={tr("选择刮削 ") + e.label}
                 />
               </label>
               <div className="batch-main">
                 <div className="batch-title">
                   <span>{e.label}</span>
                   <span className="chip small">{e.typeLabel}</span>
-                  {cand?.score != null ? <span className="hint">匹配度 {cand.score}%</span> : null}
+                  {cand?.score != null ? <span className="hint">{tr("匹配度 ")}{cand.score}%</span> : null}
                 </div>
                 <div className="pending-path">{e.item.source_path}</div>
               </div>
               <div className="batch-match">
                 {e.loading ? (
-                  <span className="hint">搜索 TMDB 中...</span>
+                  <span className="hint">{tr("搜索 TMDB 中...")}</span>
                 ) : e.error ? (
-                  <span className="batch-error-text">搜索失败：{e.error}</span>
+                  <span className="batch-error-text">{tr("搜索失败：")}{e.error}</span>
                 ) : !cand ? (
-                  <span className="hint">未找到匹配（跳过）</span>
+                  <span className="hint">{tr("未找到匹配（跳过）")}</span>
                 ) : phase === 'review' ? (
                   <>
                     <select
@@ -984,24 +977,24 @@ export function BatchScrapeDialog({
                       value={e.selectedId ?? ''}
                       onChange={(ev) => chooseCandidate(e, ev.target.value)}
                       disabled={searchingAll}
-                      aria-label={'TMDB 候选 ' + e.label}
+                      aria-label={tr("TMDB 候选 ") + e.label}
                     >
                       {e.candidates.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.title}{c.year ? ' (' + c.year + ')' : ''} · TMDB {c.id}{c.score != null ? ' · ' + c.score + '%' : ''}{candidateInLibrary(c) ? ' · 已入库' : ''}
+                          {c.title}{c.year ? ' (' + c.year + ')' : ''} · TMDB {c.id}{c.score != null ? ' · ' + c.score + '%' : ''}{candidateInLibrary(c) ? tr(" · 已入库") : ''}
                         </option>
                       ))}
                     </select>
                     {candidateInLibrary(cand) ? (
-                      <span className="batch-warn-text">该 TMDB 已在库中，不参与批量（可改选其他候选）</span>
+                      <span className="batch-warn-text">{tr("该 TMDB 已在库中，不参与批量（可改选其他候选）")}</span>
                     ) : lowScore ? (
-                      <span className="batch-warn-text">匹配度较低，请确认候选是否正确</span>
+                      <span className="batch-warn-text">{tr("匹配度较低，请确认候选是否正确")}</span>
                     ) : (
-                      <span className="hint">将刮削：{cand.title}{cand.year ? ' (' + cand.year + ')' : ''} · TMDB {cand.id}</span>
+                      <span className="hint">{tr("将刮削：")}{cand.title}{cand.year ? ' (' + cand.year + ')' : ''} · TMDB {cand.id}</span>
                     )}
                   </>
                 ) : (
-                  <span className="hint">选定：{cand.title}{cand.year ? ' (' + cand.year + ')' : ''} · TMDB {cand.id}</span>
+                  <span className="hint">{tr("选定：")}{cand.title}{cand.year ? ' (' + cand.year + ')' : ''} · TMDB {cand.id}</span>
                 )}
                 {phase !== 'review' && e.status !== 'idle' ? (
                   <div className="batch-result">
@@ -1011,7 +1004,7 @@ export function BatchScrapeDialog({
                         (e.status === 'success' ? 'ok' : e.status === 'error' ? 'fail' : e.status === 'running' ? 'warn' : 'skip')
                       }
                     >
-                      {e.status === 'success' ? '成功' : e.status === 'error' ? '失败' : e.status === 'running' ? '处理中' : '跳过'}
+                      {e.status === 'success' ? tr("成功") : e.status === 'error' ? tr("失败") : e.status === 'running' ? tr("处理中") : tr("跳过")}
                     </span>
                     {e.message ? (
                       <span className={e.status === 'error' ? 'batch-error-text' : 'hint'}>{e.message}</span>
@@ -1028,37 +1021,31 @@ export function BatchScrapeDialog({
         <span className="hint">
           {phase === 'review'
             ? included.length > 0
-              ? '将批量刮削 ' + included.length + ' 项（逐个处理，失败项保留在待整理）'
+              ? tr("将批量刮削 ") + included.length + tr(" 项（逐个处理，失败项保留在待整理）")
               : searchingAll
-                ? '正在匹配候选...'
-                : '请至少勾选一项可刮削条目'
+                ? tr("正在匹配候选...")
+                : tr("请至少勾选一项可刮削条目")
             : phase === 'running'
-              ? '批量处理中...'
-              : '已处理完成'}
+              ? tr("批量处理中...")
+              : tr("已处理完成")}
         </span>
         <div className="modal-buttons">
           {phase === 'review' ? (
             <>
-              <button type="button" className="btn" onClick={onClose}>
-                取消
-              </button>
+              <button type="button" className="btn" onClick={onClose}>{tr("取消")}</button>
               <button
                 type="button"
                 className="btn primary"
                 onClick={() => void startBatch()}
                 disabled={searchingAll || included.length === 0}
               >
-                {'开始批量刮削' + (included.length > 0 ? ' (' + included.length + ')' : '')}
+                {tr("开始批量刮削") + (included.length > 0 ? ' (' + included.length + ')' : '')}
               </button>
             </>
           ) : phase === 'running' ? (
-            <button type="button" className="btn primary" disabled>
-              处理中...
-            </button>
+            <button type="button" className="btn primary" disabled>{tr("处理中...")}</button>
           ) : (
-            <button type="button" className="btn primary" onClick={finish}>
-              关闭并刷新列表
-            </button>
+            <button type="button" className="btn primary" onClick={finish}>{tr("关闭并刷新列表")}</button>
           )}
         </div>
       </div>
@@ -1131,9 +1118,9 @@ export function RebuildNfoDialog({
       const r = await apiPost<ManageResult>('manage.php', { action: 'rebuild_nfo', id: item.id, tmdbId: c.id });
       const info = r.tmdb;
       onDone(
-        '已重建 NFO' +
+        tr("已重建 NFO") +
           (info ? '：' + info.title + (info.year ? ' (' + info.year + ')' : '') : '') +
-          (r.backupPath ? '；原 NFO 已备份' : ''),
+          (r.backupPath ? tr("；原 NFO 已备份") : ''),
       );
     } catch (e) {
       setError(msg(e));
@@ -1142,20 +1129,16 @@ export function RebuildNfoDialog({
   }
 
   return (
-    <Modal title="重建 NFO" subtitle={item.source_path} onClose={onClose} wide>
+    <Modal title={tr("重建 NFO")} subtitle={item.source_path} onClose={onClose} wide>
       {inspect.error && !inspect.data ? <ErrorBox message={inspect.error} onRetry={inspect.reload} /> : null}
-      {inspect.loading && !inspect.data ? <Loading text="检查目录内容..." /> : null}
+      {inspect.loading && !inspect.data ? <Loading text={tr("检查目录内容...")} /> : null}
       {inspect.data && !canRebuild ? (
-        <div className="warn-box">
-          目录内没有可识别的视频文件（或条目类型不支持），无法重建 NFO。可先使用「重命名」整理文件名，或删除空目录。
-          {inspect.data.truncated ? '（目录条目较多，检查未完成）' : ''}
+        <div className="warn-box">{tr("目录内没有可识别的视频文件（或条目类型不支持），无法重建 NFO。可先使用「重命名」整理文件名，或删除空目录。")}{inspect.data.truncated ? tr("（目录条目较多，检查未完成）") : ''}
         </div>
       ) : null}
       {canRebuild ? (
         <>
-      <div className="hint">
-        从 TMDB（zh-CN）获取元数据并重写{mediaType === 'tv' ? ' tvshow.nfo' : '与视频同名的 .nfo'}；已有 NFO 会先备份到数据目录，再原子覆盖并校验 XML。
-      </div>
+      <div className="hint">{tr("从 TMDB（zh-CN）获取元数据并重写")}{mediaType === 'tv' ? ' tvshow.nfo' : tr("与视频同名的 .nfo")}{tr("；已有 NFO 会先备份到数据目录，再原子覆盖并校验 XML。")}</div>
       <form
         className="filter-form tmdb-search-form"
         onSubmit={(e) => {
@@ -1167,28 +1150,28 @@ export function RebuildNfoDialog({
           className="input filter-search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="片名 / 剧名 / 英文原名"
-          aria-label="TMDB 搜索关键词"
+          placeholder={tr("片名 / 剧名 / 英文原名")}
+          aria-label={tr("TMDB 搜索关键词")}
           disabled={searching || busyId != null}
         />
         <input
           className="input year-input"
           value={year}
           onChange={(e) => setYear(e.target.value)}
-          placeholder="年份（留空不限）"
-          aria-label="年份"
+          placeholder={tr("年份（留空不限）")}
+          aria-label={tr("年份")}
           inputMode="numeric"
           disabled={searching || busyId != null}
         />
         <button className="btn primary" type="submit" disabled={searching || busyId != null || query.trim() === ''}>
-          {searching ? '搜索中...' : '搜索 TMDB'}
+          {searching ? tr("搜索中...") : tr("搜索 TMDB")}
         </button>
       </form>
 
       {error ? <div className="error-box"><span>{error}</span></div> : null}
-      {searching ? <Loading text="正在查询 TMDB..." /> : null}
+      {searching ? <Loading text={tr("正在查询 TMDB...")} /> : null}
       {!searching && searched && candidates.length === 0 && !error ? (
-        <EmptyState title="没有找到匹配结果" hint="可尝试输入英文原名，或清空年份后重新搜索。" />
+        <EmptyState title={tr("没有找到匹配结果")} hint={tr("可尝试输入英文原名，或清空年份后重新搜索。")} />
       ) : null}
       {candidates.length > 0 ? (
         <div className="tmdb-list">
@@ -1204,7 +1187,7 @@ export function RebuildNfoDialog({
                 {c.overview ? <div className="tmdb-overview">{c.overview}</div> : null}
               </div>
               <button className="btn primary small" onClick={() => void rebuild(c)} disabled={busyId != null || searching}>
-                {busyId === c.id ? '写入中...' : '用此重建 NFO'}
+                {busyId === c.id ? tr("写入中...") : tr("用此重建 NFO")}
               </button>
             </div>
           ))}
@@ -1215,9 +1198,9 @@ export function RebuildNfoDialog({
       ) : null}
 
       <div className="modal-foot">
-        <span className="hint">类型：{mediaType === 'tv' ? '电视剧 → tvshow.nfo' : '电影 → 视频同名 .nfo'}</span>
+        <span className="hint">{tr("类型：")}{mediaType === 'tv' ? tr("电视剧 → tvshow.nfo") : tr("电影 → 视频同名 .nfo")}</span>
         <div className="modal-buttons">
-          <button type="button" className="btn" onClick={onClose} disabled={busyId != null}>关闭</button>
+          <button type="button" className="btn" onClick={onClose} disabled={busyId != null}>{tr("关闭")}</button>
         </div>
       </div>
     </Modal>
@@ -1256,7 +1239,7 @@ export function DeleteDialog({
     setError('');
     try {
       const r = await apiPost<ManageResult>('manage.php', { action: 'delete_dir', id: item.id, confirm });
-      onDone('已删除目录：' + (r.dirName || expected));
+      onDone(tr("已删除目录：") + (r.dirName || expected));
     } catch (err) {
       setError(msg(err));
       setBusy(false);
@@ -1264,30 +1247,27 @@ export function DeleteDialog({
   }
 
   return (
-    <Modal title="删除影视目录" subtitle={item.source_path} onClose={onClose}>
+    <Modal title={tr("删除影视目录")} subtitle={item.source_path} onClose={onClose}>
       {inspect.error && !data ? <ErrorBox message={inspect.error} onRetry={inspect.reload} /> : null}
-      {inspect.loading && !data ? <Loading text="统计目录内容..." /> : null}
+      {inspect.loading && !data ? <Loading text={tr("统计目录内容...")} /> : null}
       {data ? (
         <form className="manage-form" onSubmit={submit}>
           <div className="danger-box">
-            <strong>危险操作：将永久删除整个目录及其全部内容，不会进入备份，不可撤销。</strong>
-            <div className="danger-line">目录：<code>{item.source_path}</code></div>
-            <div>
-              共 {data.totals?.files || 0} 个文件、{data.totals?.dirs || 0} 个子目录，合计 <strong>{formatSize(data.totals?.size)}</strong>
-              {data.hasVideo ? '（包含视频文件）' : ''}。
+            <strong>{tr("危险操作：将永久删除整个目录及其全部内容，不会进入备份，不可撤销。")}</strong>
+            <div className="danger-line">{tr("目录：")}<code>{item.source_path}</code></div>
+            <div>{tr("共")}{data.totals?.files || 0}{tr(" 个文件、")}{data.totals?.dirs || 0}{tr(" 个子目录，合计 ")}<strong>{formatSize(data.totals?.size)}</strong>
+              {data.hasVideo ? tr("（包含视频文件）") : ''}。
             </div>
-            {data.truncated ? <div className="hint">目录条目过多，统计仅含前 4000 条。</div> : null}
+            {data.truncated ? <div className="hint">{tr("目录条目过多，统计仅含前 4000 条。")}</div> : null}
           </div>
           {!allowed ? (
             <div className="warn-box">
               {data.indexedInDir
-                ? '该目录包含已索引的条目（' + data.indexedInDir + '），已拒绝直接删除。'
-                : '仅允许删除媒体根目录下的单个电影 / 电视剧目录；该项不支持删除。'}
+                ? tr("该目录包含已索引的条目（") + data.indexedInDir + tr("），已拒绝直接删除。")
+                : tr("仅允许删除媒体根目录下的单个电影 / 电视剧目录；该项不支持删除。")}
             </div>
           ) : null}
-          <label className="field-label" htmlFor="delete-confirm">
-            请输入目录名 <code>{expected}</code> 以确认删除：
-          </label>
+          <label className="field-label" htmlFor="delete-confirm">{tr("请输入目录名")}<code>{expected}</code>{tr("以确认删除：")}</label>
           <input
             id="delete-confirm"
             className="input"
@@ -1301,10 +1281,10 @@ export function DeleteDialog({
           />
           {error ? <div className="error-box"><span>{error}</span></div> : null}
           <div className="modal-foot">
-            <span className="hint">{!allowed ? '当前条件不允许删除' : matches ? '确认名称已匹配' : '名称不匹配时无法删除'}</span>
+            <span className="hint">{!allowed ? tr("当前条件不允许删除") : matches ? tr("确认名称已匹配") : tr("名称不匹配时无法删除")}</span>
             <div className="modal-buttons">
-              <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
-              <button type="submit" className="btn danger" disabled={busy || !matches || !allowed}>{busy ? '删除中...' : '永久删除目录'}</button>
+              <button type="button" className="btn" onClick={onClose} disabled={busy}>{tr("取消")}</button>
+              <button type="submit" className="btn danger" disabled={busy || !matches || !allowed}>{busy ? tr("删除中...") : tr("永久删除目录")}</button>
             </div>
           </div>
         </form>
@@ -1327,7 +1307,7 @@ export function ItemDeleteDialog({
   onClose: () => void;
   onDeleted: (message: string) => void;
 }) {
-  const typeLabel = mediaType === 'tv' ? '电视剧' : '电影';
+  const typeLabel = mediaType === 'tv' ? tr("电视剧") : tr("电影");
   const inspect = useFetch(
     () => apiGet<ItemDeleteInfoData>('manage.php', { action: 'item_delete_info', itemId }),
     [itemId],
@@ -1348,7 +1328,7 @@ export function ItemDeleteDialog({
     try {
       const r = await apiPost<ManageResult>('manage.php', { action: 'item_delete', itemId, confirm });
       const itemTitle = r.title || data?.item?.title || title;
-      onDeleted('已删除' + typeLabel + '《' + itemTitle + '》及其全部文件与数据库信息');
+      onDeleted(tr("已删除") + typeLabel + '《' + itemTitle + tr("》及其全部文件与数据库信息"));
     } catch (err) {
       setError(msg(err));
       setBusy(false);
@@ -1357,32 +1337,27 @@ export function ItemDeleteDialog({
 
   const counts = data?.counts;
   return (
-    <Modal title={'删除' + typeLabel} subtitle={data?.dir || title} onClose={onClose}>
+    <Modal title={tr("删除") + typeLabel} subtitle={data?.dir || title} onClose={onClose}>
       {inspect.error && !data ? <ErrorBox message={inspect.error} onRetry={inspect.reload} /> : null}
-      {inspect.loading && !data ? <Loading text="统计目录与关联信息..." /> : null}
+      {inspect.loading && !data ? <Loading text={tr("统计目录与关联信息...")} /> : null}
       {data ? (
         <form className="manage-form" onSubmit={submit}>
           <div className="danger-box">
-            <strong>危险操作：将永久删除整个{typeLabel}目录及其全部文件，不会进入备份，不可撤销。</strong>
-            <div className="danger-line">目录：<code>{data.dir}</code></div>
-            <div>
-              共 {counts?.files || 0} 个文件、{counts?.dirs || 0} 个子目录，合计 <strong>{formatSize(counts?.size)}</strong>
-              {data.hasVideo ? '（包含视频文件）' : ''}。
+            <strong>{tr("危险操作：将永久删除整个")}{typeLabel}{tr("目录及其全部文件，不会进入备份，不可撤销。")}</strong>
+            <div className="danger-line">{tr("目录：")}<code>{data.dir}</code></div>
+            <div>{tr("共")}{counts?.files || 0}{tr(" 个文件、")}{counts?.dirs || 0}{tr(" 个子目录，合计 ")}<strong>{formatSize(counts?.size)}</strong>
+              {data.hasVideo ? tr("（包含视频文件）") : ''}。
             </div>
-            <div>
-              同时删除数据库中的条目{mediaType === 'tv' ? '、' + (counts?.episodes || 0) + ' 条分集' : ''}、{counts?.genres || 0} 个类型关联、{counts?.people || 0} 条演职员关联、搜索索引与相关待整理记录
-              {data.collection ? '；所属系列《' + data.collection.name + '》若已无其他库内电影，也会一并清理' : ''}。
+            <div>{tr("同时删除数据库中的条目")}{mediaType === 'tv' ? '、' + (counts?.episodes || 0) + tr(" 条分集") : ''}、{counts?.genres || 0}{tr(" 个类型关联、")}{counts?.people || 0}{tr("条演职员关联、搜索索引与相关待整理记录")}{data.collection ? tr("；所属系列《") + data.collection.name + tr("》若已无其他库内电影，也会一并清理") : ''}。
             </div>
-            {data.truncated ? <div className="hint">目录条目过多，文件统计仅含前 4000 条。</div> : null}
+            {data.truncated ? <div className="hint">{tr("目录条目过多，文件统计仅含前 4000 条。")}</div> : null}
           </div>
           {!allowed ? (
             <div className="warn-box">
-              {data.reason || ('当前条件不允许删除该' + typeLabel + '。')}
+              {data.reason || (tr("当前条件不允许删除该") + typeLabel + '。')}
             </div>
           ) : null}
-          <label className="field-label" htmlFor="item-delete-confirm">
-            请输入目录名 <code>{expected}</code> 以确认删除：
-          </label>
+          <label className="field-label" htmlFor="item-delete-confirm">{tr("请输入目录名")}<code>{expected}</code>{tr("以确认删除：")}</label>
           <input
             id="item-delete-confirm"
             className="input"
@@ -1396,11 +1371,11 @@ export function ItemDeleteDialog({
           />
           {error ? <div className="error-box"><span>{error}</span></div> : null}
           <div className="modal-foot">
-            <span className="hint">{!allowed ? '当前条件不允许删除' : matches ? '确认名称已匹配' : '名称不匹配时无法删除'}</span>
+            <span className="hint">{!allowed ? tr("当前条件不允许删除") : matches ? tr("确认名称已匹配") : tr("名称不匹配时无法删除")}</span>
             <div className="modal-buttons">
-              <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
+              <button type="button" className="btn" onClick={onClose} disabled={busy}>{tr("取消")}</button>
               <button type="submit" className="btn danger" disabled={busy || !matches || !allowed}>
-                {busy ? '删除中...' : '永久删除' + typeLabel}
+                {busy ? tr("删除中...") : tr("永久删除") + typeLabel}
               </button>
             </div>
           </div>
@@ -1425,7 +1400,7 @@ export function SeasonDeleteDialog({
   onClose: () => void;
   onDeleted: (message: string) => void;
 }) {
-  const seasonLabel = season === 0 ? '特别篇' : '第 ' + season + ' 季';
+  const seasonLabel = season === 0 ? tr("特别篇") : tr("第 ") + season + tr(" 季");
   const inspect = useFetch(
     () => apiGet<SeasonDeleteInfoData>('manage.php', { action: 'season_delete_info', itemId, season }),
     [itemId, season],
@@ -1448,7 +1423,7 @@ export function SeasonDeleteDialog({
       const itemTitle = r.title || data?.item?.title || title;
       const seasonName = r.seasonLabel || data?.seasonLabel || seasonLabel;
       const dirName = r.seasonDirName || data?.dirName || expected;
-      onDeleted('已删除电视剧《' + itemTitle + '》' + seasonName + '（' + dirName + '）及其全部文件与数据信息');
+      onDeleted(tr("已删除电视剧《") + itemTitle + '》' + seasonName + '（' + dirName + tr("）及其全部文件与数据信息"));
     } catch (err) {
       setError(msg(err));
       setBusy(false);
@@ -1457,33 +1432,26 @@ export function SeasonDeleteDialog({
 
   const counts = data?.counts;
   return (
-    <Modal title={'删除' + seasonLabel} subtitle={data?.item?.title || title} onClose={onClose}>
+    <Modal title={tr("删除") + seasonLabel} subtitle={data?.item?.title || title} onClose={onClose}>
       {inspect.error && !data ? <ErrorBox message={inspect.error} onRetry={inspect.reload} /> : null}
-      {inspect.loading && !data ? <Loading text="统计季目录与关联信息..." /> : null}
+      {inspect.loading && !data ? <Loading text={tr("统计季目录与关联信息...")} /> : null}
       {data ? (
         <form className="manage-form" onSubmit={submit}>
           <div className="danger-box">
-            <strong>危险操作：将永久删除当前季目录及其全部文件（视频 / NFO / 字幕 / 图片等），不会进入备份，不可撤销。</strong>
-            <div className="danger-line">季目录：<code>{data.dir}</code></div>
-            <div>
-              共 {counts?.files || 0} 个文件、{counts?.dirs || 0} 个子目录，合计 <strong>{formatSize(counts?.size)}</strong>
-              {data.hasVideo ? '（包含视频文件）' : ''}。
+            <strong>{tr("危险操作：将永久删除当前季目录及其全部文件（视频 / NFO / 字幕 / 图片等），不会进入备份，不可撤销。")}</strong>
+            <div className="danger-line">{tr("季目录：")}<code>{data.dir}</code></div>
+            <div>{tr("共")}{counts?.files || 0}{tr(" 个文件、")}{counts?.dirs || 0}{tr(" 个子目录，合计 ")}<strong>{formatSize(counts?.size)}</strong>
+              {data.hasVideo ? tr("（包含视频文件）") : ''}。
             </div>
-            <div>
-              同时清除数据库中的 {counts?.episodes || 0} 条分集、{counts?.media || 0} 条分集视频信息缓存、对应搜索索引
-              {counts?.pending ? '与该季目录下的 ' + counts.pending + ' 条待整理记录' : ''}。
-              电视剧条目、其他季、剧集根目录文件与 tvshow.nfo 保持不变。
-            </div>
-            {data.truncated ? <div className="hint">目录条目过多，文件统计仅含前 4000 条。</div> : null}
+            <div>{tr("同时清除数据库中的")}{counts?.episodes || 0}{tr(" 条分集、")}{counts?.media || 0}{tr("条分集视频信息缓存、对应搜索索引")}{counts?.pending ? tr("与该季目录下的 ") + counts.pending + tr(" 条待整理记录") : ''}{tr("。 电视剧条目、其他季、剧集根目录文件与 tvshow.nfo 保持不变。")}</div>
+            {data.truncated ? <div className="hint">{tr("目录条目过多，文件统计仅含前 4000 条。")}</div> : null}
           </div>
           {!allowed ? (
             <div className="warn-box">
-              {data.reason || '当前条件不允许删除该季。'}
+              {data.reason || tr("当前条件不允许删除该季。")}
             </div>
           ) : null}
-          <label className="field-label" htmlFor="season-delete-confirm">
-            请输入季目录名 <code>{expected}</code> 以确认删除：
-          </label>
+          <label className="field-label" htmlFor="season-delete-confirm">{tr("请输入季目录名")}<code>{expected}</code>{tr("以确认删除：")}</label>
           <input
             id="season-delete-confirm"
             className="input"
@@ -1497,11 +1465,11 @@ export function SeasonDeleteDialog({
           />
           {error ? <div className="error-box"><span>{error}</span></div> : null}
           <div className="modal-foot">
-            <span className="hint">{!allowed ? '当前条件不允许删除' : matches ? '确认名称已匹配' : '名称不匹配时无法删除'}</span>
+            <span className="hint">{!allowed ? tr("当前条件不允许删除") : matches ? tr("确认名称已匹配") : tr("名称不匹配时无法删除")}</span>
             <div className="modal-buttons">
-              <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
+              <button type="button" className="btn" onClick={onClose} disabled={busy}>{tr("取消")}</button>
               <button type="submit" className="btn danger" disabled={busy || !matches || !allowed}>
-                {busy ? '删除中...' : '永久删除' + seasonLabel}
+                {busy ? tr("删除中...") : tr("永久删除") + seasonLabel}
               </button>
             </div>
           </div>
@@ -1581,13 +1549,13 @@ export function EpisodeRescrapeDialog({
         tmdbEpisode: selected.episode,
       });
       onDone(
-        '已重新刮削单集 ' +
+        tr("已重新刮削单集 ") +
           episodeCode(episode.season, episode.episode) +
           '：' +
           (r.title || selected.name) +
-          '（使用 ' +
+          tr("（使用 ") +
           episodeCode(selected.season, selected.episode) +
-          ' 元数据）',
+          tr(" 元数据）"),
       );
     } catch (err) {
       setError(msg(err));
@@ -1597,41 +1565,39 @@ export function EpisodeRescrapeDialog({
 
   return (
     <Modal
-      title="选择分集"
-      subtitle={(data?.showTitle ? data.showTitle + ' · ' : '') + '当前单集 ' + episodeCode(episode.season, episode.episode) + ' · ' + (episode.title || '未命名单集')}
+      title={tr("选择分集")}
+      subtitle={(data?.showTitle ? data.showTitle + ' · ' : '') + tr("当前单集 ") + episodeCode(episode.season, episode.episode) + ' · ' + (episode.title || tr("未命名单集"))}
       onClose={onClose}
       wide
       bodyClass="episode-picker-body"
     >
       {dataQuery.error && !data ? <ErrorBox message={dataQuery.error} onRetry={dataQuery.reload} /> : null}
-      {dataQuery.loading && !data ? <Loading text="获取 TMDB 单集列表..." /> : null}
+      {dataQuery.loading && !data ? <Loading text={tr("获取 TMDB 单集列表...")} /> : null}
       {data ? (
         <form className="manage-form episode-picker-form" onSubmit={submit}>
-          <div className="hint">
-            从当前电视剧的 TMDB 单集中选择要应用的条目；本地视频文件与 SxxEyy 编号保持不变，将用所选单集的标题、简介、播出日期、评分、时长与剧照覆盖当前单集的 NFO 与缩略图（覆盖前自动备份旧文件）。
-          </div>
+          <div className="hint">{tr("从当前电视剧的 TMDB 单集中选择要应用的条目；本地视频文件与 SxxEyy 编号保持不变，将用所选单集的标题、简介、播出日期、评分、时长与剧照覆盖当前单集的 NFO 与缩略图（覆盖前自动备份旧文件）。")}</div>
           {(data.warnings || []).length > 0 ? (
-            <div className="warn-box">部分季获取失败：{(data.warnings || []).join('；')}</div>
+            <div className="warn-box">{tr("部分季获取失败：")}{(data.warnings || []).join('；')}</div>
           ) : null}
           {candidates.length === 0 ? (
-            <EmptyState title="没有可选择的单集" hint="TMDB 未返回当前电视剧的单集列表，请确认电视剧 TMDB ID 后重试。" />
+            <EmptyState title={tr("没有可选择的单集")} hint={tr("TMDB 未返回当前电视剧的单集列表，请确认电视剧 TMDB ID 后重试。")} />
           ) : (
             <div className="episode-picker-layout">
               <div className="episode-picker-left">
                 <input
                   className="input episode-picker-search"
                   type="search"
-                  placeholder="搜索标题、季集（如 S03E01）或播出日期..."
+                  placeholder={tr("搜索标题、季集（如 S03E01）或播出日期...")}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   autoFocus
                 />
                 <div className="episode-picker-list">
                   <div className="episode-picker-head">
-                    <span>季</span>
-                    <span>集</span>
-                    <span>播出时间</span>
-                    <span>标题</span>
+                    <span>{tr("季")}</span>
+                    <span>{tr("集")}</span>
+                    <span>{tr("播出时间")}</span>
+                    <span>{tr("标题")}</span>
                   </div>
                   {filtered.map((c) => {
                     const key = episodeCandidateKey(c);
@@ -1650,11 +1616,9 @@ export function EpisodeRescrapeDialog({
                       </button>
                     );
                   })}
-                  {filtered.length === 0 ? <div className="hint episode-picker-empty">没有匹配的单集</div> : null}
+                  {filtered.length === 0 ? <div className="hint episode-picker-empty">{tr("没有匹配的单集")}</div> : null}
                 </div>
-                <div className="hint">
-                  共 {candidates.length} 集
-                  {filtered.length !== candidates.length ? '，匹配 ' + filtered.length + ' 集' : ''}
+                <div className="hint">{tr("共")}{candidates.length}{tr("集")}{filtered.length !== candidates.length ? tr("，匹配 ") + filtered.length + tr(" 集") : ''}
                 </div>
               </div>
               <div className="episode-picker-right">
@@ -1669,7 +1633,7 @@ export function EpisodeRescrapeDialog({
                     <div className="episode-picker-preview-meta">
                       {[
                         selected.air_date || '',
-                        selected.runtime ? selected.runtime + ' 分钟' : '',
+                        selected.runtime ? selected.runtime + tr(" 分钟") : '',
                         selected.rating != null
                           ? '★ ' + formatRating(selected.rating) + (selected.votes ? ' (' + selected.votes + ')' : '')
                           : '',
@@ -1677,10 +1641,10 @@ export function EpisodeRescrapeDialog({
                         .filter(Boolean)
                         .join(' · ') || '—'}
                     </div>
-                    <div className="episode-picker-overview">{selected.overview || '暂无剧情简介。'}</div>
+                    <div className="episode-picker-overview">{selected.overview || tr("暂无剧情简介。")}</div>
                   </>
                 ) : (
-                  <div className="hint">请在左侧选择一个单集</div>
+                  <div className="hint">{tr("请在左侧选择一个单集")}</div>
                 )}
               </div>
             </div>
@@ -1689,13 +1653,13 @@ export function EpisodeRescrapeDialog({
           <div className="modal-foot">
             <span className="hint">
               {selected
-                ? '将使用 ' + episodeCode(selected.season, selected.episode) + ' 元数据覆盖当前单集 ' + episodeCode(episode.season, episode.episode)
-                : '请选择要使用的单集'}
+                ? tr("将使用 ") + episodeCode(selected.season, selected.episode) + tr(" 元数据覆盖当前单集 ") + episodeCode(episode.season, episode.episode)
+                : tr("请选择要使用的单集")}
             </span>
             <div className="modal-buttons">
-              <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
+              <button type="button" className="btn" onClick={onClose} disabled={busy}>{tr("取消")}</button>
               <button type="submit" className="btn primary" disabled={busy || !selected}>
-                {busy ? '刮削中...' : '确定重新刮削'}
+                {busy ? tr("刮削中...") : tr("确定重新刮削")}
               </button>
             </div>
           </div>
@@ -1730,24 +1694,24 @@ export function ThemeDownloadDialog({
     try {
       if (mode === 'plex') {
         const r = await apiPost<ManageResult>('manage.php', { action: 'item_set_theme', itemId, source: 'plex' });
-        onDone('已从 Plex 主题曲库设置背景音乐：' + (r.themeName || 'theme'));
+        onDone(tr("已从 Plex 主题曲库设置背景音乐：") + (r.themeName || 'theme'));
       } else if (mode === 'url') {
         const u = url.trim();
         if (!/^https?:\/\//i.test(u)) {
-          setError('请输入 http:// 或 https:// 开头的音频链接');
+          setError(tr("请输入 http:// 或 https:// 开头的音频链接"));
           setBusy(false);
           return;
         }
         const r = await apiPost<ManageResult>('manage.php', { action: 'item_set_theme', itemId, url: u });
-        onDone('已下载并设置背景音乐：' + (r.themeName || 'theme'));
+        onDone(tr("已下载并设置背景音乐：") + (r.themeName || 'theme'));
       } else {
         if (!file) {
-          setError('请选择本地音频文件');
+          setError(tr("请选择本地音频文件"));
           setBusy(false);
           return;
         }
         if (file.size > 50 * 1024 * 1024) {
-          setError('音频文件不能超过 50MB');
+          setError(tr("音频文件不能超过 50MB"));
           setBusy(false);
           return;
         }
@@ -1756,7 +1720,7 @@ export function ThemeDownloadDialog({
         form.append('itemId', itemId);
         form.append('file', file);
         const r = await apiUpload<ManageResult>('manage.php', form);
-        onDone('已上传并设置背景音乐：' + (r.themeName || 'theme'));
+        onDone(tr("已上传并设置背景音乐：") + (r.themeName || 'theme'));
       }
     } catch (err) {
       setError(msg(err));
@@ -1765,11 +1729,9 @@ export function ThemeDownloadDialog({
   }
 
   return (
-    <Modal title="设置背景音乐" subtitle={title} onClose={onClose}>
+    <Modal title={tr("设置背景音乐")} subtitle={title} onClose={onClose}>
       <form className="manage-form" onSubmit={submit}>
-        <div className="hint">
-          支持从 Plex 主题曲库获取，或手动填写音频直链 / 上传本地文件；保存为电视剧目录下的 <code>theme.&lt;格式&gt;</code>，如已有背景音乐会先备份旧文件。仅电视剧支持背景音乐。
-        </div>
+        <div className="hint">{tr("支持从 Plex 主题曲库获取，或手动填写音频直链 / 上传本地文件；保存为电视剧目录下的")}<code>{tr("theme.&lt;格式&gt;")}</code>{tr("，如已有背景音乐会先备份旧文件。仅电视剧支持背景音乐。")}</div>
         <div className="theme-source-tabs">
           <button
             type="button"
@@ -1779,9 +1741,7 @@ export function ThemeDownloadDialog({
               setError('');
             }}
             disabled={busy}
-          >
-            链接下载
-          </button>
+          >{tr("链接下载")}</button>
           <button
             type="button"
             className={'btn small' + (mode === 'upload' ? ' active-btn' : '')}
@@ -1790,9 +1750,7 @@ export function ThemeDownloadDialog({
               setError('');
             }}
             disabled={busy}
-          >
-            本地上传
-          </button>
+          >{tr("本地上传")}</button>
           <button
             type="button"
             className={'btn small' + (mode === 'plex' ? ' active-btn' : '')}
@@ -1801,17 +1759,13 @@ export function ThemeDownloadDialog({
               setError('');
             }}
             disabled={busy}
-          >
-            Plex 主题曲库
-          </button>
+          >{tr("Plex 主题曲库")}</button>
         </div>
         {mode === 'plex' ? (
-          <div className="hint">
-            按该电视剧的 TVDB ID 从 Plex 主题曲库（tvthemes.plexapp.com）下载，通常为 30 秒以内的 MP3；缺少 TVDB ID 时会尝试通过 TMDB 自动补全。该服务为第三方公开接口，部分剧集可能没有主题曲，或因网络限制无法访问。
-          </div>
+          <div className="hint">{tr("按该电视剧的 TVDB ID 从 Plex 主题曲库（tvthemes.plexapp.com）下载，通常为 30 秒以内的 MP3；缺少 TVDB ID 时会尝试通过 TMDB 自动补全。该服务为第三方公开接口，部分剧集可能没有主题曲，或因网络限制无法访问。")}</div>
         ) : mode === 'url' ? (
           <>
-            <label className="field-label" htmlFor="theme-url">音频下载链接（http/https）</label>
+            <label className="field-label" htmlFor="theme-url">{tr("音频下载链接（http/https）")}</label>
             <input
               id="theme-url"
               className="input"
@@ -1822,11 +1776,11 @@ export function ThemeDownloadDialog({
               spellCheck={false}
               disabled={busy}
             />
-            <div className="hint">由 NAS 服务器下载音频文件并保存到电视剧目录。</div>
+            <div className="hint">{tr("由 NAS 服务器下载音频文件并保存到电视剧目录。")}</div>
           </>
         ) : (
           <>
-            <label className="field-label" htmlFor="theme-file">选择本地音频文件</label>
+            <label className="field-label" htmlFor="theme-file">{tr("选择本地音频文件")}</label>
             <input
               id="theme-file"
               className="input"
@@ -1835,20 +1789,20 @@ export function ThemeDownloadDialog({
               onChange={(e) => setFile(e.target.files?.[0] || null)}
               disabled={busy}
             />
-            {file ? <div className="hint">已选择：{file.name}（{formatSize(file.size)}）</div> : null}
+            {file ? <div className="hint">{tr("已选择：")}{file.name}（{formatSize(file.size)}）</div> : null}
           </>
         )}
         {error ? <div className="error-box"><span>{error}</span></div> : null}
         <div className="modal-foot">
-          <span className="hint">仅电视剧支持背景音乐</span>
+          <span className="hint">{tr("仅电视剧支持背景音乐")}</span>
           <div className="modal-buttons">
-            <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
+            <button type="button" className="btn" onClick={onClose} disabled={busy}>{tr("取消")}</button>
             <button
               type="submit"
               className="btn primary"
               disabled={busy || (mode === 'url' ? url.trim() === '' : mode === 'upload' ? !file : false)}
             >
-              {busy ? '处理中...' : mode === 'plex' ? '从 Plex 下载并设置' : mode === 'url' ? '下载并设为背景音乐' : '上传并设为背景音乐'}
+              {busy ? tr("处理中...") : mode === 'plex' ? tr("从 Plex 下载并设置") : mode === 'url' ? tr("下载并设为背景音乐") : tr("上传并设为背景音乐")}
             </button>
           </div>
         </div>
@@ -1877,37 +1831,37 @@ type RescrapePartId =
 type RescrapePartOption = { id: RescrapePartId; label: string; group: 'meta' | 'extra' };
 
 const RESCRAPE_PART_OPTIONS_MOVIE: RescrapePartOption[] = [
-  { id: 'title', label: '标题', group: 'meta' },
-  { id: 'year', label: '年份与首映', group: 'meta' },
-  { id: 'rating', label: '评分', group: 'meta' },
-  { id: 'plot', label: '剧情简介', group: 'meta' },
-  { id: 'tagline', label: '标语', group: 'meta' },
-  { id: 'runtime', label: '时长', group: 'meta' },
-  { id: 'genres', label: '类型', group: 'meta' },
-  { id: 'countries', label: '国家/地区', group: 'meta' },
-  { id: 'companies', label: '制作公司', group: 'meta' },
-  { id: 'status', label: '状态', group: 'meta' },
-  { id: 'ids', label: '外部 ID', group: 'meta' },
-  { id: 'credits', label: '演职人员', group: 'extra' },
-  { id: 'poster', label: '海报', group: 'extra' },
-  { id: 'fanart', label: '同人画', group: 'extra' },
+  { id: 'title', label: "标题", group: 'meta' },
+  { id: 'year', label: "年份与首映", group: 'meta' },
+  { id: 'rating', label: "评分", group: 'meta' },
+  { id: 'plot', label: "剧情简介", group: 'meta' },
+  { id: 'tagline', label: "标语", group: 'meta' },
+  { id: 'runtime', label: "时长", group: 'meta' },
+  { id: 'genres', label: "类型", group: 'meta' },
+  { id: 'countries', label: "国家/地区", group: 'meta' },
+  { id: 'companies', label: "制作公司", group: 'meta' },
+  { id: 'status', label: "状态", group: 'meta' },
+  { id: 'ids', label: "外部 ID", group: 'meta' },
+  { id: 'credits', label: "演职人员", group: 'extra' },
+  { id: 'poster', label: "海报", group: 'extra' },
+  { id: 'fanart', label: "同人画", group: 'extra' },
 ];
 const RESCRAPE_PART_OPTIONS_TV: RescrapePartOption[] = [
-  { id: 'title', label: '标题', group: 'meta' },
-  { id: 'year', label: '年份与首映', group: 'meta' },
-  { id: 'rating', label: '评分', group: 'meta' },
-  { id: 'plot', label: '剧情简介', group: 'meta' },
-  { id: 'tagline', label: '标语', group: 'meta' },
-  { id: 'mpaa', label: '分级', group: 'meta' },
-  { id: 'genres', label: '类型', group: 'meta' },
-  { id: 'countries', label: '国家/地区', group: 'meta' },
-  { id: 'companies', label: '制作公司 / 平台', group: 'meta' },
-  { id: 'status', label: '状态', group: 'meta' },
-  { id: 'ids', label: '外部 ID', group: 'meta' },
-  { id: 'credits', label: '演职人员', group: 'extra' },
-  { id: 'poster', label: '海报', group: 'extra' },
-  { id: 'fanart', label: '同人画', group: 'extra' },
-  { id: 'seasonPosters', label: '季海报', group: 'extra' },
+  { id: 'title', label: "标题", group: 'meta' },
+  { id: 'year', label: "年份与首映", group: 'meta' },
+  { id: 'rating', label: "评分", group: 'meta' },
+  { id: 'plot', label: "剧情简介", group: 'meta' },
+  { id: 'tagline', label: "标语", group: 'meta' },
+  { id: 'mpaa', label: "分级", group: 'meta' },
+  { id: 'genres', label: "类型", group: 'meta' },
+  { id: 'countries', label: "国家/地区", group: 'meta' },
+  { id: 'companies', label: "制作公司 / 平台", group: 'meta' },
+  { id: 'status', label: "状态", group: 'meta' },
+  { id: 'ids', label: "外部 ID", group: 'meta' },
+  { id: 'credits', label: "演职人员", group: 'extra' },
+  { id: 'poster', label: "海报", group: 'extra' },
+  { id: 'fanart', label: "同人画", group: 'extra' },
+  { id: 'seasonPosters', label: "季海报", group: 'extra' },
 ];
 
 export function ItemRescrapeDialog({
@@ -1927,7 +1881,7 @@ export function ItemRescrapeDialog({
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
-  const typeLabel = mediaType === 'tv' ? '电视剧' : '电影';
+  const typeLabel = mediaType === 'tv' ? tr("电视剧") : tr("电影");
   const currentTmdb = String(tmdbId || '').trim();
   const partOptions = mediaType === 'tv' ? RESCRAPE_PART_OPTIONS_TV : RESCRAPE_PART_OPTIONS_MOVIE;
   const metaPartOptions = partOptions.filter((p) => p.group === 'meta');
@@ -1950,7 +1904,7 @@ export function ItemRescrapeDialog({
     selectedPartIds.length === 0
       ? ''
       : allSelected
-        ? '全部内容（' + partOptions.length + ' 项）'
+        ? tr("全部内容（") + partOptions.length + tr(" 项）")
         : selectedPartLabels.join('、');
 
   useEffect(() => {
@@ -1978,7 +1932,7 @@ export function ItemRescrapeDialog({
     async (q: string) => {
       const keyword = q.trim();
       if (!keyword) {
-        setError('请输入要搜索的片名、剧名或 IMDb ID');
+        setError(tr("请输入要搜索的片名、剧名或 IMDb ID"));
         return;
       }
       setSearching(true);
@@ -2028,27 +1982,27 @@ export function ItemRescrapeDialog({
         parts: selectedPartIds,
       });
       const info = r.tmdb;
-      const msgParts = ['已重选刮削' + (info ? '：' + info.title + (info.year ? ' (' + info.year + ')' : '') : '')];
+      const msgParts = [tr("已重选刮削") + (info ? '：' + info.title + (info.year ? ' (' + info.year + ')' : '') : '')];
       const labelById = new Map<string, string>(partOptions.map((p) => [p.id, p.label]));
       const resultIds = r.updatedParts && r.updatedParts.length > 0 ? r.updatedParts : selectedPartIds;
       const resultLabels = resultIds
-        .map((id) => labelById.get(id) || (id === 'basic' ? '基本信息' : ''))
+        .map((id) => labelById.get(id) || (id === 'basic' ? tr("基本信息") : ''))
         .filter((x): x is string => Boolean(x));
       if (resultLabels.length > 0) {
         msgParts.push(
-          '已更新：' + (allSelected && resultLabels.length === partOptions.length ? '全部内容（' + resultLabels.length + ' 项）' : resultLabels.join('、')),
+          tr("已更新：") + (allSelected && resultLabels.length === partOptions.length ? tr("全部内容（") + resultLabels.length + tr(" 项）") : resultLabels.join('、')),
         );
       }
       if (r.nfoUpdated) {
-        msgParts.push('NFO 已重写');
-        if (r.backupPath) msgParts.push('原 NFO 已备份');
+        msgParts.push(tr("NFO 已重写"));
+        if (r.backupPath) msgParts.push(tr("原 NFO 已备份"));
       }
       const imgs = r.images?.downloaded || [];
-      if (imgs.length > 0) msgParts.push('已更新图片 ' + imgs.length + ' 张');
+      if (imgs.length > 0) msgParts.push(tr("已更新图片 ") + imgs.length + tr(" 张"));
       const failedImgs = r.images?.failed || [];
-      if (failedImgs.length > 0) msgParts.push('失败图片：' + failedImgs.join('、'));
+      if (failedImgs.length > 0) msgParts.push(tr("失败图片：") + failedImgs.join('、'));
       const missingImgs = r.missingImages || [];
-      if (missingImgs.length > 0) msgParts.push('TMDB 无可用图片：' + missingImgs.join('、'));
+      if (missingImgs.length > 0) msgParts.push(tr("TMDB 无可用图片：") + missingImgs.join('、'));
       onDone(msgParts.join('，'));
     } catch (e) {
       setError(msg(e));
@@ -2059,10 +2013,8 @@ export function ItemRescrapeDialog({
   const subtitle = [title ? title + (year ? ' (' + year + ')' : '') : '', currentTmdb ? 'TMDB ' + currentTmdb : ''].filter(Boolean).join(' · ');
 
   return (
-    <Modal title={'重选刮削 · ' + typeLabel} subtitle={subtitle} onClose={onClose} wide bodyClass="scrape-modal-body">
-      <div className="hint">
-        搜索并选择 TMDB 条目，并按字段勾选要更新的内容；未勾选的字段保持原值。覆盖前自动备份，不修改现有目录名与视频文件名。
-      </div>
+    <Modal title={tr("重选刮削 · ") + typeLabel} subtitle={subtitle} onClose={onClose} wide bodyClass="scrape-modal-body">
+      <div className="hint">{tr("搜索并选择 TMDB 条目，并按字段勾选要更新的内容；未勾选的字段保持原值。覆盖前自动备份，不修改现有目录名与视频文件名。")}</div>
       <form
         className="filter-form tmdb-search-form scrape-search-form"
         onSubmit={(e) => {
@@ -2074,28 +2026,28 @@ export function ItemRescrapeDialog({
           className="input filter-search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="片名 / 剧名 / IMDb ID（tt...）"
-          aria-label="TMDB 搜索关键词"
+          placeholder={tr("片名 / 剧名 / IMDb ID（tt...）")}
+          aria-label={tr("TMDB 搜索关键词")}
           disabled={searching || busy}
         />
         <button className="btn primary" type="submit" disabled={searching || busy || query.trim() === ''}>
-          {searching ? '搜索中...' : '搜索'}
+          {searching ? tr("搜索中...") : tr("搜索")}
         </button>
       </form>
 
       {error ? <div className="error-box"><span>{error}</span></div> : null}
-      {searching ? <Loading text="正在查询 TMDB..." /> : null}
+      {searching ? <Loading text={tr("正在查询 TMDB...")} /> : null}
       {!searching && searched && candidates.length === 0 && !error ? (
-        <EmptyState title="没有找到匹配结果" hint="可尝试输入更准确的片名、英文原名或 IMDb ID（tt...）后重试。" />
+        <EmptyState title={tr("没有找到匹配结果")} hint={tr("可尝试输入更准确的片名、英文原名或 IMDb ID（tt...）后重试。")} />
       ) : null}
       {candidates.length > 0 ? (
         <div className="scrape-layout">
-          <div className="scrape-results" role="listbox" aria-label="搜索结果">
+          <div className="scrape-results" role="listbox" aria-label={tr("搜索结果")}>
             <div className="scrape-results-head">
-              <span>名称</span>
-              <span>年份</span>
+              <span>{tr("名称")}</span>
+              <span>{tr("年份")}</span>
               <span>TMDB ID</span>
-              <span>匹配度</span>
+              <span>{tr("匹配度")}</span>
             </div>
             {candidates.map((c) => (
               <button
@@ -2130,7 +2082,7 @@ export function ItemRescrapeDialog({
                     }}
                   />
                 ) : (
-                  <div className="scrape-poster scrape-poster-empty">无海报</div>
+                  <div className="scrape-poster scrape-poster-empty">{tr("无海报")}</div>
                 )}
                 <div className="scrape-preview-body">
                   <h3>
@@ -2146,20 +2098,20 @@ export function ItemRescrapeDialog({
                       <span className="rating-text">★ {formatRating(selected.vote_average)}</span>
                     ) : null}
                   </div>
-                  <p className="scrape-overview">{selected.overview || '暂无简介。'}</p>
+                  <p className="scrape-overview">{selected.overview || tr("暂无简介。")}</p>
                 </div>
               </>
             ) : (
-              <div className="hint">请选择左侧搜索结果。</div>
+              <div className="hint">{tr("请选择左侧搜索结果。")}</div>
             )}
           </div>
         </div>
       ) : null}
 
-      <div className="scrape-parts" role="group" aria-label="刮削内容">
+      <div className="scrape-parts" role="group" aria-label={tr("刮削内容")}>
         <div className="scrape-parts-head">
-          <span className="scrape-parts-title">刮削内容</span>
-          <span className="hint">仅更新勾选的部分，未勾选的保持原样</span>
+          <span className="scrape-parts-title">{tr("刮削内容")}</span>
+          <span className="hint">{tr("仅更新勾选的部分，未勾选的保持原样")}</span>
           <label className="scrape-parts-all">
             <input
               ref={allPartsRef}
@@ -2167,33 +2119,31 @@ export function ItemRescrapeDialog({
               checked={allSelected}
               onChange={(e) => toggleAll(e.target.checked)}
               disabled={busy}
-            />
-            全选
-          </label>
+            />{tr("全选")}</label>
         </div>
         <div className="scrape-parts-group">
-          <div className="scrape-parts-group-title">元数据字段</div>
+          <div className="scrape-parts-group-title">{tr("元数据字段")}</div>
           <div className="scrape-parts-grid">
             {metaPartOptions.map((opt) => {
               const checked = parts.has(opt.id);
               return (
                 <label key={opt.id} className={'scrape-part' + (checked ? ' checked' : '')}>
                   <input type="checkbox" checked={checked} onChange={() => togglePart(opt.id)} disabled={busy} />
-                  <span className="scrape-part-label">{opt.label}</span>
+                  <span className="scrape-part-label">{tr(opt.label)}</span>
                 </label>
               );
             })}
           </div>
         </div>
         <div className="scrape-parts-group">
-          <div className="scrape-parts-group-title">演职人员与图片</div>
+          <div className="scrape-parts-group-title">{tr("演职人员与图片")}</div>
           <div className="scrape-parts-grid">
             {extraPartOptions.map((opt) => {
               const checked = parts.has(opt.id);
               return (
                 <label key={opt.id} className={'scrape-part' + (checked ? ' checked' : '')}>
                   <input type="checkbox" checked={checked} onChange={() => togglePart(opt.id)} disabled={busy} />
-                  <span className="scrape-part-label">{opt.label}</span>
+                  <span className="scrape-part-label">{tr(opt.label)}</span>
                 </label>
               );
             })}
@@ -2205,19 +2155,19 @@ export function ItemRescrapeDialog({
         <span className="hint">
           {selected
             ? selectedPartIds.length > 0
-              ? '将按「' + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + '」更新：' + selectionSummary
-              : '请至少选择一项刮削内容'
-            : '请搜索并选择目标影视'}
+              ? tr("将按「") + selected.title + (selected.year ? ' (' + selected.year + ')' : '') + tr("」更新：") + selectionSummary
+              : tr("请至少选择一项刮削内容")
+            : tr("请搜索并选择目标影视")}
         </span>
         <div className="modal-buttons">
-          <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>{tr("取消")}</button>
           <button
             type="button"
             className="btn primary"
             onClick={() => void confirm()}
             disabled={!selected || busy || searching || selectedPartIds.length === 0}
           >
-            {busy ? '正在重选刮削...' : '重选并刮削'}
+            {busy ? tr("正在重选刮削...") : tr("重选并刮削")}
           </button>
         </div>
       </div>
@@ -2248,7 +2198,7 @@ function loadUploadImage(file: File): Promise<HTMLImageElement> {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('无法读取图片文件，请选择有效的 JPG / PNG / WebP / BMP / GIF 图片'));
+      reject(new Error(tr("无法读取图片文件，请选择有效的 JPG / PNG / WebP / BMP / GIF 图片")));
     };
     img.src = url;
   });
@@ -2256,18 +2206,18 @@ function loadUploadImage(file: File): Promise<HTMLImageElement> {
 
 function encodeCanvasJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('图片转换失败'))), 'image/jpeg', quality);
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(tr("图片转换失败")))), 'image/jpeg', quality);
   });
 }
 
 /** 将用户选择的本地图片整理为可上传的 JPG（保留符合大小限制的 JPG 原图，其他格式/过大图片自动缩放压缩） */
 async function prepareUploadImage(file: File): Promise<UploadImage> {
-  if (!file || file.size <= 0) throw new Error('请选择有效的图片文件');
-  if (file.size > 40 * 1024 * 1024) throw new Error('图片文件过大（最大 40MB）');
+  if (!file || file.size <= 0) throw new Error(tr("请选择有效的图片文件"));
+  if (file.size > 40 * 1024 * 1024) throw new Error(tr("图片文件过大（最大 40MB）"));
   const img = await loadUploadImage(file);
   const nw = img.naturalWidth || img.width;
   const nh = img.naturalHeight || img.height;
-  if (!nw || !nh) throw new Error('无法读取图片尺寸');
+  if (!nw || !nh) throw new Error(tr("无法读取图片尺寸"));
   const isJpeg = file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name);
   if (isJpeg && file.size <= UPLOAD_MAX_BYTES && Math.max(nw, nh) <= UPLOAD_MAX_SIDE) {
     return {
@@ -2284,7 +2234,7 @@ async function prepareUploadImage(file: File): Promise<UploadImage> {
   let h = Math.max(1, Math.round(nh * scale));
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('当前浏览器不支持图片处理，请上传 JPG 图片');
+  if (!ctx) throw new Error(tr("当前浏览器不支持图片处理，请上传 JPG 图片"));
   const draw = (cw: number, ch: number): void => {
     canvas.width = cw;
     canvas.height = ch;
@@ -2309,7 +2259,7 @@ async function prepareUploadImage(file: File): Promise<UploadImage> {
     draw(w, h);
     blob = await encodeCanvasJpeg(canvas, 0.82);
   }
-  if (blob.size > 4 * 1024 * 1024) throw new Error('图片压缩后仍然过大，请选择较小的图片');
+  if (blob.size > 4 * 1024 * 1024) throw new Error(tr("图片压缩后仍然过大，请选择较小的图片"));
   const baseName = file.name.replace(/\.[^.]+$/, '') || 'upload';
   return {
     blob,
@@ -2355,7 +2305,7 @@ export function ItemImageDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const kindLabel = kind === 'poster' ? '封面' : kind === 'fanart' ? '同人画' : kind === 'season_poster' ? '季海报' : '缩略图';
+  const kindLabel = kind === 'poster' ? tr("封面") : kind === 'fanart' ? tr("同人画") : kind === 'season_poster' ? tr("季海报") : tr("缩略图");
 
   useEffect(() => {
     setSelected(null);
@@ -2408,8 +2358,8 @@ export function ItemImageDialog({
         else body.localName = selected.key;
         r = await apiPost<ManageResult>('manage.php', body);
       }
-      const parts = ['已更换' + kindLabel];
-      if (r.backupPath) parts.push('原图已备份');
+      const parts = [tr("已更换") + kindLabel];
+      if (r.backupPath) parts.push(tr("原图已备份"));
       onDone(parts.join('，'));
     } catch (e) {
       setError(msg(e));
@@ -2420,15 +2370,15 @@ export function ItemImageDialog({
   const d = data.data;
   const destName = d?.destName || (kind === 'poster' ? 'poster.jpg' : kind === 'fanart' ? 'fanart.jpg' : '');
   return (
-    <Modal title={'选择' + kindLabel} subtitle={title} onClose={onClose} wide bodyClass="image-modal-body">
+    <Modal title={tr("选择") + kindLabel} subtitle={title} onClose={onClose} wide bodyClass="image-modal-body">
       {data.error && !d ? <ErrorBox message={data.error} onRetry={data.reload} /> : null}
-      {data.loading && !d ? <Loading text="正在读取图片候选..." /> : null}
+      {data.loading && !d ? <Loading text={tr("正在读取图片候选...")} /> : null}
       {error ? <div className="error-box"><span>{error}</span></div> : null}
       {d ? (
         <>
           {d.warning ? <div className="warn-box">{d.warning}</div> : null}
           <div className="image-picker-scroll">
-            <h3 className="image-picker-title">本地上传</h3>
+            <h3 className="image-picker-title">{tr("本地上传")}</h3>
             <div className="image-upload-bar">
               <button
                 type="button"
@@ -2436,7 +2386,7 @@ export function ItemImageDialog({
                 onClick={() => fileInputRef.current?.click()}
                 disabled={busy || preparing}
               >
-                {preparing ? '正在处理图片...' : upload ? '重新选择本地图片' : '选择本地图片'}
+                {preparing ? tr("正在处理图片...") : upload ? tr("重新选择本地图片") : tr("选择本地图片")}
               </button>
               <input
                 ref={fileInputRef}
@@ -2450,9 +2400,9 @@ export function ItemImageDialog({
                   if (f) void handlePickFile(f);
                 }}
                 disabled={busy || preparing}
-                aria-label="选择本地图片文件"
+                aria-label={tr("选择本地图片文件")}
               />
-              <span className="hint">支持 JPG / PNG / WebP / BMP / GIF；非 JPG 或过大图片会自动转为 JPG 并压缩</span>
+              <span className="hint">{tr("支持 JPG / PNG / WebP / BMP / GIF；非 JPG 或过大图片会自动转为 JPG 并压缩")}</span>
             </div>
             {upload ? (
               <div className={'image-picker-grid kind-' + kind}>
@@ -2464,9 +2414,9 @@ export function ItemImageDialog({
                     setError('');
                   }}
                   disabled={busy}
-                  title={'使用上传的图片 ' + upload.name}
+                  title={tr("使用上传的图片 ") + upload.name}
                 >
-                  <img src={upload.previewUrl} alt="上传图片预览" />
+                  <img src={upload.previewUrl} alt={tr("上传图片预览")} />
                   <span className="image-pick-meta">
                     <span className="image-pick-name">{upload.name}</span>
                     <span>{upload.width}×{upload.height} · {formatSize(upload.size)}</span>
@@ -2474,9 +2424,9 @@ export function ItemImageDialog({
                 </button>
               </div>
             ) : null}
-            <h3 className="image-picker-title">目录内本地图片（{d.local.length}）</h3>
+            <h3 className="image-picker-title">{tr("目录内本地图片（")}{d.local.length}）</h3>
             {d.local.length === 0 ? (
-              <div className="hint">目录内暂无可选本地图片（仅支持 JPG/JPEG）。</div>
+              <div className="hint">{tr("目录内暂无可选本地图片（仅支持 JPG/JPEG）。")}</div>
             ) : (
               <div className={'image-picker-grid kind-' + kind}>
                 {d.local.map((l) => {
@@ -2489,21 +2439,21 @@ export function ItemImageDialog({
                       className={'image-pick-item' + (isSel ? ' active' : '')}
                       onClick={() => setSelected({ type: 'local', key: l.name })}
                       disabled={busy || isCurrent}
-                      title={isCurrent ? '当前图片' : '使用本地图片 ' + l.name}
+                      title={isCurrent ? tr("当前图片") : tr("使用本地图片 ") + l.name}
                     >
                       <img src={imageUrl(l.path, 240)} alt={l.name} loading="lazy" />
                       <span className="image-pick-meta">
                         <span className="image-pick-name">{l.name}</span>
-                        {isCurrent ? <span className="image-pick-badge">当前</span> : <span>{formatSize(l.size)}</span>}
+                        {isCurrent ? <span className="image-pick-badge">{tr("当前")}</span> : <span>{formatSize(l.size)}</span>}
                       </span>
                     </button>
                   );
                 })}
               </div>
             )}
-            <h3 className="image-picker-title">TMDB 图片候选（{d.candidates.length}）</h3>
+            <h3 className="image-picker-title">{tr("TMDB 图片候选（")}{d.candidates.length}）</h3>
             {d.candidates.length === 0 ? (
-              <div className="hint">没有获取到 TMDB 候选图片。</div>
+              <div className="hint">{tr("没有获取到 TMDB 候选图片。")}</div>
             ) : (
               <div className={'image-picker-grid kind-' + kind}>
                 {d.candidates.map((c) => {
@@ -2515,12 +2465,12 @@ export function ItemImageDialog({
                       className={'image-pick-item' + (isSel ? ' active' : '')}
                       onClick={() => setSelected({ type: 'tmdb', key: c.file_path })}
                       disabled={busy}
-                      title={'选择 TMDB 图片 ' + c.file_path}
+                      title={tr("选择 TMDB 图片 ") + c.file_path}
                     >
                       <img src={c.preview_url} alt={c.file_path} loading="lazy" />
                       <span className="image-pick-meta">
                         <span className="image-pick-name">
-                          {(c.language || '无语言').toUpperCase()}
+                          {(c.language || tr("无语言")).toUpperCase()}
                           {c.width && c.height ? ' · ' + c.width + '×' + c.height : ''}
                         </span>
                         {c.vote_average ? <span className="image-pick-badge">★ {Number(c.vote_average).toFixed(1)}</span> : null}
@@ -2535,18 +2485,18 @@ export function ItemImageDialog({
             <span className="hint">
               {selected
                 ? selected.type === 'local'
-                  ? '将使用目录内图片：' + selected.key
+                  ? tr("将使用目录内图片：") + selected.key
                   : selected.type === 'upload'
-                    ? '将上传本地图片「' + (upload?.name || '') + '」并替换当前' + kindLabel
-                    : '将从 TMDB 下载所选图片并替换当前' + kindLabel
+                    ? tr("将上传本地图片「") + (upload?.name || '') + tr("」并替换当前") + kindLabel
+                    : tr("将从 TMDB 下载所选图片并替换当前") + kindLabel
                 : preparing
-                  ? '正在处理上传图片...'
-                  : '请选择一张图片'}
+                  ? tr("正在处理上传图片...")
+                  : tr("请选择一张图片")}
             </span>
             <div className="modal-buttons">
-              <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
+              <button type="button" className="btn" onClick={onClose} disabled={busy}>{tr("取消")}</button>
               <button type="button" className="btn primary" onClick={() => void apply()} disabled={!selected || busy || preparing}>
-                {busy ? '正在应用...' : '应用为' + kindLabel}
+                {busy ? tr("正在应用...") : tr("应用为") + kindLabel}
               </button>
             </div>
           </div>

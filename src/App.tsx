@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { tr, useI18n } from './i18n';
 import type { FormEvent } from 'react';
 import { ApiError, apiGet, apiPost, authStatus, login, logout } from './api';
 import type { AuthUser } from './api';
@@ -37,10 +38,10 @@ function LoginPage({ onLoggedIn, siteTitle }: { onLoggedIn: (user: AuthUser) => 
         setPassword('');
         onLoggedIn(j.user);
       } else {
-        setError(j.error || '登录失败');
+        setError(j.error || tr("登录失败"));
       }
     } catch (err) {
-      setError('请求失败：' + (err instanceof Error ? err.message : String(err)));
+      setError(tr("请求失败：") + (err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -50,29 +51,29 @@ function LoginPage({ onLoggedIn, siteTitle }: { onLoggedIn: (user: AuthUser) => 
     <div className="center-page">
       <form className="login-card" onSubmit={submit}>
         <div className="brand">{siteTitle || 'myMediaManager'}</div>
-        <div className="subtitle">NAS 媒体库管理 · 请登录</div>
-        <label className="field-label" htmlFor="login-username">用户名</label>
+        <div className="subtitle">{tr("NAS 媒体库管理 · 请登录")}</div>
+        <label className="field-label" htmlFor="login-username">{tr("用户名")}</label>
         <input
           id="login-username"
           className="input"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          placeholder="用户名（初始管理员为 admin）"
+          placeholder={tr("用户名（初始管理员为 admin）")}
           autoComplete="username"
           autoFocus
         />
-        <label className="field-label" htmlFor="pw">密码</label>
+        <label className="field-label" htmlFor="pw">{tr("密码")}</label>
         <input
           id="pw"
           className="input"
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="输入密码"
+          placeholder={tr("输入密码")}
           autoComplete="current-password"
         />
         {error ? <div className="error-text">{error}</div> : null}
-        <button className="btn primary full" type="submit" disabled={busy}>{busy ? '登录中...' : '登录'}</button>
+        <button className="btn primary full" type="submit" disabled={busy}>{busy ? tr("登录中...") : tr("登录")}</button>
       </form>
     </div>
   );
@@ -108,6 +109,7 @@ function Shell({
   onLogout: () => void;
   site: SiteInfo;
 }) {
+  useI18n();
   const route = useRoute();
   const isAdmin = !!user && user.role === 'admin';
   const [scanJob, setScanJob] = useState<Job | null>(null);
@@ -172,7 +174,7 @@ function Shell({
             }
             if (r.job.status === 'failed') {
               setScanning(false);
-              setScanError(r.job.error || '扫描失败');
+              setScanError(r.job.error || tr("扫描失败"));
               setRefreshKey((k) => k + 1);
               return;
             }
@@ -263,7 +265,7 @@ function Shell({
   }, [pollJob, pollLatest]);
 
   const handleManaged = useCallback((message: string) => {
-    setNotice(message + '；已刷新当前影视索引，可继续处理下一项。');
+    setNotice(message + tr("；已刷新当前影视索引，可继续处理下一项。"));
     setRefreshKey((k) => k + 1);
   }, []);
 
@@ -309,7 +311,7 @@ function Shell({
   };
 
   const pct = scanJob && scanJob.total > 0 ? Math.min(100, Math.round((scanJob.progress / scanJob.total) * 100)) : 0;
-  const scanLabel = scanning ? (scanJob ? (scanJob.phase || '扫描中') + ' ' + pct + '%' : '启动中...') : '立即扫描';
+  const scanLabel = scanning ? (scanJob ? (scanJob.phase || tr("扫描中")) + ' ' + pct + '%' : tr("启动中...")) : tr("立即扫描");
 
   let page = null;
   if (route.path === '/') {
@@ -344,7 +346,7 @@ function Shell({
       isAdmin ? (
         <PendingPage route={route} refreshKey={refreshKey} onManaged={handleManaged} onDialogActive={handleDialogActive} />
       ) : (
-        <div className="page"><div className="empty-state"><div className="empty-title">需要管理员权限</div><div className="empty-hint">待整理管理仅管理员网页会话可用</div><a className="btn primary" href="#/account">前往账号设置</a></div></div>
+        <div className="page"><div className="empty-state"><div className="empty-title">{tr("需要管理员权限")}</div><div className="empty-hint">{tr("待整理管理仅管理员网页会话可用")}</div><a className="btn primary" href="#/account">{tr("前往账号设置")}</a></div></div>
       )
     ) : (
       <LoginPage onLoggedIn={onLoggedIn} siteTitle={site.title} />
@@ -361,9 +363,9 @@ function Shell({
     page = (
       <div className="page">
         <div className="empty-state">
-          <div className="empty-title">页面不存在</div>
-          <div className="empty-hint">地址：{route.path}</div>
-          <a className="btn primary" href="#/">返回主页</a>
+          <div className="empty-title">{tr("页面不存在")}</div>
+          <div className="empty-hint">{tr("地址：")}{route.path}</div>
+          <a className="btn primary" href="#/">{tr("返回主页")}</a>
         </div>
       </div>
     );
@@ -380,24 +382,24 @@ function Shell({
             ) : null}
           </div>
           <nav className="nav">
-            <NavLink href="#/" label="主页" active={route.path === '/'} />
-            <NavLink href="#/movies" label="电影" active={route.path === '/movies' || route.path.startsWith('/movie/') || (route.path.startsWith('/item/mv_'))} />
-            <NavLink href="#/tv" label="电视剧" active={route.path === '/tv' || route.path.startsWith('/tv/') || route.path.startsWith('/item/tv_')} />
+            <NavLink href="#/" label={tr("主页")} active={route.path === '/'} />
+            <NavLink href="#/movies" label={tr("电影")} active={route.path === '/movies' || route.path.startsWith('/movie/') || (route.path.startsWith('/item/mv_'))} />
+            <NavLink href="#/tv" label={tr("电视剧")} active={route.path === '/tv' || route.path.startsWith('/tv/') || route.path.startsWith('/item/tv_')} />
             <NavLink
               href="#/collections"
-              label="系列电影"
+              label={tr("系列电影")}
               active={route.path === '/collections' || route.path.startsWith('/collection/')}
             />
             {isAdmin ? (
               <NavLink
                 href="#/pending"
-                label="待整理"
+                label={tr("待整理")}
                 active={route.path === '/pending'}
                 badge={pendingCount}
               />
             ) : null}
             {authed ? (
-              <NavLink href="#/account" label="我的" active={route.path === '/account'} />
+              <NavLink href="#/account" label={tr("我的")} active={route.path === '/account'} />
             ) : null}
           </nav>
         </div>
@@ -406,10 +408,10 @@ function Shell({
             <input
               className="input"
               type="search"
-              placeholder="搜索电影 / 电视剧..."
+              placeholder={tr("搜索电影 / 电视剧...")}
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              aria-label="全局搜索"
+              aria-label={tr("全局搜索")}
             />
           </form>
           {authed ? (
@@ -427,21 +429,19 @@ function Shell({
                 type="button"
                 className="btn ghost theme-toggle"
                 onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-                title={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
-                aria-label={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
+                title={theme === 'light' ? tr("切换到深色模式") : tr("切换到浅色模式")}
+                aria-label={theme === 'light' ? tr("切换到深色模式") : tr("切换到浅色模式")}
               >
-                {theme === 'light' ? '☾ 深色' : '☀ 浅色'}
+                {theme === 'light' ? tr("☾ 深色") : tr("☀ 浅色")}
               </button>
-              {isAdmin ? <a className={'btn ghost' + (route.path === '/settings' ? ' active-btn' : '')} href="#/settings">设置</a> : null}
+              {isAdmin ? <a className={'btn ghost' + (route.path === '/settings' ? ' active-btn' : '')} href="#/settings">{tr("设置")}</a> : null}
               <button
                 className="btn ghost"
                 onClick={() => {
                   onLogout();
                   if (route.path === '/pending' || route.path === '/settings' || route.path === '/account') navigate('/');
                 }}
-              >
-                退出
-              </button>
+              >{tr("退出")}</button>
             </>
           ) : (
             <>
@@ -449,12 +449,12 @@ function Shell({
                 type="button"
                 className="btn ghost theme-toggle"
                 onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-                title={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
-                aria-label={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
+                title={theme === 'light' ? tr("切换到深色模式") : tr("切换到浅色模式")}
+                aria-label={theme === 'light' ? tr("切换到深色模式") : tr("切换到浅色模式")}
               >
-                {theme === 'light' ? '☾ 深色' : '☀ 浅色'}
+                {theme === 'light' ? tr("☾ 深色") : tr("☀ 浅色")}
               </button>
-              <a className={'btn primary' + (route.path === '/login' ? ' active-btn' : '')} href="#/login">登录</a>
+              <a className={'btn primary' + (route.path === '/login' ? ' active-btn' : '')} href="#/login">{tr("登录")}</a>
             </>
           )}
         </div>
@@ -468,13 +468,13 @@ function Shell({
         {authed && notice ? (
           <div className="notice-box">
             <span>{notice}</span>
-            <button className="btn ghost small" onClick={() => setNotice(null)}>关闭</button>
+            <button className="btn ghost small" onClick={() => setNotice(null)}>{tr("关闭")}</button>
           </div>
         ) : null}
         {authed && scanError ? (
           <div className="error-box">
-            <span>扫描失败：{scanError}</span>
-            <button className="btn" onClick={() => setScanError('')}>关闭</button>
+            <span>{tr("扫描失败：")}{scanError}</span>
+            <button className="btn" onClick={() => setScanError('')}>{tr("关闭")}</button>
           </div>
         ) : null}
         {page}
@@ -485,6 +485,7 @@ function Shell({
 }
 
 export default function App() {
+  useI18n();
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [site, setSite] = useState<SiteInfo>({ title: 'myMediaManager', subtitle: '', intro: '', footer: '' });
@@ -558,7 +559,7 @@ export default function App() {
   }, []);
 
   if (authed === null) {
-    return <div className="center-page">正在检查登录状态...</div>;
+    return <div className="center-page">{tr("正在检查登录状态...")}</div>;
   }
   return (
     <Shell

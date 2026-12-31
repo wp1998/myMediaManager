@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { tr } from './i18n';
 
 const BASE = new URL('api/', document.baseURI).toString();
 let csrfToken = '';
@@ -37,7 +38,7 @@ function qs(params?: Record<string, QueryValue>): string {
 async function parseResponse<T>(r: Response, raw = false): Promise<T> {
   if (r.status === 401) {
     window.dispatchEvent(new CustomEvent('mm-unauthorized'));
-    throw new ApiError('未登录或会话已过期', 401, 'unauthorized');
+    throw new ApiError(tr("未登录或会话已过期"), 401, 'unauthorized');
   }
   let j: unknown;
   try {
@@ -46,16 +47,16 @@ async function parseResponse<T>(r: Response, raw = false): Promise<T> {
     // NAS Web Station 会把部分 4xx 响应替换为 HTML 错误页；按状态码给出可读提示
     if (r.status >= 400) {
       const fallback: Record<number, string> = {
-        400: '请求参数无效（HTTP 400）',
-        403: '请求被拒绝（HTTP 403）：安全校验失败或会话已变化，请刷新页面后重试',
-        404: '接口不存在（HTTP 404）',
-        405: '不支持的操作（HTTP 405）',
-        409: '操作被拒绝（HTTP 409）：扫描可能正在进行，或另一个人工管理操作尚未结束，请稍后重试',
-        429: '请求过于频繁，请稍后重试（HTTP 429）',
+        400: tr("请求参数无效（HTTP 400）"),
+        403: tr("请求被拒绝（HTTP 403）：安全校验失败或会话已变化，请刷新页面后重试"),
+        404: tr("接口不存在（HTTP 404）"),
+        405: tr("不支持的操作（HTTP 405）"),
+        409: tr("操作被拒绝（HTTP 409）：扫描可能正在进行，或另一个人工管理操作尚未结束，请稍后重试"),
+        429: tr("请求过于频繁，请稍后重试（HTTP 429）"),
       };
-      throw new ApiError(fallback[r.status] || '请求失败（HTTP ' + r.status + '）', r.status);
+      throw new ApiError(fallback[r.status] || tr("请求失败（HTTP ") + r.status + '）', r.status);
     }
-    throw new ApiError('响应无法解析（HTTP ' + r.status + '）', r.status);
+    throw new ApiError(tr("响应无法解析（HTTP ") + r.status + '）', r.status);
   }
   const obj = (j && typeof j === 'object' ? j : {}) as { ok?: boolean; error?: string; code?: string };
   if (raw) {
@@ -63,7 +64,7 @@ async function parseResponse<T>(r: Response, raw = false): Promise<T> {
     return j as T;
   }
   if (r.status >= 400 || obj.ok === false) {
-    throw new ApiError(String(obj.error || '请求失败（HTTP ' + r.status + '）'), r.status, obj.code);
+    throw new ApiError(String(obj.error || tr("请求失败（HTTP ") + r.status + '）'), r.status, obj.code);
   }
   return j as T;
 }

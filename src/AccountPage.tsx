@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
+import { tr } from './i18n';
 import type { FormEvent } from 'react';
 import { apiGet, apiPost } from './api';
 import { Poster, episodeCode } from './components';
@@ -34,15 +35,15 @@ function fmtTime(v?: string | null): string {
 function keyStatusLabel(status: string): string {
   switch (status) {
     case 'active':
-      return '有效';
+      return tr("有效");
     case 'expired':
-      return '已过期';
+      return tr("已过期");
     case 'revoked':
-      return '已撤销';
+      return tr("已撤销");
     case 'disabled':
-      return '已禁用';
+      return tr("已禁用");
     case 'user_disabled':
-      return '账号已禁用';
+      return tr("账号已禁用");
     default:
       return status;
   }
@@ -53,17 +54,17 @@ export function KeyRevealBox({ plainKey }: { plainKey: string }) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(plainKey);
-      setCopied('已复制到剪贴板');
+      setCopied(tr("已复制到剪贴板"));
     } catch {
-      setCopied('复制失败，请手动选择复制');
+      setCopied(tr("复制失败，请手动选择复制"));
     }
   };
   return (
     <div className="key-reveal-box">
-      <div className="key-reveal-title">请立即保存此 API Key（只显示这一次，关闭后无法再次查看）</div>
+      <div className="key-reveal-title">{tr("请立即保存此 API Key（只显示这一次，关闭后无法再次查看）")}</div>
       <div className="key-reveal-row">
         <code className="key-reveal-value">{plainKey}</code>
-        <button type="button" className="btn small" onClick={() => void copy()}>复制</button>
+        <button type="button" className="btn small" onClick={() => void copy()}>{tr("复制")}</button>
         {copied ? <span className="hint">{copied}</span> : null}
       </div>
     </div>
@@ -116,18 +117,18 @@ export function ApiKeyCreateForm({ users, fixedUserId, endpoint, scopes, onCreat
     e.preventDefault();
     setError('');
     if (!name.trim()) {
-      setError('请填写 Key 名称');
+      setError(tr("请填写 Key 名称"));
       return;
     }
     if (selectedScopes.length === 0) {
-      setError('请至少选择一个 Scope');
+      setError(tr("请至少选择一个 Scope"));
       return;
     }
     let expiresAt: string | null = null;
     if (expires) {
       const d = new Date(expires);
       if (Number.isNaN(d.getTime())) {
-        setError('过期时间格式不正确');
+        setError(tr("过期时间格式不正确"));
         return;
       }
       expiresAt = d.toISOString();
@@ -142,7 +143,7 @@ export function ApiKeyCreateForm({ users, fixedUserId, endpoint, scopes, onCreat
       };
       if (endpoint === 'users.php') body.userId = userId;
       const r = await apiPost<{ ok: boolean; key: string }>(endpoint, body);
-      if (!r.ok || !r.key) throw new Error('创建失败');
+      if (!r.ok || !r.key) throw new Error(tr("创建失败"));
       setName('');
       setExpires('');
       setSelectedScopes(ALL_SCOPES);
@@ -158,7 +159,7 @@ export function ApiKeyCreateForm({ users, fixedUserId, endpoint, scopes, onCreat
     <form className="key-create-form" onSubmit={submit}>
       {endpoint === 'users.php' && users && users.length > 0 ? (
         <div className="field">
-          <label className="field-label" htmlFor="key-user">所属用户</label>
+          <label className="field-label" htmlFor="key-user">{tr("所属用户")}</label>
           <select id="key-user" className="input" value={userId} onChange={(e) => setUserId(Number(e.target.value))}>
             {users.map((u) => (
               <option key={u.id} value={u.id}>{u.username}（{u.display_name || u.username}）</option>
@@ -167,19 +168,19 @@ export function ApiKeyCreateForm({ users, fixedUserId, endpoint, scopes, onCreat
         </div>
       ) : null}
       <div className="field">
-        <label className="field-label" htmlFor="key-name">Key 名称</label>
+        <label className="field-label" htmlFor="key-name">{tr("Key 名称")}</label>
         <input
           id="key-name"
           className="input"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="例如：客厅 Go 客户端"
+          placeholder={tr("例如：客厅 Go 客户端")}
           maxLength={80}
           disabled={busy}
         />
       </div>
       <div className="field">
-        <span className="field-label">权限 Scope</span>
+        <span className="field-label">{tr("权限 Scope")}</span>
         <div className="scope-options">
           {ALL_SCOPES.map((sc) => (
             <label key={sc} className="scope-option">
@@ -195,7 +196,7 @@ export function ApiKeyCreateForm({ users, fixedUserId, endpoint, scopes, onCreat
         </div>
       </div>
       <div className="field">
-        <label className="field-label" htmlFor="key-expires">过期时间（留空表示永久有效）</label>
+        <label className="field-label" htmlFor="key-expires">{tr("过期时间（留空表示永久有效）")}</label>
         <input
           id="key-expires"
           className="input"
@@ -206,7 +207,7 @@ export function ApiKeyCreateForm({ users, fixedUserId, endpoint, scopes, onCreat
         />
       </div>
       {error ? <div className="error-text">{error}</div> : null}
-      <button className="btn primary" type="submit" disabled={busy}>{busy ? '创建中...' : '创建 API Key'}</button>
+      <button className="btn primary" type="submit" disabled={busy}>{busy ? tr("创建中...") : tr("创建 API Key")}</button>
     </form>
   );
 }
@@ -240,7 +241,7 @@ export function ApiKeyTable({
   }, [keys, editingId]);
 
   if (keys.length === 0) {
-    return <div className="empty-state compact">暂无 API Key</div>;
+    return <div className="empty-state compact">{tr("暂无 API Key")}</div>;
   }
 
   const startEdit = (k: ApiKeyRecord) => {
@@ -260,7 +261,7 @@ export function ApiKeyTable({
 
   const saveScopes = async (k: ApiKeyRecord) => {
     if (draftScopes.length === 0) {
-      setEditorError('请至少选择一个 Scope');
+      setEditorError(tr("请至少选择一个 Scope"));
       return;
     }
     setSavingScopes(true);
@@ -280,14 +281,14 @@ export function ApiKeyTable({
       <table className="data-table key-table">
         <thead>
           <tr>
-            {showUser ? <th>用户</th> : null}
-            <th>名称</th>
-            <th>识别字符</th>
+            {showUser ? <th>{tr("用户")}</th> : null}
+            <th>{tr("名称")}</th>
+            <th>{tr("识别字符")}</th>
             <th>Scope</th>
-            <th>状态</th>
-            <th>创建 / 过期</th>
-            <th>最近使用</th>
-            <th>操作</th>
+            <th>{tr("状态")}</th>
+            <th>{tr("创建 / 过期")}</th>
+            <th>{tr("最近使用")}</th>
+            <th>{tr("操作")}</th>
           </tr>
         </thead>
         <tbody>
@@ -305,7 +306,7 @@ export function ApiKeyTable({
                   <td><span className={'key-status key-status-' + k.status}>{keyStatusLabel(k.status)}</span></td>
                   <td>
                     <div>{fmtTime(k.created_at)}</div>
-                    <div className="hint">过期：{k.expires_at ? fmtTime(k.expires_at) : '永久'}</div>
+                    <div className="hint">{tr("过期：")}{k.expires_at ? fmtTime(k.expires_at) : tr("永久")}</div>
                   </td>
                   <td>{fmtTime(k.last_used_at)}</td>
                   <td>
@@ -317,7 +318,7 @@ export function ApiKeyTable({
                           disabled={busy || savingScopes}
                           onClick={() => startEdit(k)}
                         >
-                          {editing ? '收起' : '修改权限'}
+                          {editing ? tr("收起") : tr("修改权限")}
                         </button>
                       ) : null}
                       {canDisable ? (
@@ -327,7 +328,7 @@ export function ApiKeyTable({
                           disabled={busy || savingScopes}
                           onClick={() => onToggleDisable(k)}
                         >
-                          {k.disabled ? '启用' : '禁用'}
+                          {k.disabled ? tr("启用") : tr("禁用")}
                         </button>
                       ) : null}
                       {!k.revoked_at ? (
@@ -336,9 +337,7 @@ export function ApiKeyTable({
                           className="btn small danger-outline"
                           disabled={busy || savingScopes}
                           onClick={() => onRevoke(k)}
-                        >
-                          撤销
-                        </button>
+                        >{tr("撤销")}</button>
                       ) : null}
                     </div>
                   </td>
@@ -368,7 +367,7 @@ export function ApiKeyTable({
                             disabled={savingScopes || draftScopes.length === 0}
                             onClick={() => void saveScopes(k)}
                           >
-                            {savingScopes ? '保存中...' : '保存权限'}
+                            {savingScopes ? tr("保存中...") : tr("保存权限")}
                           </button>
                           <button
                             type="button"
@@ -378,9 +377,7 @@ export function ApiKeyTable({
                               setEditingId(null);
                               setEditorError('');
                             }}
-                          >
-                            取消
-                          </button>
+                          >{tr("取消")}</button>
                         </div>
                       </div>
                     </td>
@@ -463,12 +460,12 @@ export default function AccountPage() {
   }, [tab, loadLikes]);
 
   async function revoke(k: ApiKeyRecord) {
-    if (!window.confirm('确认撤销 API Key「' + k.name + '」？撤销后客户端将立即无法使用。')) return;
+    if (!window.confirm(tr("确认撤销 API Key「") + k.name + tr("」？撤销后客户端将立即无法使用。"))) return;
     setBusyId(k.id);
     setNotice('');
     try {
       await apiPost('account.php', { action: 'key_revoke', id: k.id });
-      setNotice('已撤销 API Key「' + k.name + '」');
+      setNotice(tr("已撤销 API Key「") + k.name + '」');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -482,7 +479,7 @@ export default function AccountPage() {
     setNotice('');
     try {
       await apiPost('account.php', { action: 'key_disable', id: k.id, disabled: !k.disabled });
-      setNotice((k.disabled ? '已启用' : '已禁用') + ' API Key「' + k.name + '」');
+      setNotice((k.disabled ? tr("已启用") : tr("已禁用")) + ' API Key「' + k.name + '」');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -497,7 +494,7 @@ export default function AccountPage() {
     setError('');
     try {
       await apiPost('account.php', { action: 'key_update_scopes', id: k.id, scopes });
-      setNotice('已更新 API Key「' + k.name + '」的权限');
+      setNotice(tr("已更新 API Key「") + k.name + tr("」的权限"));
       await load();
     } finally {
       setBusyId(null);
@@ -508,11 +505,11 @@ export default function AccountPage() {
     e.preventDefault();
     setPasswordMessage('');
     if (newPassword.length < 6) {
-      setPasswordMessage('新密码至少 6 位');
+      setPasswordMessage(tr("新密码至少 6 位"));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPasswordMessage('两次输入的新密码不一致');
+      setPasswordMessage(tr("两次输入的新密码不一致"));
       return;
     }
     setPasswordBusy(true);
@@ -521,7 +518,7 @@ export default function AccountPage() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setPasswordMessage('密码已修改');
+      setPasswordMessage(tr("密码已修改"));
     } catch (err) {
       setPasswordMessage(err instanceof Error ? err.message : String(err));
     } finally {
@@ -533,8 +530,8 @@ export default function AccountPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>我的</h1>
-          <p className="page-sub">管理账号设置与 API Key，并查看播放进度未完成和喜欢的影视</p>
+          <h1>{tr("我的")}</h1>
+          <p className="page-sub">{tr("管理账号设置与 API Key，并查看播放进度未完成和喜欢的影视")}</p>
         </div>
       </div>
 
@@ -543,40 +540,36 @@ export default function AccountPage() {
           type="button"
           className={'tab' + (tab === 'settings' ? ' active' : '')}
           onClick={() => setTab('settings')}
-        >
-          账号设置
-        </button>
+        >{tr("账号设置")}</button>
         <button
           type="button"
           className={'tab' + (tab === 'likes' ? ' active' : '')}
           onClick={() => setTab('likes')}
-        >
-          我的喜欢
-        </button>
+        >{tr("我的喜欢")}</button>
       </div>
 
-      {tab === 'settings' && loading && !data ? <div className="empty-state">加载中...</div> : null}
+      {tab === 'settings' && loading && !data ? <div className="empty-state">{tr("加载中...")}</div> : null}
       {tab === 'settings' && error ? <div className="error-box">{error}</div> : null}
-      {notice ? <div className="notice-box"><span>{notice}</span><button className="btn ghost small" onClick={() => setNotice('')}>关闭</button></div> : null}
+      {notice ? <div className="notice-box"><span>{notice}</span><button className="btn ghost small" onClick={() => setNotice('')}>{tr("关闭")}</button></div> : null}
 
       {tab === 'settings' && data ? (
         <>
           <section className="panel">
             <div className="panel-head">
-              <h2>账号信息</h2>
-              <span className="hint">角色：{data.user.role === 'admin' ? '管理员' : '成员'}</span>
+              <h2>{tr("账号信息")}</h2>
+              <span className="hint">{tr("角色：")}{data.user.role === 'admin' ? tr("管理员") : tr("成员")}</span>
             </div>
             <div className="kv-list">
-              <div className="kv-row"><span className="kv-key">用户名</span><span className="kv-val">{data.user.username}</span></div>
-              <div className="kv-row"><span className="kv-key">显示名</span><span className="kv-val">{data.user.display_name}</span></div>
-              <div className="kv-row"><span className="kv-key">最近登录</span><span className="kv-val">{fmtTime(data.user.last_login_at)}</span></div>
+              <div className="kv-row"><span className="kv-key">{tr("用户名")}</span><span className="kv-val">{data.user.username}</span></div>
+              <div className="kv-row"><span className="kv-key">{tr("显示名")}</span><span className="kv-val">{data.user.display_name}</span></div>
+              <div className="kv-row"><span className="kv-key">{tr("最近登录")}</span><span className="kv-val">{fmtTime(data.user.last_login_at)}</span></div>
             </div>
           </section>
 
           <section className="panel">
             <div className="panel-head">
-              <h2>我的 API Key</h2>
-              <span className="hint">明文仅在创建时显示一次，服务端仅保存不可逆摘要</span>
+              <h2>{tr("我的 API Key")}</h2>
+              <span className="hint">{tr("明文仅在创建时显示一次，服务端仅保存不可逆摘要")}</span>
             </div>
             {plainKey ? <KeyRevealBox plainKey={plainKey} /> : null}
             <div className="key-create-wrap">
@@ -586,7 +579,7 @@ export default function AccountPage() {
                 scopes={data.scopes}
                 onCreated={(k) => {
                   setPlainKey(k);
-                  setNotice('API Key 创建成功，请立即复制保存');
+                  setNotice(tr("API Key 创建成功，请立即复制保存"));
                   void load();
                 }}
               />
@@ -603,25 +596,25 @@ export default function AccountPage() {
 
           <section className="panel">
             <div className="panel-head">
-              <h2>修改密码</h2>
-              <span className="hint">至少 6 位</span>
+              <h2>{tr("修改密码")}</h2>
+              <span className="hint">{tr("至少 6 位")}</span>
             </div>
             <form className="password-form" onSubmit={changePassword}>
               <div className="field">
-                <label className="field-label" htmlFor="acct-cur">当前密码</label>
+                <label className="field-label" htmlFor="acct-cur">{tr("当前密码")}</label>
                 <input id="acct-cur" className="input" type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password" />
               </div>
               <div className="field">
-                <label className="field-label" htmlFor="acct-new">新密码</label>
+                <label className="field-label" htmlFor="acct-new">{tr("新密码")}</label>
                 <input id="acct-new" className="input" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" />
               </div>
               <div className="field">
-                <label className="field-label" htmlFor="acct-confirm">确认新密码</label>
+                <label className="field-label" htmlFor="acct-confirm">{tr("确认新密码")}</label>
                 <input id="acct-confirm" className="input" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" />
               </div>
               {passwordMessage ? <div className="hint">{passwordMessage}</div> : null}
               <div>
-                <button className="btn primary" type="submit" disabled={passwordBusy}>{passwordBusy ? '保存中...' : '修改密码'}</button>
+                <button className="btn primary" type="submit" disabled={passwordBusy}>{passwordBusy ? tr("保存中...") : tr("修改密码")}</button>
               </div>
             </form>
           </section>
@@ -630,13 +623,13 @@ export default function AccountPage() {
         <div className="account-likes">
           <section className="panel">
             <div className="panel-head">
-              <h2>播放进度未完成</h2>
-              <span className="hint">共 {progressItems.length} 项</span>
+              <h2>{tr("播放进度未完成")}</h2>
+              <span className="hint">{tr("共 ")}{progressItems.length}{tr(" 项")}</span>
             </div>
-            {progressLoading ? <div className="empty-state compact">加载中...</div> : null}
+            {progressLoading ? <div className="empty-state compact">{tr("加载中...")}</div> : null}
             {progressError ? <div className="error-box">{progressError}</div> : null}
             {!progressLoading && !progressError && progressItems.length === 0 ? (
-              <div className="empty-state compact">暂无未完成的播放进度</div>
+              <div className="empty-state compact">{tr("暂无未完成的播放进度")}</div>
             ) : null}
             {progressItems.length > 0 ? (
               <div className="like-progress-list">
@@ -661,16 +654,16 @@ export default function AccountPage() {
                       <div className="like-progress-main">
                         <div className="like-progress-title">
                           <span>{p.title}</span>
-                          <span className="tag-pill">{p.kind === 'tv' ? '电视剧' : '电影'}</span>
+                          <span className="tag-pill">{p.kind === 'tv' ? tr("电视剧") : tr("电影")}</span>
                         </div>
                         {epLabel ? <div className="like-progress-sub">{epLabel}</div> : null}
                         <div className="like-progress-bar">
                           <span style={{ width: pct + '%' }} />
                         </div>
                         <div className="like-progress-meta">
-                          <span>已观看 {pct}%</span>
+                          <span>{tr("已观看 ")}{pct}%</span>
                           <span>{fmtPlaybackTime(p.position_ms)} / {fmtPlaybackTime(p.duration_ms)}</span>
-                          <span>更新于 {fmtTime(p.updated_at)}</span>
+                          <span>{tr("更新于 ")}{fmtTime(p.updated_at)}</span>
                         </div>
                       </div>
                     </a>
@@ -682,13 +675,13 @@ export default function AccountPage() {
 
           <section className="panel">
             <div className="panel-head">
-              <h2>我喜欢的影视</h2>
-              <span className="hint">共 {favTotal} 部</span>
+              <h2>{tr("我喜欢的影视")}</h2>
+              <span className="hint">{tr("共 ")}{favTotal}{tr(" 部")}</span>
             </div>
-            {favLoading ? <div className="empty-state compact">加载中...</div> : null}
+            {favLoading ? <div className="empty-state compact">{tr("加载中...")}</div> : null}
             {favError ? <div className="error-box">{favError}</div> : null}
             {!favLoading && !favError && favItems.length === 0 ? (
-              <div className="empty-state compact">还没有喜欢的影视</div>
+              <div className="empty-state compact">{tr("还没有喜欢的影视")}</div>
             ) : null}
             {favItems.length > 0 ? (
               <div className="poster-grid">
@@ -705,7 +698,7 @@ export default function AccountPage() {
                     <div className="item-card-title">{f.title}</div>
                     <div className="item-card-sub">
                       {f.year ? <span>{f.year}</span> : null}
-                      <span>{f.type === 'tv' ? '电视剧' : '电影'}</span>
+                      <span>{f.type === 'tv' ? tr("电视剧") : tr("电影")}</span>
                       {f.rating != null ? <span>★ {Number(f.rating).toFixed(1)}</span> : null}
                     </div>
                   </a>

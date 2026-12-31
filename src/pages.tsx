@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useRef } from 'react';
+import { tr } from './i18n';
 import type { FormEvent } from 'react';
 import { apiGet, useFetch } from './api';
 import { BatchScrapeDialog, DeleteDialog, RenameDialog, ScrapeDialog } from './ManageDialogs';
@@ -44,13 +45,13 @@ export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: b
       <div className="page">
         <div className="page-head">
           <div>
-            <h1>仪表盘</h1>
-            <p className="page-sub">媒体库尚未建立索引</p>
+            <h1>{tr("仪表盘")}</h1>
+            <p className="page-sub">{tr("媒体库尚未建立索引")}</p>
           </div>
         </div>
         <EmptyState
-          title="还没有扫描过媒体库"
-          hint={authed ? '点击右上角「立即扫描」，只读解析 电影 / 电视剧 目录并建立索引（不会改动任何媒体文件）。' : '媒体库尚未初始化，请登录后由管理员执行扫描。'}
+          title={tr("还没有扫描过媒体库")}
+          hint={authed ? tr("点击右上角「立即扫描」，只读解析 电影 / 电视剧 目录并建立索引（不会改动任何媒体文件）。") : tr("媒体库尚未初始化，请登录后由管理员执行扫描。")}
         />
       </div>
     );
@@ -65,43 +66,38 @@ export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: b
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>仪表盘</h1>
-          <p className="page-sub">{authed ? '媒体库索引与扫描概况' : '媒体库概览'}</p>
+          <h1>{tr("仪表盘")}</h1>
+          <p className="page-sub">{authed ? tr("媒体库索引与扫描概况") : tr("媒体库概览")}</p>
         </div>
       </div>
 
       <div className="stat-cards">
         <a className="stat-card" href="#/movies">
-          <div className="stat-card-label">电影</div>
+          <div className="stat-card-label">{tr("电影")}</div>
           <div className="stat-card-num">{movies.total}</div>
           <div className="stat-card-detail">
             {authed ? (
-              <>
-                已整理 {movies.ok} · 缺图 {movies.missing_artwork}
+              <>{tr("已整理")}{movies.ok}{tr(" · 缺图 ")}{movies.missing_artwork}
                 <br />
               </>
-            ) : null}
-            占用 {formatSize(movies.size)}
+            ) : null}{tr("占用")}{formatSize(movies.size)}
           </div>
         </a>
         <a className="stat-card" href="#/tv">
-          <div className="stat-card-label">电视剧</div>
+          <div className="stat-card-label">{tr("电视剧")}</div>
           <div className="stat-card-num">{tv.shows}</div>
           <div className="stat-card-detail">
-            {tv.episodes} 集{authed ? ' · 集待整理 ' + tv.episodes_pending : ''}
+            {tv.episodes}{tr(" 集")}{authed ? tr(" · 集待整理 ") + tv.episodes_pending : ''}
             <br />
-            {authed ? '缺图 ' + tv.missing_artwork + ' 部 · ' : ''}占用 {formatSize(tv.size)}
+            {authed ? tr("缺图 ") + tv.missing_artwork + tr(" 部 · ") : ''}{tr("占用 ")}{formatSize(tv.size)}
           </div>
         </a>
         {authed ? (
           <a className="stat-card warn" href="#/pending">
-            <div className="stat-card-label">待整理 / 异常</div>
+            <div className="stat-card-label">{tr("待整理 / 异常")}</div>
             <div className="stat-card-num">{pending.pending + pending.anomaly}</div>
-            <div className="stat-card-detail">
-              待整理 {pending.pending} · 异常 {pending.anomaly}
-              <br />
-              可重命名 / 重建 NFO / 删除
-            </div>
+            <div className="stat-card-detail">{tr("待整理")}{pending.pending}{tr(" · 异常 ")}{pending.anomaly}
+              <br />{tr("可重命名 / 重建 NFO / 删除")}</div>
           </a>
         ) : null}
         {authed ? (
@@ -111,19 +107,19 @@ export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: b
           onClick={() => setShowScanDetail((v) => !v)}
           aria-expanded={showScanDetail}
           aria-controls="last-scan-detail"
-          title={showScanDetail ? '收起最近一次扫描详情' : '展开最近一次扫描详情'}
+          title={showScanDetail ? tr("收起最近一次扫描详情") : tr("展开最近一次扫描详情")}
         >
-          <div className="stat-card-label">最近扫描</div>
-          <div className="stat-card-num small">{last ? (last.status === 'done' ? '完成' : last.status === 'failed' ? '失败' : '进行中') : '未扫描'}</div>
+          <div className="stat-card-label">{tr("最近扫描")}</div>
+          <div className="stat-card-num small">{last ? (last.status === 'done' ? tr("完成") : last.status === 'failed' ? tr("失败") : tr("进行中")) : tr("未扫描")}</div>
           <div className="stat-card-detail">
             {last ? (
               <>
                 {formatTime(last.finished_at || last.started_at || last.created_at)}
                 <br />
-                {res ? '耗时 ' + formatDuration(res.durationMs) : last.error || last.phase || ''}
+                {res ? tr("耗时 ") + formatDuration(res.durationMs) : last.error || last.phase || ''}
               </>
             ) : (
-              '点击右上角「立即扫描」'
+              tr("点击右上角「立即扫描」")
             )}
           </div>
         </button>
@@ -133,7 +129,7 @@ export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: b
       {authed && showScanDetail ? (
       <section className="panel" id="last-scan-detail">
         <div className="panel-head">
-          <h2>最近一次扫描详情</h2>
+          <h2>{tr("最近一次扫描详情")}</h2>
           {last ? (
             <span className="hint">
               <code>{last.id}</code>
@@ -141,44 +137,35 @@ export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: b
           ) : null}
         </div>
         {!last ? (
-          <div className="hint">尚未执行过扫描。</div>
+          <div className="hint">{tr("尚未执行过扫描。")}</div>
         ) : res ? (
           <div className="scan-grid">
             <div>
-              <div className="sg-label">电影目录</div>
+              <div className="sg-label">{tr("电影目录")}</div>
               <div className="sg-val">{res.movies.total}</div>
-              <div className="sg-sub">
-                已整理 {res.movies.ok} · 缺图 {res.movies.missing_artwork}
-                <br />
-                待整理 {res.movies.pending} · 异常 {res.movies.anomaly} · 未变动跳过 {res.movies.unchanged ?? 0}
+              <div className="sg-sub">{tr("已整理")}{res.movies.ok}{tr(" · 缺图 ")}{res.movies.missing_artwork}
+                <br />{tr("待整理")}{res.movies.pending}{tr(" · 异常 ")}{res.movies.anomaly}{tr(" · 未变动跳过 ")}{res.movies.unchanged ?? 0}
               </div>
             </div>
             <div>
-              <div className="sg-label">电视剧</div>
+              <div className="sg-label">{tr("电视剧")}</div>
               <div className="sg-val">
-                {res.tv.shows} 部 / {res.tv.episodes} 集
-              </div>
-              <div className="sg-sub">
-                已整理 {res.tv.ok} 部 · 缺图 {res.tv.missing_artwork} 部
-                <br />
-                待整理 {res.tv.pending} · 异常 {res.tv.anomaly} · 集待整理 {res.tv.episodes_pending} · 未变动跳过 {res.tv.unchanged ?? 0} 部
-              </div>
+                {res.tv.shows}{tr(" 部 / ")}{res.tv.episodes}{tr("集")}</div>
+              <div className="sg-sub">{tr("已整理")}{res.tv.ok}{tr(" 部 · 缺图 ")}{res.tv.missing_artwork}{tr("部")}<br />{tr("待整理")}{res.tv.pending}{tr(" · 异常 ")}{res.tv.anomaly}{tr(" · 集待整理 ")}{res.tv.episodes_pending}{tr(" · 未变动跳过 ")}{res.tv.unchanged ?? 0}{tr("部")}</div>
             </div>
             <div>
-              <div className="sg-label">索引</div>
-              <div className="sg-val">{res.fts} 文档</div>
+              <div className="sg-label">{tr("索引")}</div>
+              <div className="sg-val">{res.fts}{tr(" 文档")}</div>
               <div className="sg-sub">
-                {res.genres} 个类型
-                <br />
-                耗时 {formatDuration(res.durationMs)}
+                {res.genres}{tr("个类型")}<br />{tr("耗时")}{formatDuration(res.durationMs)}
               </div>
             </div>
           </div>
         ) : last.status === 'failed' ? (
-          <div className="error-text">扫描失败：{last.error || '未知错误'}</div>
+          <div className="error-text">{tr("扫描失败：")}{last.error || tr("未知错误")}</div>
         ) : (
           <div className="hint">
-            {last.phase || '进行中'} {last.progress} / {last.total}
+            {last.phase || tr("进行中")} {last.progress} / {last.total}
           </div>
         )}
       </section>
@@ -187,8 +174,8 @@ export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: b
       {data.recent && data.recent.length > 0 ? (
         <section className="panel">
           <div className="panel-head">
-            <h2>最近加入索引</h2>
-            <a className="link" href="#/movies">全部电影 →</a>
+            <h2>{tr("最近加入索引")}</h2>
+            <a className="link" href="#/movies">{tr("全部电影 →")}</a>
           </div>
           <div className="poster-grid">
             {data.recent.map((it) => (
@@ -204,12 +191,12 @@ export function HomePage({ refreshKey, authed }: { refreshKey: number; authed: b
 // ============ 电影 / 电视剧 浏览 ============
 
 const SORT_OPTIONS: Array<{ value: string; label: string; hint?: string }> = [
-  { value: 'title', label: '标题' },
-  { value: 'year', label: '年份' },
-  { value: 'rating', label: '评分' },
-  { value: 'size', label: '大小' },
-  { value: 'added', label: '加入时间', hint: '电影/电视剧文件夹的创建时间（放入 NAS 的时间）' },
-  { value: 'updated', label: '更新时间', hint: '文件夹内视频文件的最近变动时间（创建、重命名、修改）' },
+  { value: 'title', label: "标题" },
+  { value: 'year', label: "年份" },
+  { value: 'rating', label: "评分" },
+  { value: 'size', label: "大小" },
+  { value: 'added', label: "加入时间", hint: "电影/电视剧文件夹的创建时间（放入 NAS 的时间）" },
+  { value: 'updated', label: "更新时间", hint: "文件夹内视频文件的最近变动时间（创建、重命名、修改）" },
 ];
 
 function highlightMatch(text: string, query: string) {
@@ -249,8 +236,8 @@ function OrgFilterCombobox({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const listId = 'org-combo-list-' + type;
-  const labelAll = type === 'movie' ? '全部制作公司' : '全部公司 / 平台';
-  const kindLabel = type === 'movie' ? '制作公司' : '公司 / 平台';
+  const labelAll = type === 'movie' ? tr("全部制作公司") : tr("全部公司 / 平台");
+  const kindLabel = type === 'movie' ? tr("制作公司") : tr("公司 / 平台");
   const trimmedQuery = query.trim();
   const lowerQuery = trimmedQuery.toLowerCase();
 
@@ -331,8 +318,8 @@ function OrgFilterCombobox({
         <button
           type="button"
           className="org-combo-clear"
-          aria-label={'清除' + kindLabel + '筛选'}
-          title="清除筛选"
+          aria-label={tr("清除") + kindLabel + tr("筛选")}
+          title={tr("清除筛选")}
           onClick={(e) => {
             e.stopPropagation();
             closeCombo();
@@ -349,7 +336,7 @@ function OrgFilterCombobox({
             className="input org-combo-search"
             type="text"
             autoComplete="off"
-            placeholder={type === 'movie' ? '搜索制作公司…' : '搜索公司 / 平台…'}
+            placeholder={type === 'movie' ? tr("搜索制作公司…") : tr("搜索公司 / 平台…")}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -383,11 +370,11 @@ function OrgFilterCombobox({
             aria-controls={listId}
             aria-autocomplete="list"
             aria-activedescendant={active >= 0 && active < entries.length ? listId + '-opt-' + active : undefined}
-            aria-label={type === 'movie' ? '搜索制作公司' : '搜索公司 / 平台'}
+            aria-label={type === 'movie' ? tr("搜索制作公司") : tr("搜索公司 / 平台")}
           />
           <div className="org-combo-list" id={listId} role="listbox" aria-label={kindLabel}>
             {entries.length === 0 ? (
-              <div className="org-combo-empty">没有匹配的{kindLabel}，请换个关键词试试</div>
+              <div className="org-combo-empty">{tr("没有匹配的")}{kindLabel}{tr("，请换个关键词试试")}</div>
             ) : (
               entries.map((e, idx) => {
                 const selected = e.name === value;
@@ -416,13 +403,12 @@ function OrgFilterCombobox({
           <div className="org-combo-foot">
             {lowerQuery
               ? filtered.length > ORG_OPTION_LIMIT
-                ? '匹配 ' + filtered.length + ' 项，仅显示前 ' + ORG_OPTION_LIMIT + ' 项，请输入更精确的关键词'
-                : '匹配 ' + filtered.length + ' 项'
+                ? tr("匹配 ") + filtered.length + tr(" 项，仅显示前 ") + ORG_OPTION_LIMIT + tr(" 项，请输入更精确的关键词")
+                : tr("匹配 ") + filtered.length + tr(" 项")
               : options.length > ORG_OPTION_LIMIT
-                ? '共 ' + options.length + ' 个选项，已显示数量最多的前 ' + ORG_OPTION_LIMIT + ' 项，输入关键词可搜索全部'
-                : '共 ' + options.length + ' 个选项'}
-            {' · '}↑↓ 选择 · Enter 确认 · Esc 关闭
-          </div>
+                ? tr("共 ") + options.length + tr(" 个选项，已显示数量最多的前 ") + ORG_OPTION_LIMIT + tr(" 项，输入关键词可搜索全部")
+                : tr("共 ") + options.length + tr(" 个选项")}
+            {' · '}{tr("↑↓ 选择 · Enter 确认 · Esc 关闭")}</div>
         </div>
       ) : null}
     </div>
@@ -548,7 +534,7 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
   };
 
   const hasFilter = !!(q || genre || year || org || seasons);
-  const label = type === 'movie' ? '电影' : '电视剧';
+  const label = type === 'movie' ? tr("电影") : tr("电视剧");
   const data = list.data;
   const items: ItemSummary[] = data ? data.items : [];
 
@@ -558,10 +544,10 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
         <div>
           <h1>{label}</h1>
           <p className="page-sub">
-            {data && data.ok ? '共 ' + data.total + ' ' + (type === 'movie' ? '部' : '部电视剧') : '浏览媒体库'}
-            {q ? ' · 筛选「' + q + '」' : ''}
-            {org ? ' · ' + (type === 'movie' ? '制作公司「' : '公司 / 平台「') + org + '」' : ''}
-            {seasons === 'missing' ? ' · 季缺失' : seasons === 'complete' ? ' · 季完整' : ''}
+            {data && data.ok ? tr("共 ") + data.total + ' ' + (type === 'movie' ? tr("部") : tr("部电视剧")) : tr("浏览媒体库")}
+            {q ? tr(" · 筛选「") + q + '」' : ''}
+            {org ? ' · ' + (type === 'movie' ? tr("制作公司「") : tr("公司 / 平台「")) + org + '」' : ''}
+            {seasons === 'missing' ? tr(" · 季缺失") : seasons === 'complete' ? tr(" · 季完整") : ''}
           </p>
         </div>
       </div>
@@ -573,7 +559,7 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
               className="input filter-search"
               type="search"
               autoComplete="off"
-              placeholder={type === 'movie' ? '按片名 / 原名 / 目录筛选（输入即联想）' : '按剧名 / 原名 / 目录筛选（输入即联想）'}
+              placeholder={type === 'movie' ? tr("按片名 / 原名 / 目录筛选（输入即联想）") : tr("按剧名 / 原名 / 目录筛选（输入即联想）")}
               value={searchText}
               onChange={(e) => {
                 setSearchText(e.target.value);
@@ -601,10 +587,10 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
               }}
             />
             {suggestOpen && suggestQuery ? (
-              <div className="search-suggest" role="listbox" aria-label={type === 'movie' ? '电影联想结果' : '电视剧联想结果'}>
-                {suggestLoading && suggestions.length === 0 ? <div className="suggest-empty">正在联想匹配...</div> : null}
+              <div className="search-suggest" role="listbox" aria-label={type === 'movie' ? tr("电影联想结果") : tr("电视剧联想结果")}>
+                {suggestLoading && suggestions.length === 0 ? <div className="suggest-empty">{tr("正在联想匹配...")}</div> : null}
                 {!suggestLoading && suggestions.length === 0 ? (
-                  <div className="suggest-empty">没有匹配的{type === 'movie' ? '电影' : '电视剧'}，按 Enter 或点「筛选」仍可按关键词筛选列表</div>
+                  <div className="suggest-empty">{tr("没有匹配的")}{type === 'movie' ? tr("电影") : tr("电视剧")}{tr("，按 Enter 或点「筛选」仍可按关键词筛选列表")}</div>
                 ) : null}
                 {suggestions.map((s, idx) => (
                   <a
@@ -637,22 +623,22 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
                   </a>
                 ))}
                 {suggestions.length > 0 ? (
-                  <div className="suggest-foot">↑↓ 选择 · Enter 打开详情 · 直接回车或点「筛选」按关键词筛选列表</div>
+                  <div className="suggest-foot">{tr("↑↓ 选择 · Enter 打开详情 · 直接回车或点「筛选」按关键词筛选列表")}</div>
                 ) : null}
               </div>
             ) : null}
           </div>
-          <button className="btn primary" type="submit">筛选</button>
-          <select className="input select" value={genre} onChange={(e) => go({ genre: e.target.value })} aria-label="类型">
-            <option value="">全部类型</option>
+          <button className="btn primary" type="submit">{tr("筛选")}</button>
+          <select className="input select" value={genre} onChange={(e) => go({ genre: e.target.value })} aria-label={tr("类型")}>
+            <option value="">{tr("全部类型")}</option>
             {(facets.data?.genres || []).map((g) => (
               <option key={g.name} value={g.name}>
                 {g.name} ({g.count})
               </option>
             ))}
           </select>
-          <select className="input select" value={year} onChange={(e) => go({ year: e.target.value })} aria-label="年份">
-            <option value="">全部年份</option>
+          <select className="input select" value={year} onChange={(e) => go({ year: e.target.value })} aria-label={tr("年份")}>
+            <option value="">{tr("全部年份")}</option>
             {(facets.data?.years || []).map((y) => (
               <option key={y.year} value={String(y.year)}>
                 {y.year} ({y.count})
@@ -666,13 +652,11 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
             onSelect={(v) => go({ org: v })}
           />
           {type === 'tv' ? (
-            <select className="input select" value={seasons} onChange={(e) => go({ seasons: e.target.value })} aria-label="季状态">
-              <option value="">全部季状态</option>
-              <option value="missing">
-                季缺失{facets.data?.seasonFilters ? ' (' + facets.data.seasonFilters.missing + ')' : ''}
+            <select className="input select" value={seasons} onChange={(e) => go({ seasons: e.target.value })} aria-label={tr("季状态")}>
+              <option value="">{tr("全部季状态")}</option>
+              <option value="missing">{tr("季缺失")}{facets.data?.seasonFilters ? ' (' + facets.data.seasonFilters.missing + ')' : ''}
               </option>
-              <option value="complete">
-                季完整{facets.data?.seasonFilters ? ' (' + facets.data.seasonFilters.complete + ')' : ''}
+              <option value="complete">{tr("季完整")}{facets.data?.seasonFilters ? ' (' + facets.data.seasonFilters.complete + ')' : ''}
               </option>
             </select>
           ) : null}
@@ -683,21 +667,18 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
               const v = e.target.value;
               go({ sort: v, order: v === 'title' ? 'asc' : 'desc' });
             }}
-            aria-label="排序"
+            aria-label={tr("排序")}
           >
             {SORT_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value} title={o.hint}>
-                按{o.label}
+              <option key={o.value} value={o.value} title={o.hint ? tr(o.hint) : undefined}>{tr("按")}{tr(o.label)}
               </option>
             ))}
           </select>
           <button className="btn" type="button" onClick={() => go({ order: effectiveOrder === 'asc' ? 'desc' : 'asc' })}>
-            {effectiveOrder === 'asc' ? '↑ 升序' : '↓ 降序'}
+            {effectiveOrder === 'asc' ? tr("↑ 升序") : tr("↓ 降序")}
           </button>
           {hasFilter ? (
-            <button className="btn ghost" type="button" onClick={() => go({ q: '', genre: '', year: '', org: '', seasons: '' })}>
-              清除筛选
-            </button>
+            <button className="btn ghost" type="button" onClick={() => go({ q: '', genre: '', year: '', org: '', seasons: '' })}>{tr("清除筛选")}</button>
           ) : null}
         </form>
       </div>
@@ -705,10 +686,10 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
       {list.error && !data ? <ErrorBox message={list.error} onRetry={list.reload} /> : null}
       {list.loading && !data ? <Loading /> : null}
       {data && data.initialized === false ? (
-        <EmptyState title="数据库尚未初始化" hint="请先点击右上角「立即扫描」建立媒体索引。" />
+        <EmptyState title={tr("数据库尚未初始化")} hint={tr("请先点击右上角「立即扫描」建立媒体索引。")} />
       ) : null}
       {data && data.initialized !== false && items.length === 0 && !list.loading ? (
-        <EmptyState title={hasFilter ? '没有符合筛选条件的条目' : '媒体库为空'} hint={hasFilter ? '尝试调整或清除筛选条件。' : '点击右上角「立即扫描」。'} />
+        <EmptyState title={hasFilter ? tr("没有符合筛选条件的条目") : tr("媒体库为空")} hint={hasFilter ? tr("尝试调整或清除筛选条件。") : tr("点击右上角「立即扫描」。")} />
       ) : null}
       {items.length > 0 ? (
         <>
@@ -732,9 +713,9 @@ export function LibraryPage({ type, route, refreshKey }: { type: 'movie' | 'tv';
 // ============ 待整理 / 异常 ============
 
 const PENDING_TYPE_LABELS: Record<string, string> = {
-  movie: '电影',
-  tv: '电视剧',
-  episode: '单集',
+  movie: "电影",
+  tv: "电视剧",
+  episode: "单集",
 };
 
 function PendingRow({
@@ -765,7 +746,7 @@ function PendingRow({
             type="checkbox"
             checked={!!selected}
             onChange={() => onToggleSelect?.(p)}
-            aria-label={'选择待整理项 ' + (p.title || p.source_path)}
+            aria-label={tr("选择待整理项 ") + (p.title || p.source_path)}
           />
         ) : null}
       </div>
@@ -775,41 +756,39 @@ function PendingRow({
       <div className="pending-main">
         <div className="pending-head">
           <div className="pending-title">
-            {p.title || '未命名'}
+            {p.title || tr("未命名")}
             {p.year ? <span className="hint"> ({p.year})</span> : null}
             {p.season != null || p.episode != null ? (
               <span className="chip small">{episodeCode(p.season, p.episode)}</span>
             ) : null}
           </div>
           <div className="pending-meta">
-            <span className="chip small">{PENDING_TYPE_LABELS[p.guessed_type] || p.guessed_type}</span>
-            {p.show_hint ? <span className="hint">剧名：{p.show_hint}</span> : null}
-            {p.confidence ? <span className="hint">置信度 {Math.round(p.confidence * 100)}%</span> : null}
+            <span className="chip small">{tr(PENDING_TYPE_LABELS[p.guessed_type] || p.guessed_type)}</span>
+            {p.show_hint ? <span className="hint">{tr("剧名：")}{p.show_hint}</span> : null}
+            {p.confidence ? <span className="hint">{tr("置信度 ")}{Math.round(p.confidence * 100)}%</span> : null}
           </div>
         </div>
         <div className="pending-reason">{p.reason || '—'}</div>
         <div className="pending-path">{p.source_path}</div>
         {missing ? (
           <div className="pending-actions">
-            <span className="hint">路径不存在（重新扫描后清除）</span>
+            <span className="hint">{tr("路径不存在（重新扫描后清除）")}</span>
           </div>
         ) : (
           <div className="pending-actions">
             <div className="pending-actions-main">
               {(isDir && mediaType) || p.guessed_type === 'episode' ? (
                 <button type="button" className="btn small" onClick={() => onScrape(p)}>
-                  {p.guessed_type === 'movie' ? '刮削电影' : p.guessed_type === 'episode' ? '刮削本集' : '刮削电视剧'}
+                  {p.guessed_type === 'movie' ? tr("刮削电影") : p.guessed_type === 'episode' ? tr("刮削本集") : tr("刮削电视剧")}
                 </button>
               ) : null}
               <button type="button" className="btn small" onClick={() => onRename(p)}>
-                {isDir ? '重命名目录/文件' : '重命名文件'}
+                {isDir ? tr("重命名目录/文件") : tr("重命名文件")}
               </button>
             </div>
             {isDir && mediaType ? (
               <div className="pending-actions-danger">
-                <button type="button" className="btn small danger-outline" onClick={() => onDelete(p)}>
-                  删除目录
-                </button>
+                <button type="button" className="btn small danger-outline" onClick={() => onDelete(p)}>{tr("删除目录")}</button>
               </div>
             ) : null}
           </div>
@@ -832,7 +811,7 @@ function PendingSeasonGroupRow({
   onToggleSelect?: (p: PendingItem) => void;
   onScrape: (p: PendingItem) => void;
 }) {
-  const showTitle = p.tv_show_title || p.show_hint || p.title || '未命名';
+  const showTitle = p.tv_show_title || p.show_hint || p.title || tr("未命名");
   const showYear = p.tv_show_year ?? p.year;
   const season = p.tv_season ?? p.season;
   const members = p.tv_group_members || [];
@@ -840,11 +819,11 @@ function PendingSeasonGroupRow({
   const codes = members
     .map((m) => episodeCode(m.season ?? season, m.episode))
     .filter((x) => x && x !== 'S??E??');
-  const preview = codes.slice(0, 8).join('、') + (codes.length > 8 ? ' 等' : '');
+  const preview = codes.slice(0, 8).join('、') + (codes.length > 8 ? tr(" 等") : '');
   const seasonDir = p.tv_season_dir || p.source_path.replace(/[\\/][^\\/]+$/, '');
   const missing = p.kind === 'missing';
   const newSeason = p.tv_group_mode === 'new_season' || (p.tv_season_ok_count ?? 0) === 0;
-  const actionLabel = newSeason ? '刮削新季' : '刮削本季';
+  const actionLabel = newSeason ? tr("刮削新季") : tr("刮削本季");
   return (
     <div className={'pending-row ' + p.status + (selected ? ' selected' : '')}>
       <div className="pending-select">
@@ -853,7 +832,7 @@ function PendingSeasonGroupRow({
             type="checkbox"
             checked={!!selected}
             onChange={() => onToggleSelect?.(p)}
-            aria-label={'选择待整理项 ' + (showTitle || p.source_path) + (season != null ? ' 第 ' + season + ' 季' : '')}
+            aria-label={tr("选择待整理项 ") + (showTitle || p.source_path) + (season != null ? tr(" 第 ") + season + tr(" 季") : '')}
           />
         ) : null}
       </div>
@@ -865,21 +844,21 @@ function PendingSeasonGroupRow({
           <div className="pending-title">
             {showTitle}
             {showYear ? <span className="hint"> ({showYear})</span> : null}
-            <span className="chip small">{season === 0 ? '特别篇' : '第 ' + (season ?? '?') + ' 季'}</span>
+            <span className="chip small">{season === 0 ? tr("特别篇") : tr("第 ") + (season ?? '?') + tr(" 季")}</span>
           </div>
           <div className="pending-meta">
-            <span className="chip small">电视剧</span>
-            <span className="hint">待整理 {count} 集</span>
-            {p.confidence ? <span className="hint">置信度 {Math.round(p.confidence * 100)}%</span> : null}
+            <span className="chip small">{tr("电视剧")}</span>
+            <span className="hint">{tr("待整理 ")}{count}{tr(" 集")}</span>
+            {p.confidence ? <span className="hint">{tr("置信度 ")}{Math.round(p.confidence * 100)}%</span> : null}
           </div>
         </div>
         <div className="pending-reason">
-          {newSeason ? '整季缺少 NFO' : '本季部分分集缺少 NFO'}（待整理 {count} 集{preview ? '：' + preview : ''}）
+          {newSeason ? tr("整季缺少 NFO") : tr("本季部分分集缺少 NFO")}{tr("（待整理 ")}{count}{tr(" 集")}{preview ? '：' + preview : ''}）
         </div>
         <div className="pending-path">{seasonDir || p.source_path}</div>
         {missing ? (
           <div className="pending-actions">
-            <span className="hint">路径不存在（重新扫描后清除）</span>
+            <span className="hint">{tr("路径不存在（重新扫描后清除）")}</span>
           </div>
         ) : (
           <div className="pending-actions">
@@ -1084,20 +1063,17 @@ export function PendingPage({
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>待整理 / 异常</h1>
-          <p className="page-sub">自动扫描只读发现的问题目录/文件；可在此显式触发刮削、重命名或删除目录（刮削和重命名后自动写入 NFO）</p>
+          <h1>{tr("待整理 / 异常")}</h1>
+          <p className="page-sub">{tr("自动扫描只读发现的问题目录/文件；可在此显式触发刮削、重命名或删除目录（刮削和重命名后自动写入 NFO）")}</p>
         </div>
       </div>
 
       <div className="tabs">
-        <button className={'tab' + (status === '' ? ' active' : '')} onClick={() => go({ status: '' })}>
-          全部 <span className="tab-count">{total}</span>
+        <button className={'tab' + (status === '' ? ' active' : '')} onClick={() => go({ status: '' })}>{tr("全部")}<span className="tab-count">{total}</span>
         </button>
-        <button className={'tab' + (status === 'pending' ? ' active' : '')} onClick={() => go({ status: 'pending' })}>
-          待整理 <span className="tab-count">{summary.pending}</span>
+        <button className={'tab' + (status === 'pending' ? ' active' : '')} onClick={() => go({ status: 'pending' })}>{tr("待整理")}<span className="tab-count">{summary.pending}</span>
         </button>
-        <button className={'tab' + (status === 'anomaly' ? ' active' : '')} onClick={() => go({ status: 'anomaly' })}>
-          异常 <span className="tab-count">{summary.anomaly}</span>
+        <button className={'tab' + (status === 'anomaly' ? ' active' : '')} onClick={() => go({ status: 'anomaly' })}>{tr("异常")}<span className="tab-count">{summary.anomaly}</span>
         </button>
       </div>
 
@@ -1112,33 +1088,31 @@ export function PendingPage({
           <input
             className="input filter-search"
             type="search"
-            placeholder="按标题 / 路径 / 剧名筛选"
+            placeholder={tr("按标题 / 路径 / 剧名筛选")}
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
           />
-          <button className="btn primary" type="submit">筛选</button>
-          <select className="input select" value={type} onChange={(e) => go({ type: e.target.value })} aria-label="类型">
-            <option value="">全部类型</option>
-            <option value="movie">电影</option>
-            <option value="tv">电视剧</option>
-            <option value="episode">单集</option>
+          <button className="btn primary" type="submit">{tr("筛选")}</button>
+          <select className="input select" value={type} onChange={(e) => go({ type: e.target.value })} aria-label={tr("类型")}>
+            <option value="">{tr("全部类型")}</option>
+            <option value="movie">{tr("电影")}</option>
+            <option value="tv">{tr("电视剧")}</option>
+            <option value="episode">{tr("单集")}</option>
           </select>
           {status || type || q ? (
-            <button className="btn ghost" type="button" onClick={() => go({ status: '', type: '', q: '' })}>
-              清除筛选
-            </button>
+            <button className="btn ghost" type="button" onClick={() => go({ status: '', type: '', q: '' })}>{tr("清除筛选")}</button>
           ) : null}
         </form>
       </div>
 
       {error && !data ? <ErrorBox message={error} onRetry={reload} /> : null}
       {loading && !data ? <Loading /> : null}
-      {data && data.initialized === false ? <EmptyState title="数据库尚未初始化" hint="请先点击右上角「立即扫描」。" /> : null}
+      {data && data.initialized === false ? <EmptyState title={tr("数据库尚未初始化")} hint={tr("请先点击右上角「立即扫描」。")} /> : null}
       {data && data.initialized !== false && displayRows.length === 0 && !loading ? (
         handledIds.size > 0 ? (
-          <EmptyState title="已处理的条目等待重新扫描" hint="稍后将自动重新扫描更新分类；完成后列表会自动刷新。" />
+          <EmptyState title={tr("已处理的条目等待重新扫描")} hint={tr("稍后将自动重新扫描更新分类；完成后列表会自动刷新。")} />
         ) : (
-          <EmptyState title="没有待整理或异常项" hint="媒体库目录结构完整。" />
+          <EmptyState title={tr("没有待整理或异常项")} hint={tr("媒体库目录结构完整。")} />
         )
       ) : null}
       {eligibleRows.length > 0 ? (
@@ -1152,22 +1126,19 @@ export function PendingPage({
                 setSelectedIds(e.target.checked ? new Set(eligibleRows.map((r) => r.item.id)) : new Set());
               }}
             />
-            <span>全选可批量刮削（{eligibleRows.length} 项）</span>
+            <span>{tr("全选可批量刮削（")}{eligibleRows.length}{tr(" 项）")}</span>
           </label>
           {selectedEligibleCount > 0 ? (
             <>
-              <span className="hint">已选 {selectedEligibleCount} 项</span>
+              <span className="hint">{tr("已选 ")}{selectedEligibleCount}{tr(" 项")}</span>
               <div className="pending-bulk-actions">
-                <button type="button" className="btn ghost" onClick={() => setSelectedIds(new Set())}>
-                  取消选择
-                </button>
-                <button type="button" className="btn primary" onClick={openBatchDialog}>
-                  批量刮削 ({selectedEligibleCount})
+                <button type="button" className="btn ghost" onClick={() => setSelectedIds(new Set())}>{tr("取消选择")}</button>
+                <button type="button" className="btn primary" onClick={openBatchDialog}>{tr("批量刮削 (")}{selectedEligibleCount})
                 </button>
               </div>
             </>
           ) : (
-            <span className="hint">勾选多个电影或电视剧后可批量自动匹配 TMDB 并刮削；开始前可预览并改选候选</span>
+            <span className="hint">{tr("勾选多个电影或电视剧后可批量自动匹配 TMDB 并刮削；开始前可预览并改选候选")}</span>
           )}
         </div>
       ) : null}
@@ -1199,7 +1170,7 @@ export function PendingPage({
               />
             );
           })}
-          {data && data.total > (data.items?.length || 0) ? <div className="hint">仅显示前 {data.items?.length || 0} 条，共 {data.total} 条。</div> : null}
+          {data && data.total > (data.items?.length || 0) ? <div className="hint">{tr("仅显示前 ")}{data.items?.length || 0}{tr(" 条，共 ")}{data.total}{tr(" 条。")}</div> : null}
         </div>
       ) : null}
 
@@ -1252,28 +1223,28 @@ export function SearchPage({ route, refreshKey }: { route: Route; refreshKey: nu
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>搜索</h1>
+          <h1>{tr("搜索")}</h1>
           <p className="page-sub">
             {q
-              ? '关键词「' + q + '」' + (data && data.ok ? ' · 约 ' + data.total + ' 条结果（FTS5）' : '')
-              : '在顶部搜索框输入片名、原名、演员、类型等'}
+              ? tr("关键词「") + q + '」' + (data && data.ok ? tr(" · 约 ") + data.total + tr(" 条结果（FTS5）") : '')
+              : tr("在顶部搜索框输入片名、原名、演员、类型等")}
           </p>
         </div>
       </div>
       {q ? null : (
         <EmptyState
-          title="输入关键词开始搜索"
-          hint="支持中文逐字、英文前缀；搜索电影、电视剧标题、原名、简介、演员、类型与分集信息。"
+          title={tr("输入关键词开始搜索")}
+          hint={tr("支持中文逐字、英文前缀；搜索电影、电视剧标题、原名、简介、演员、类型与分集信息。")}
         />
       )}
       {error && !data ? <ErrorBox message={error} onRetry={reload} /> : null}
-      {loading && !data ? <Loading text="搜索中..." /> : null}
-      {data && data.ok === false ? <ErrorBox message={data.error || '搜索失败'} onRetry={reload} /> : null}
+      {loading && !data ? <Loading text={tr("搜索中...")} /> : null}
+      {data && data.ok === false ? <ErrorBox message={data.error || tr("搜索失败")} onRetry={reload} /> : null}
       {q && data && data.ok ? (
         <>
           {items.length > 0 ? (
             <section className="panel">
-              <div className="panel-head"><h2>影视条目（{items.length}）</h2></div>
+              <div className="panel-head"><h2>{tr("影视条目（")}{items.length}）</h2></div>
               <div className="poster-grid">
                 {items.map((it) => (
                   <ItemCard item={it} key={it.id} />
@@ -1283,20 +1254,20 @@ export function SearchPage({ route, refreshKey }: { route: Route; refreshKey: nu
           ) : null}
           {episodes.length > 0 ? (
             <section className="panel">
-              <div className="panel-head"><h2>分集（{episodes.length}）</h2></div>
+              <div className="panel-head"><h2>{tr("分集（")}{episodes.length}）</h2></div>
               <div className="pending-list">
                 {episodes.map((e) => (
                   <a className="search-episode" key={e.id} href={'#/tv/' + e.show_id}>
                     <div className="episode-code">{episodeCode(e.season, e.episode)}</div>
                     <div className="episode-main">
                       <div className="episode-title">
-                        {e.title || '未命名'}
+                        {e.title || tr("未命名")}
                         <span className="hint">
                           {' · '}
                           {e.show_title}
                           {e.show_year ? ' (' + e.show_year + ')' : ''}
                         </span>
-                        {e.state === 'pending' ? <span className="pill warn">待整理</span> : null}
+                        {e.state === 'pending' ? <span className="pill warn">{tr("待整理")}</span> : null}
                       </div>
                       {e.overview ? <div className="episode-overview">{e.overview}</div> : null}
                     </div>
@@ -1310,7 +1281,7 @@ export function SearchPage({ route, refreshKey }: { route: Route; refreshKey: nu
             </section>
           ) : null}
           {items.length === 0 && episodes.length === 0 ? (
-            <EmptyState title="没有找到匹配结果" hint="尝试减少关键词或换一个词。" />
+            <EmptyState title={tr("没有找到匹配结果")} hint={tr("尝试减少关键词或换一个词。")} />
           ) : null}
         </>
       ) : null}
