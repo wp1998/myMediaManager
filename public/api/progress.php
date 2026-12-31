@@ -7,6 +7,8 @@
  * GET  ?action=get&episodeId=<id>         读取剧集单集进度
  * POST { itemId | episodeId, positionMs, durationMs, playing, finished }
  *      幂等更新或清除已完成进度，需要 personal:write
+ * POST { action: 'delete', mediaKind: 'movie' | 'episode' | 'tv', mediaId: '<id>' }
+ *      删除单条播放进度记录，需要 personal:write
  *
  * Bearer Key 按 Key 所属用户鉴权；Cookie 网页会话按登录用户鉴权并对写操作校验 CSRF。
  */
@@ -106,6 +108,20 @@ if ($method === 'GET') {
 if ($method !== 'POST') progress_fail('不支持的方法', 'method', 405);
 $identity = require_personal_user('personal:write');
 $body = request_json();
+$action = isset($body['action']) && is_string($body['action']) ? trim($body['action']) : '';
+if ($action === 'delete') {
+    $db = app_db();
+    if (!$db) progress_fail('数据库尚未初始化', 'not_initialized', 500);
+    $rawKind = strtolower(trim((string)($body['mediaKind'] ?? ($body['media_kind'] ?? ''))));
+    $mediaKind = $rawKind === 'movie' ? 'movie' : ($rawKind === 'episode' || $rawKind === 'tv' ? 'episode' : '');
+    $rawId = trim((string)($body['mediaId'] ?? ($body['media_id'] ?? '')));
+    if ($mediaKind === '' || $rawId === '' || !progress_media_id_valid($rawId)) {
+        progress_fail('请提供有效的媒体类型和 ID', 'bad_request');
+    }
+    $stmt = $db->prepare('DELETE FROM playback_progress WHERE user_id = ? AND media_kind = ? AND media_id = ?');
+    $stmt->execute([(int)$identity['user_id'], $mediaKind, $rawId]);
+    json_out(['ok' => true, 'deleted' => $stmt->rowCount() > 0, 'media_kind' => $mediaKind, 'media_id' => $rawId]);
+}
 $episodeId = trim((string)($body['episodeId'] ?? ($body['episode_id'] ?? '')));
 $itemId = trim((string)($body['itemId'] ?? ($body['item_id'] ?? '')));
 $positionMs = max(0, (int)($body['positionMs'] ?? ($body['position_ms'] ?? 0)));

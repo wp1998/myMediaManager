@@ -413,6 +413,7 @@ export default function AccountPage() {
   const [progressItems, setProgressItems] = useState<PlaybackProgressItem[]>([]);
   const [progressLoading, setProgressLoading] = useState(false);
   const [progressError, setProgressError] = useState('');
+  const [progressDeletingKey, setProgressDeletingKey] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -498,6 +499,26 @@ export default function AccountPage() {
       await load();
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function deleteProgress(p: PlaybackProgressItem) {
+    const key = p.kind + ':' + p.media_id;
+    if (progressDeletingKey) return;
+    if (!window.confirm(tr("确定删除该播放记录吗？删除后将不再显示在播放待完成列表。"))) return;
+    setProgressDeletingKey(key);
+    setProgressError('');
+    try {
+      await apiPost('progress.php', {
+        action: 'delete',
+        mediaKind: p.kind === 'tv' ? 'episode' : 'movie',
+        mediaId: p.media_id,
+      });
+      setProgressItems((prev) => prev.filter((x) => x.kind + ':' + x.media_id !== key));
+    } catch (err) {
+      setProgressError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setProgressDeletingKey('');
     }
   }
 
@@ -646,32 +667,44 @@ export default function AccountPage() {
                   const epLabel = p.kind === 'tv'
                     ? epCode + (p.episode_title ? ' · ' + p.episode_title : '')
                     : '';
+                  const rowKey = p.kind + ':' + p.media_id;
                   return (
-                    <a
-                      className="like-progress-row"
-                      key={p.kind + ':' + p.media_id}
-                      href={mediaHref(p.kind, p.item_id)}
-                      title={p.title}
-                    >
-                      <div className="like-progress-poster">
-                        <Poster path={p.poster_path || p.image_path} title={p.title} width={160} />
-                      </div>
-                      <div className="like-progress-main">
-                        <div className="like-progress-title">
-                          <span>{p.title}</span>
-                          <span className="tag-pill">{p.kind === 'tv' ? tr("电视剧") : tr("电影")}</span>
+                    <div className="like-progress-row" key={rowKey}>
+                      <a
+                        className="like-progress-link"
+                        href={mediaHref(p.kind, p.item_id)}
+                        title={p.title}
+                      >
+                        <div className="like-progress-poster">
+                          <Poster path={p.poster_path || p.image_path} title={p.title} width={160} />
                         </div>
-                        {epLabel ? <div className="like-progress-sub">{epLabel}</div> : null}
-                        <div className="like-progress-bar">
-                          <span style={{ width: pct + '%' }} />
+                        <div className="like-progress-main">
+                          <div className="like-progress-title">
+                            <span>{p.title}</span>
+                            <span className="tag-pill">{p.kind === 'tv' ? tr("电视剧") : tr("电影")}</span>
+                          </div>
+                          {epLabel ? <div className="like-progress-sub">{epLabel}</div> : null}
+                          <div className="like-progress-bar">
+                            <span style={{ width: pct + '%' }} />
+                          </div>
+                          <div className="like-progress-meta">
+                            <span>{tr("已观看 ")}{pct}%</span>
+                            <span>{fmtPlaybackTime(p.position_ms)} / {fmtPlaybackTime(p.duration_ms)}</span>
+                            <span>{tr("更新于 ")}{fmtTime(p.updated_at)}</span>
+                          </div>
                         </div>
-                        <div className="like-progress-meta">
-                          <span>{tr("已观看 ")}{pct}%</span>
-                          <span>{fmtPlaybackTime(p.position_ms)} / {fmtPlaybackTime(p.duration_ms)}</span>
-                          <span>{tr("更新于 ")}{fmtTime(p.updated_at)}</span>
-                        </div>
-                      </div>
-                    </a>
+                      </a>
+                      <button
+                        type="button"
+                        className="btn small danger-outline like-progress-delete"
+                        disabled={progressDeletingKey !== ''}
+                        onClick={() => void deleteProgress(p)}
+                        title={tr("删除播放记录")}
+                        aria-label={tr("删除播放记录")}
+                      >
+                        {progressDeletingKey === rowKey ? tr("删除中...") : tr("删除")}
+                      </button>
+                    </div>
                   );
                 })}
               </div>
