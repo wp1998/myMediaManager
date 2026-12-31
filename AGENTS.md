@@ -1,7 +1,7 @@
 # myMediaManager 工作规范
 
 ## 项目概况
-- 本地仓库：`F:\Project\myMediaManager`（本地 Git 仓库，`main` 分支，无远程）。
+- 本地仓库：`F:\Project\myMediaManager`（Git 仓库，`main` 分支，远程 `origin` = `https://github.com/wp1998/myMediaManager`，私有仓库）。
 - 线上：`http://192.168.1.37/mediamanager/`；站点目录 `\\192.168.1.37\web\mediamanager`。
 - 数据目录（站点外，必须保留）：`\\192.168.1.37\home\mediamanager-data`（`/volume1/homes/wp1998/mediamanager-data`）。
 - 设计文档：`docs/myMediaManager-design.md`；长期记忆：`C:\Users\wp199\.local\share\opencode\files\memory\projects\myMediaManager\`。
@@ -19,7 +19,7 @@
    - 只提交源码、配置、文档、脚本等应跟踪文件；`.gitignore` 已排除 `node_modules/`、`dist/`、`data/`、`scripts/.cache/`、`*.log`，**绝不提交** `settings.php`、API Key、数据库 `app.db`、备份、图片缓存、上传临时文件或任何真实媒体文件；
    - `git add -A && git commit -m "<type>: <中文摘要>"`（如 `feat: ...`、`fix: ...`、`docs: ...`）；一次功能一个提交；
    - 提交后执行 `git log -1 --oneline` 确认，并在交付汇总中注明提交哈希；
-   - 不使用强制推送、不添加远程；如需回退先征得用户确认。
+   - 不使用强制推送；如需回退或修改远程设置先征得用户确认。
 
 ## 交付格式
 - 中文汇总：修改内容 + 验证结果（含 `npm run verify` 结果与 Git 提交哈希）。
