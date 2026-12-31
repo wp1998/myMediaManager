@@ -1560,3 +1560,11 @@ pm run verify 6 项通过 / 1 项登录失败（线上管理员密码非默认�
 
 - 新增根目录 `README.md`（GitHub 标准结构）：项目简介、功能特性（媒体库管理 / 扫描刮削 / 平台播放与客户端 API / 多语言与主题）、技术架构图、目录结构、快速开始（环境要求、本地开发、构建、部署参数、verify 说明）、配置说明、安全设计与文档链接。
 - GitHub 私有仓库 `wp1998/myMediaManager` 补充 About：中文描述与 topics（media-manager、tmdb、nfo、jellyfin、nas、synology、react、typescript、php、sqlite、nodejs）。
+
+---
+
+## 65. 我的页面标签拆分与播放待完成两列布局（2026-12-31）
+
+- `AccountPage.tsx`：「我的」页标签顺序调整为 **我的喜欢 / 播放待完成 / 我的账号**（原「账号设置」「我的喜欢」两标签），默认进入「我的喜欢」；原「我的喜欢」标签内合并展示的播放进度与喜欢列表拆分为两个独立面板——「我的喜欢」仅展示喜欢的影视，「播放待完成」仅展示播放进度未完成（标题「播放进度未完成」）。
+- 播放进度列表 `.like-progress-list` 改为两列网格（`repeat(2, minmax(0, 1fr))`），窄屏（≤900px）回退单列；标签文案新增 i18n（English: `播放待完成` → `Continue Watching`、`我的账号` → `My Account`；繁體字形补 `账` → `帳`）。
+- 验证：`npm run build` / `node scripts/deploy.mjs` 通过；浏览器实测标签顺序为我的喜欢/播放待完成/我的账号，播放待完成 3 项按两列显示（672px × 2），控制台 0 报错；临时管理员 `npm run verify` **84 项通过 / 0 失败**，临时账号已清理。

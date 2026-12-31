@@ -393,7 +393,7 @@ export function ApiKeyTable({
 }
 
 export default function AccountPage() {
-  const [tab, setTab] = useState<'settings' | 'likes'>('settings');
+  const [tab, setTab] = useState<'likes' | 'progress' | 'settings'>('likes');
   const [data, setData] = useState<AccountOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -456,7 +456,7 @@ export default function AccountPage() {
   }, [load]);
 
   useEffect(() => {
-    if (tab === 'likes') void loadLikes();
+    if (tab === 'likes' || tab === 'progress') void loadLikes();
   }, [tab, loadLikes]);
 
   async function revoke(k: ApiKeyRecord) {
@@ -538,14 +538,19 @@ export default function AccountPage() {
       <div className="tabs">
         <button
           type="button"
-          className={'tab' + (tab === 'settings' ? ' active' : '')}
-          onClick={() => setTab('settings')}
-        >{tr("账号设置")}</button>
-        <button
-          type="button"
           className={'tab' + (tab === 'likes' ? ' active' : '')}
           onClick={() => setTab('likes')}
         >{tr("我的喜欢")}</button>
+        <button
+          type="button"
+          className={'tab' + (tab === 'progress' ? ' active' : '')}
+          onClick={() => setTab('progress')}
+        >{tr("播放待完成")}</button>
+        <button
+          type="button"
+          className={'tab' + (tab === 'settings' ? ' active' : '')}
+          onClick={() => setTab('settings')}
+        >{tr("我的账号")}</button>
       </div>
 
       {tab === 'settings' && loading && !data ? <div className="empty-state">{tr("加载中...")}</div> : null}
@@ -619,7 +624,7 @@ export default function AccountPage() {
             </form>
           </section>
         </>
-      ) : tab === 'likes' ? (
+      ) : tab === 'progress' ? (
         <div className="account-likes">
           <section className="panel">
             <div className="panel-head">
@@ -672,7 +677,9 @@ export default function AccountPage() {
               </div>
             ) : null}
           </section>
-
+        </div>
+      ) : tab === 'likes' ? (
+        <div className="account-likes">
           <section className="panel">
             <div className="panel-head">
               <h2>{tr("我喜欢的影视")}</h2>

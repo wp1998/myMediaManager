@@ -117,6 +117,8 @@ export const EN: Record<string, string> = {
   '出生日期': 'Date of birth',
   '分级': 'Rating',
   '当前阶段说明': 'Current phase notes',
+  '播放待完成': 'Continue Watching',
+  '我的账号': 'My Account',
   '目录设置': 'Directories',
   '电影目录': 'Movie directories',
   '电视剧目录': 'TV directories',
