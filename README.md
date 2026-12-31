@@ -128,7 +128,7 @@ npm run build      # tsc --noEmit + vite build
 
 ### 部署到 NAS
 
-默认目标为 `\\192.168.1.37\web\mediamanager`，数据目录为 `\\192.168.1.37\home\mediamanager-data`（NAS 路径 `/volume1/homes/wp1998/mediamanager-data`），可通过参数或环境变量覆盖：
+默认目标为 `\\NAS\web\mediamanager`，数据目录为 `\\NAS\home\mediamanager-data`（NAS 路径 `/volume1/homes/wp1998/mediamanager-data`），可通过参数或环境变量覆盖：
 
 ```bash
 npm run deploy -- --dry-run
