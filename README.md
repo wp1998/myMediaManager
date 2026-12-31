@@ -85,7 +85,7 @@ myMediaManager/
 │   └── ManageDialogs.tsx   # 刮削、重命名、删除、选图、播放器等弹窗
 ├── public/
 │   ├── api/                # PHP API（查询 / 鉴权 / 设置 / 启用引擎任务）
-│   └── index.php、manifest.php、图标与分享图
+│   └── index.php、manifest.php 与站点图标
 ├── engine/                 # Node.js 26 引擎（扫描 / 刮削 / 整理 / 播放 worker）
 ├── scripts/
 │   ├── bundle-engine.mjs   # 引擎打包为单文件

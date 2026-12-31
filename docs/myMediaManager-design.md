@@ -1568,3 +1568,11 @@ pm run verify 6 项通过 / 1 项登录失败（线上管理员密码非默认�
 - `AccountPage.tsx`：「我的」页标签顺序调整为 **我的喜欢 / 播放待完成 / 我的账号**（原「账号设置」「我的喜欢」两标签），默认进入「我的喜欢」；原「我的喜欢」标签内合并展示的播放进度与喜欢列表拆分为两个独立面板——「我的喜欢」仅展示喜欢的影视，「播放待完成」仅展示播放进度未完成（标题「播放进度未完成」）。
 - 播放进度列表 `.like-progress-list` 改为两列网格（`repeat(2, minmax(0, 1fr))`），窄屏（≤900px）回退单列；标签文案新增 i18n（English: `播放待完成` → `Continue Watching`、`我的账号` → `My Account`；繁體字形补 `账` → `帳`）。
 - 验证：`npm run build` / `node scripts/deploy.mjs` 通过；浏览器实测标签顺序为我的喜欢/播放待完成/我的账号，播放待完成 3 项按两列显示（672px × 2），控制台 0 报错；临时管理员 `npm run verify` **84 项通过 / 0 失败**，临时账号已清理。
+
+---
+
+## 66. 播放待完成卡片删除与分享图标改 favicon（2026-12-31）
+
+- 播放待完成卡片新增右下角「删除」按钮（`AccountPage.tsx`）：卡片改为容器 + 链接 + 绝对定位按钮（`.like-progress-delete`），点击弹出确认框，确认后调用 `progress.php` 新增的 `POST { action: 'delete', mediaKind: 'movie' | 'episode' | 'tv', mediaId }` 删除当前用户对应播放进度记录，成功后本地移除该卡片；后端按 `personal:write` + 用户隔离删除，返回 `{ok, deleted}`。补充 i18n（删除播放记录 / 删除中... / 确认文案）并预留元信息行右侧空位避免重叠。
+- 删除 `public/share.png` 及线上旧文件；`public/index.php` 的分享元信息改为使用站点 favicon：`og:image` / `twitter:image` 指向 `favicon.png`（256×256，原 1200×630 尺寸改为 256×256），新增 `<link rel="image_src">`，`twitter:card` 改为 `summary`；README 目录说明同步。实测 `share.png` 线上 404、`favicon.png` 200。
+- 验证：`php -l`、`npm run build`、`node scripts/deploy.mjs` 通过；浏览器实测播放待完成卡片右下角删除按钮位置与确认弹窗（取消不删除），删除接口以不存在 ID 验证返回 `ok:true, deleted:false`；临时管理员 `npm run verify` **84 项通过 / 0 失败**（一次瞬时失败重跑通过），临时账号已清理。

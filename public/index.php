@@ -33,7 +33,8 @@ if ($host === '' || !preg_match('/^[A-Za-z0-9.\-:\[\]]+$/', $host)) {
 $scriptName = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
 $baseDir = rtrim(str_replace('\\', '/', dirname($scriptName)), '/');
 $baseUrl = $scheme . '://' . $host . $baseDir . '/';
-$shareUrl = $baseUrl . 'share.png';
+// 分享卡片使用站点 favicon（不再使用单独的 share.png 分享大图）
+$shareUrl = $baseUrl . 'favicon.png';
 
 $metaTags = ['<meta name="application-name" content="myMediaManager" />'];
 if ($intro !== '') {
@@ -52,10 +53,11 @@ if ($intro !== '') {
 $metaTags[] = '<meta property="og:url" content="' . $esc($baseUrl) . '" />';
 $metaTags[] = '<meta property="og:image" content="' . $esc($shareUrl) . '" />';
 $metaTags[] = '<meta property="og:image:type" content="image/png" />';
-$metaTags[] = '<meta property="og:image:width" content="1200" />';
-$metaTags[] = '<meta property="og:image:height" content="630" />';
+$metaTags[] = '<meta property="og:image:width" content="256" />';
+$metaTags[] = '<meta property="og:image:height" content="256" />';
 $metaTags[] = '<meta property="og:image:alt" content="' . $esc($title) . '" />';
-$metaTags[] = '<meta name="twitter:card" content="summary_large_image" />';
+$metaTags[] = '<link rel="image_src" href="' . $esc($shareUrl) . '" />';
+$metaTags[] = '<meta name="twitter:card" content="summary" />';
 $metaTags[] = '<meta name="twitter:title" content="' . $esc($title) . '" />';
 if ($intro !== '') {
     $metaTags[] = '<meta name="twitter:description" content="' . $esc($intro) . '" />';
