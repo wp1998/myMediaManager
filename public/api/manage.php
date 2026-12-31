@@ -8,6 +8,7 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $action = isset($_GET['action']) ? trim((string)$_GET['action']) : '';
 $settings = load_settings();
 $roots = isset($settings['roots']) && is_array($settings['roots']) ? $settings['roots'] : [];
+$mediaRoots = isset($settings['media_roots']) && is_array($settings['media_roots']) ? $settings['media_roots'] : [];
 
 $getActions = ['inspect', 'tmdb_search', 'image_candidates', 'item_delete_info', 'season_delete_info', 'episode_candidates'];
 $postActions = ['rename', 'rebuild_nfo', 'delete_dir', 'scrape_rename', 'item_rescrape', 'item_set_image', 'item_set_theme', 'item_delete_files', 'item_delete', 'item_delete_season', 'item_episode_rescrape'];
@@ -32,6 +33,7 @@ if ($method === 'GET') {
         'action' => $action,
         'dataDir' => data_dir(),
         'roots' => $roots,
+        'media_roots' => $mediaRoots,
         'tmdbKey' => (string)($settings['tmdb_key'] ?? ''),
         'language' => 'zh-CN',
         'pendingId' => $pendingId > 0 ? $pendingId : null,
@@ -81,6 +83,7 @@ if ($method === 'GET') {
         'action' => $action,
         'dataDir' => data_dir(),
         'roots' => $roots,
+        'media_roots' => $mediaRoots,
         'tmdbKey' => (string)($settings['tmdb_key'] ?? ''),
         'language' => 'zh-CN',
         'pendingId' => $pendingId > 0 ? $pendingId : null,
@@ -232,6 +235,7 @@ if (!empty($result['ok']) && $method === 'POST' && in_array($action, ['rename', 
         $refreshCfg = [
             'dataDir' => data_dir(),
             'roots' => $roots,
+        'media_roots' => $mediaRoots,
             'targets' => $targets,
         ];
         $prev = isset($result['previousPath']) && is_string($result['previousPath']) ? $result['previousPath'] : '';

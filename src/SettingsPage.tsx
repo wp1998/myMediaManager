@@ -27,6 +27,59 @@ const STATUS_LABEL: Record<CheckStatus, string> = { pass: "通过", fail: "失�
 
 type SettingsTab = 'connection' | 'appearance' | 'rules' | 'genres' | 'database' | 'logs' | 'users' | 'probe';
 
+function RootsEditor({
+  label,
+  values,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  values: string[];
+  onChange: (next: string[]) => void;
+  disabled: boolean;
+}) {
+  const updateAt = (idx: number, value: string): void => {
+    const next = [...values];
+    next[idx] = value;
+    onChange(next);
+  };
+  return (
+    <div className="field">
+      <span className="field-label">{label}</span>
+      {values.map((v, idx) => (
+        <div className="roots-row" key={idx}>
+          <input
+            className="input roots-input"
+            value={v}
+            onChange={(e) => updateAt(idx, e.target.value)}
+            placeholder="/volume1/电影"
+            disabled={disabled}
+            aria-label={label + ' ' + (idx + 1)}
+          />
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={() => onChange(values.filter((_, i) => i !== idx))}
+            disabled={disabled || values.length <= 1}
+          >
+            {tr("删除")}
+          </button>
+        </div>
+      ))}
+      <div>
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => onChange([...values, ''])}
+          disabled={disabled}
+        >
+          {tr("添加目录")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const [tab, setTab] = useState<SettingsTab>('connection');
   const { locale, setLocale } = useI18n();
@@ -49,10 +102,10 @@ export default function SettingsPage() {
   const [imdbForce, setImdbForce] = useState(false);
   const [jellyfinUrl, setJellyfinUrl] = useState('http://192.168.1.37:8096');
   const [jellyfinKey, setJellyfinKey] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [passwordMessage, setPasswordMessage] = useState('');
-  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [movieRoots, setMovieRoots] = useState<string[]>(['']);
+  const [tvRoots, setTvRoots] = useState<string[]>(['']);
+  const [rootsMessage, setRootsMessage] = useState('');
+  const [rootsSaving, setRootsSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [cacheBusy, setCacheBusy] = useState(false);
@@ -72,6 +125,8 @@ export default function SettingsPage() {
       setSiteSubtitle(settings.site_subtitle ?? '');
       setSiteIntro(settings.site_intro ?? '');
       setSiteFooter(settings.site_footer ?? '');
+      setMovieRoots(settings.media_roots?.movie?.length ? [...settings.media_roots.movie] : settings.roots?.movie ? [settings.roots.movie] : ['']);
+      setTvRoots(settings.media_roots?.tv?.length ? [...settings.media_roots.tv] : settings.roots?.tv ? [settings.roots.tv] : ['']);
     }
   }, [settings]);
 
@@ -213,27 +268,28 @@ export default function SettingsPage() {
     }
   }
 
-  async function savePassword(e: FormEvent) {
+  async function saveRoots(e: FormEvent) {
     e.preventDefault();
-    if (newPassword.length < 6) {
-      setPasswordMessage(tr("保存失败：新密码至少 6 位"));
+    if (rootsSaving) return;
+    const clean = (list: string[]): string[] => Array.from(new Set(list.map((v) => v.trim()).filter((v) => v !== '')));
+    const movies = clean(movieRoots);
+    const tvs = clean(tvRoots);
+    if (movies.length === 0 || tvs.length === 0) {
+      setRootsMessage(tr("保存失败：") + tr("每种类型至少保留一个目录"));
       return;
     }
-    if (newPassword !== confirmPassword) {
-      setPasswordMessage(tr("保存失败：两次输入的新密码不一致"));
-      return;
-    }
-    setPasswordSaving(true);
-    setPasswordMessage(tr("保存中..."));
+    setRootsSaving(true);
+    setRootsMessage(tr("保存中..."));
     try {
-      await apiPost('settings.php', { new_password: newPassword });
-      setNewPassword('');
-      setConfirmPassword('');
-      setPasswordMessage(tr("新密码已保存并生效"));
+      await apiPost('settings.php', { media_roots: { movie: movies, tv: tvs } });
+      setMovieRoots(movies);
+      setTvRoots(tvs);
+      setRootsMessage(tr("目录设置已保存"));
+      settingsQuery.reload();
     } catch (err) {
-      setPasswordMessage(tr("保存失败：") + (err instanceof Error ? err.message : String(err)));
+      setRootsMessage(tr("保存失败：") + (err instanceof Error ? err.message : String(err)));
     } finally {
-      setPasswordSaving(false);
+      setRootsSaving(false);
     }
   }
 
@@ -333,7 +389,7 @@ export default function SettingsPage() {
         <section className="panel">
           <div className="panel-head"><h2>{tr("网站信息")}</h2><span className="hint">{tr("显示在网站顶部与页脚")}</span></div>
           <form onSubmit={saveSiteInfo} className="settings-grid">
-            <div className="field site-field-full">
+            <div className="field">
               <label className="field-label" htmlFor="site-title">{tr("网站标题")}</label>
               <input
                 id="site-title"
@@ -345,12 +401,11 @@ export default function SettingsPage() {
                 disabled={siteSaving}
               />
             </div>
-            <div className="field site-field-full">
+            <div className="field">
               <label className="field-label" htmlFor="site-subtitle">{tr("副标题")}</label>
-              <textarea
+              <input
                 id="site-subtitle"
-                className="input site-textarea"
-                rows={2}
+                className="input"
                 value={siteSubtitle}
                 onChange={(e) => setSiteSubtitle(e.target.value)}
                 placeholder={tr("显示在网站标题旁（可留空）")}
@@ -358,7 +413,7 @@ export default function SettingsPage() {
                 disabled={siteSaving}
               />
             </div>
-            <div className="field site-field-full">
+            <div className="field">
               <label className="field-label" htmlFor="site-intro">{tr("网站介绍")}</label>
               <textarea
                 id="site-intro"
@@ -371,7 +426,7 @@ export default function SettingsPage() {
                 disabled={siteSaving}
               />
             </div>
-            <div className="field site-field-full">
+            <div className="field">
               <label className="field-label" htmlFor="site-footer">{tr("底部说明")}</label>
               <textarea
                 id="site-footer"
@@ -393,39 +448,20 @@ export default function SettingsPage() {
           </form>
         </section>
         <section className="panel">
-          <div className="panel-head"><h2>{tr("安全访问")}</h2><span className="hint">{tr("默认密码 mediamanager，请尽快修改")}</span></div>
-          <form onSubmit={savePassword} className="settings-grid">
-            <div className="field">
-              <label className="field-label" htmlFor="newpw">{tr("新密码（访问密码）")}</label>
-              <input
-                id="newpw"
-                className="input"
-                type="password"
-                autoComplete="new-password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder={tr("至少 6 位")}
-              />
-            </div>
-            <div className="field">
-              <label className="field-label" htmlFor="confirmpw">{tr("确认新密码")}</label>
-              <input
-                id="confirmpw"
-                className="input"
-                type="password"
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder={tr("再次输入新密码")}
-              />
-            </div>
+          <div className="panel-head"><h2>{tr("目录设置")}</h2><span className="hint">{tr("电影与电视剧可分别配置多个目录，第一个为主目录")}</span></div>
+          <form onSubmit={saveRoots} className="settings-grid">
+            <RootsEditor label={tr("电影目录")} values={movieRoots} onChange={setMovieRoots} disabled={rootsSaving} />
+            <RootsEditor label={tr("电视剧目录")} values={tvRoots} onChange={setTvRoots} disabled={rootsSaving} />
             <div className="field actions">
-              <button className="btn primary" type="submit" disabled={passwordSaving || newPassword === '' || confirmPassword === ''}>
-                {passwordSaving ? tr("保存中...") : tr("修改密码")}
+              <button className="btn primary" type="submit" disabled={rootsSaving}>
+                {rootsSaving ? tr("保存中...") : tr("保存目录设置")}
               </button>
-              {passwordMessage ? <span className="hint">{passwordMessage}</span> : null}
+              {rootsMessage ? <span className="hint">{rootsMessage}</span> : null}
             </div>
           </form>
+          <p className="hint cache-note">
+            {tr("新增目录后需重新扫描才会纳入索引；扫描为只读，不会修改媒体文件。")}
+          </p>
         </section>
         <section className="panel">
           <div className="panel-head"><h2>{tr("连接设置")}</h2></div>

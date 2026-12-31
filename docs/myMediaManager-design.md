@@ -1543,3 +1543,13 @@ pm run verify 6 项通过 / 1 项登录失败（线上管理员密码非默认�
 - 设置页在「基本」之后新增「外观」标签页：语言下拉（简体中文 / 繁體中文 / English，选项始终显示原生名称）与当前语言提示、示例文案。设置页标签顺序现为：基本 / 外观 / 规则 / 类型 / 数据库 / 日志 / 用户 / 部署探测。
 - 前端全部可见文案已迁移为 `tr()` 调用（共 1427 条源串，英文词典覆盖率 1427/1427）；模块级常量（状态/类型/排序等标签表）保留简体键并在渲染处调用 `tr()`，切换语言时随渲染更新。`switch`/`value` 等程序逻辑值、后端返回的错误/日志文本、数据库媒体标题不在翻译范围内；`src/seasonDir.ts` 的中文解析逻辑保持不变。
 - 验证：`npm run typecheck` / `npm run build` 通过；语言切换逻辑本地实测（`translateWith` 三语言输出正确）。2026-12-31 NAS 恢复后已重新部署：浏览器实测设置 → 外观切换 English（导航/标签全英文）与繁體中文（主頁/電影/資料庫）均立即生效，恢复简体中文后控制台 0 报错；临时管理员登录执行 `npm run verify` 结果 **84 项通过 / 0 失败**（含 1 个既有 FTS5 warn），临时管理员与诊断 Key 已清理。过程中发现 verify「过期 API Key」用例原 1.5 秒窗口在 NAS 繁忙时会因创建请求本身耗时而竞态失败（`bad_expiry`），已将窗口放宽为 6 秒（等待 7.5 秒，`scripts/verify-deploy.mjs`）。
+
+---
+
+## 63. 设置页基本调整与多目录配置（2026-12-31）
+
+- 设置 → 基本：移除「安全访问」卡片（与「我的 → 账号设置」中修改密码重复）；网站信息改为两列布局——网站标题与副标题均为单行 `input` 并列，网站介绍与底部说明两个 `textarea` 并列。
+- 在「连接设置」前新增「目录设置」卡片：电影目录、电视剧目录两组可增删的路径列表（每类至少保留 1 个、最多 20 个，首项为主目录），保存调用 `POST settings.php { media_roots: { movie: [], tv: [] } }`。
+- 后端新增 `settings.media_roots`（默认取 `roots`，加载时经 `media_roots_normalize` 归一化并同步首项回 `roots`）；`media_roots_for_kind()` / `media_roots()` / `media_display_rel()` / `image.php` / `seasons.php` / `probe.php` 均按全部目录处理（探测项按目录编号生成 `php_root_<kind>_<idx>`）。
+- 引擎：`ScanConfig` / `RefreshConfig` / `ManageConfig` / `NormalizeSeasonDirsConfig` 新增 `mediaRoots`；`scan.ts` 遍历全部电影/电视剧根目录（目录项带 root，创建时间按根分组）、`classifyMediaPath` / `allRootsFor` 支持多根；`manage.ts` 用 `allRootPaths` / `findTvRootFor` 做路径校验与单集所属剧定位；`seasonDirs.ts` 支持多电视剧根目录并透传 `mediaRoots` 刷新。PHP 的 `scan.php` / `manage.php` / `seasons.php` / `probe.php` 向引擎传递 `media_roots`。
+- 验证：`npm run typecheck`、`php -l` 通过；本地临时夹具（两个电影根 + 两个电视剧根）扫描确认 4 个目录均被识别入 pending；部署后浏览器实测基本页布局（标题/副标题同行单行输入、介绍/底部说明并列、无安全访问）、目录设置新增/保存/删除并恢复原配置，控制台 0 报错；临时管理员 `npm run verify` **84 项通过 / 0 失败**，临时账号已清理。

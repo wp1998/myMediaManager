@@ -130,6 +130,27 @@ if (isset($body['roots']) && is_array($body['roots'])) {
         }
     }
 }
+if (isset($body['media_roots']) && is_array($body['media_roots'])) {
+    $newMediaRoots = [];
+    foreach (['movie', 'tv'] as $kind) {
+        $list = isset($body['media_roots'][$kind]) && is_array($body['media_roots'][$kind]) ? $body['media_roots'][$kind] : null;
+        if ($list === null) json_error('目录设置必须同时包含电影与电视剧目录', 200, 'bad_roots');
+        $clean = [];
+        foreach ($list as $item) {
+            if (!is_string($item)) json_error('目录路径必须是字符串', 200, 'bad_roots');
+            $v = trim($item);
+            if ($v === '' || in_array($v, $clean, true)) continue;
+            $clean[] = $v;
+        }
+        if ($clean === []) json_error('每种类型至少保留一个目录', 200, 'bad_roots');
+        if (count($clean) > 20) json_error('每种类型的目录数量不能超过 20 个', 200, 'bad_roots');
+        $newMediaRoots[$kind] = $clean;
+    }
+    $settings['media_roots'] = $newMediaRoots;
+    foreach (['movie', 'tv'] as $kind) {
+        $settings['roots'][$kind] = $newMediaRoots[$kind][0];
+    }
+}
 if (array_key_exists('node_bin', $body) && is_string($body['node_bin']) && trim($body['node_bin']) !== '') {
     $settings['node_bin'] = trim($body['node_bin']);
 }

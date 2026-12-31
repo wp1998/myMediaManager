@@ -52,6 +52,7 @@ export interface ManageConfig {
   action?: string;
   dataDir: string;
   roots: { movie?: string; tv?: string };
+  mediaRoots?: { movie?: string[]; tv?: string[] };
   tmdbKey?: string;
   language?: string;
   pendingId?: number | string;
@@ -228,19 +229,52 @@ interface RootInfo {
   root: string;
 }
 
+/** 某类型全部根目录原始路径（mediaRoots 多目录优先，回退单根） */
+function allRootPaths(cfg: ManageConfig, kind: 'movie' | 'tv'): string[] {
+  const list = cfg.mediaRoots?.[kind];
+  const raw = Array.isArray(list) && list.length > 0 ? list : cfg.roots?.[kind] ? [cfg.roots[kind] as string] : [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const r of raw) {
+    const resolved = path.resolve(String(r || '').trim());
+    if (!String(r || '').trim() || seen.has(resolved)) continue;
+    seen.add(resolved);
+    out.push(String(r).trim());
+  }
+  return out;
+}
+
 async function realRoots(cfg: ManageConfig): Promise<RootInfo[]> {
   const out: RootInfo[] = [];
   for (const kind of ['movie', 'tv'] as const) {
-    const raw = String(cfg.roots?.[kind] || '').trim();
-    if (!raw) continue;
-    try {
-      const real = await fs.realpath(raw);
-      out.push({ kind, root: real });
-    } catch {
-      // 根目录不存在时忽略
+    for (const raw of allRootPaths(cfg, kind)) {
+      try {
+        const real = await fs.realpath(raw);
+        if (!out.some((r) => r.kind === kind && r.root === real)) out.push({ kind, root: real });
+      } catch {
+        // 根目录不存在时忽略
+      }
     }
   }
   return out;
+}
+
+/** 找到包含给定真实路径的电视剧根目录（多目录时按包含关系选择） */
+async function findTvRootFor(cfg: ManageConfig, realPath: string): Promise<string> {
+  const candidates = allRootPaths(cfg, 'tv');
+  let fallback = candidates.length > 0 ? path.resolve(candidates[0]) : '';
+  for (const raw of candidates) {
+    let real = path.resolve(raw);
+    try {
+      real = await fs.realpath(raw);
+    } catch {
+      // 根目录不可解析时按原路径比较
+    }
+    if (!fallback) fallback = real;
+    const rel = path.relative(real, realPath);
+    if (rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)) return real;
+  }
+  return fallback;
 }
 
 interface ResolvedPending {
@@ -1049,14 +1083,8 @@ async function pendingOwnLibraryDir(cfg: ManageConfig, row: PendingRow): Promise
   try {
     const real = await fs.realpath(raw);
     if (guessed === 'episode') {
-      const tvRaw = String(cfg.roots?.tv || '').trim();
-      if (!tvRaw) return '';
-      let tvReal = tvRaw;
-      try {
-        tvReal = await fs.realpath(tvRaw);
-      } catch {
-        // 根目录不可解析时按原路径比较
-      }
+      const tvReal = await findTvRootFor(cfg, real);
+      if (!tvReal) return '';
       const rel = path.relative(tvReal, real);
       if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) return '';
       const segs = rel.split(path.sep).filter(Boolean);
@@ -1659,10 +1687,8 @@ async function handleScrapeEpisodePending(
 ): Promise<ManageResult> {
   const rp = await resolvePendingPath(cfg, row);
   if (rp.kind !== 'file') throw new ManageError('待整理单集路径不是文件', 'not_file');
-  const tvRoot = cfg.roots.tv ? path.resolve(String(cfg.roots.tv)) : '';
-  if (!tvRoot) throw new ManageError('未配置电视剧根目录', 'no_tv_root');
-  let tvRootReal = tvRoot;
-  try { tvRootReal = await fs.realpath(tvRoot); } catch { /* ignore */ }
+  const tvRootReal = await findTvRootFor(cfg, rp.path);
+  if (!tvRootReal) throw new ManageError('未配置电视剧根目录', 'no_tv_root');
   const relFromRoot = path.relative(tvRootReal, rp.path);
   if (relFromRoot === '' || relFromRoot.startsWith('..') || path.isAbsolute(relFromRoot)) {
     throw new ManageError('单集路径不在电视剧根目录内', 'outside_root');

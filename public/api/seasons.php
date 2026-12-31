@@ -70,6 +70,7 @@ if ($apply) {
 $cfg = [
     'dataDir' => data_dir(),
     'roots' => $roots,
+    'media_roots' => isset($settings['media_roots']) && is_array($settings['media_roots']) ? $settings['media_roots'] : [],
     'apply' => $apply,
 ];
 $itemId = isset($body['itemId']) && is_string($body['itemId']) ? trim($body['itemId']) : '';
@@ -80,13 +81,17 @@ if ($itemId !== '') {
     $stmt->execute([$itemId]);
     $folderPath = trim((string)$stmt->fetchColumn());
     if ($folderPath === '') json_error('未找到电视剧条目：' . $itemId, 200, 'not_found');
-    $tvRootRaw = isset($roots['tv']) && is_string($roots['tv']) ? trim($roots['tv']) : '';
-    $tvRootReal = $tvRootRaw !== '' ? realpath($tvRootRaw) : false;
     $folderReal = realpath($folderPath);
-    if ($tvRootReal === false || $folderReal === false) json_error('电视剧目录不存在', 200, 'bad_path');
-    $rootNorm = rtrim(str_replace('\\', '/', $tvRootReal), '/');
+    if ($folderReal === false) json_error('电视剧目录不存在', 200, 'bad_path');
     $folderNorm = str_replace('\\', '/', $folderReal);
-    if ($folderNorm === $rootNorm || strpos($folderNorm, $rootNorm . '/') !== 0) {
+    $insideTvRoot = false;
+    foreach (media_roots_for_kind('tv') as $tvRootNorm) {
+        if ($folderNorm !== $tvRootNorm && strpos($folderNorm, $tvRootNorm . '/') === 0) {
+            $insideTvRoot = true;
+            break;
+        }
+    }
+    if (!$insideTvRoot) {
         json_error('电视剧目录不在配置的电视剧根目录内', 200, 'bad_path');
     }
     $cfg['targets'] = [$folderPath];

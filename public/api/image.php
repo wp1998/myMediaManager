@@ -29,13 +29,7 @@ if ($path === '') {
     exit;
 }
 $settings = load_settings();
-$roots = [];
-foreach (['movie', 'tv'] as $kind) {
-    $root = isset($settings['roots'][$kind]) ? (string)$settings['roots'][$kind] : '';
-    if ($root === '') continue;
-    $real = realpath($root);
-    if ($real !== false) $roots[] = rtrim(str_replace('\\', '/', $real), '/');
-}
+$roots = media_roots();
 $realFile = realpath($path);
 if ($realFile === false || !is_file($realFile)) {
     http_response_code(404);

@@ -40,6 +40,7 @@ function default_settings(): array
         'jellyfin_url' => 'http://192.168.1.37:8096',
         'jellyfin_key' => '',
         'roots' => ['movie' => '/volume1/电影', 'tv' => '/volume1/电视剧'],
+        'media_roots' => ['movie' => ['/volume1/电影'], 'tv' => ['/volume1/电视剧']],
         'node_bin' => '/usr/local/bin/node',
         'probe_file' => '',
         'ffmpeg_bin' => '',
@@ -96,7 +97,51 @@ function load_settings(): array
         $settings['roots'] = $defaults['roots'];
     }
     $settings['roots'] = array_merge($defaults['roots'], $settings['roots']);
+    $settings['media_roots'] = media_roots_normalize($settings['media_roots'] ?? null, $settings['roots']);
+    foreach (['movie', 'tv'] as $kind) {
+        if (!empty($settings['media_roots'][$kind])) {
+            $settings['roots'][$kind] = $settings['media_roots'][$kind][0];
+        }
+    }
     return $settings;
+}
+
+/** 归一化多目录配置：每种类型至少保留一个有效目录（首项同步到主根 roots） */
+function media_roots_normalize($raw, array $roots): array
+{
+    $out = [];
+    foreach (['movie', 'tv'] as $kind) {
+        $list = [];
+        if (is_array($raw) && isset($raw[$kind]) && is_array($raw[$kind])) {
+            foreach ($raw[$kind] as $item) {
+                if (!is_string($item)) continue;
+                $v = trim($item);
+                if ($v === '' || in_array($v, $list, true)) continue;
+                $list[] = $v;
+            }
+        }
+        if ($list === []) {
+            $primary = isset($roots[$kind]) && is_string($roots[$kind]) ? trim($roots[$kind]) : '';
+            if ($primary !== '') $list = [$primary];
+        }
+        $out[$kind] = $list;
+    }
+    return $out;
+}
+
+/** 某类型全部媒体根目录（realpath 优先、原始配置兜底，统一 / 分隔并去重） */
+function media_roots_for_kind(string $kind): array
+{
+    $settings = load_settings();
+    $roots = isset($settings['roots']) && is_array($settings['roots']) ? $settings['roots'] : [];
+    $list = media_roots_normalize($settings['media_roots'] ?? null, $roots)[$kind] ?? [];
+    $out = [];
+    foreach ($list as $root) {
+        $real = realpath($root);
+        $p = rtrim(str_replace('\\', '/', $real !== false ? (string)$real : $root), '/');
+        if ($p !== '' && !in_array($p, $out, true)) $out[] = $p;
+    }
+    return $out;
 }
 
 function save_settings(array $settings): bool
@@ -964,11 +1009,12 @@ function media_roots(): array
     $settings = load_settings();
     $roots = [];
     foreach (['movie', 'tv'] as $kind) {
-        $root = isset($settings['roots'][$kind]) ? (string)$settings['roots'][$kind] : '';
-        if ($root === '') continue;
-        $real = realpath($root);
-        if ($real !== false) {
-            $roots[] = rtrim(str_replace('\\', '/', $real), '/');
+        foreach (media_roots_for_kind($kind) as $root) {
+            $real = realpath($root);
+            if ($real !== false) {
+                $norm = rtrim(str_replace('\\', '/', $real), '/');
+                if (!in_array($norm, $roots, true)) $roots[] = $norm;
+            }
         }
     }
     return $roots;
@@ -1008,6 +1054,9 @@ function media_display_rel($path, string $kind): string
     $candidates = [];
     $root = media_root_for_kind($kind);
     if ($root !== '') $candidates[] = $root;
+    foreach (media_roots_for_kind($kind) as $extraRoot) {
+        if ($extraRoot !== '' && !in_array($extraRoot, $candidates, true)) $candidates[] = $extraRoot;
+    }
     $rawRoot = isset($settings['roots'][$kind]) ? rtrim(trim(str_replace('\\', '/', (string)$settings['roots'][$kind])), '/') : '';
     if ($rawRoot !== '' && !in_array($rawRoot, $candidates, true)) $candidates[] = $rawRoot;
     $real = realpath($trimmed);
@@ -1112,6 +1161,7 @@ function masked_settings(array $settings): array
         'jellyfin_url' => (string)($settings['jellyfin_url'] ?? ''),
         'jellyfin_key_set' => (string)($settings['jellyfin_key'] ?? '') !== '',
         'roots' => $settings['roots'],
+        'media_roots' => media_roots_normalize($settings['media_roots'] ?? null, isset($settings['roots']) && is_array($settings['roots']) ? $settings['roots'] : []),
         'node_bin' => (string)($settings['node_bin'] ?? ''),
         'probe_file' => (string)($settings['probe_file'] ?? ''),
         'ffmpeg_bin' => (string)($settings['ffmpeg_bin'] ?? ''),

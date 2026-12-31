@@ -117,4 +117,13 @@ export const EN: Record<string, string> = {
   '出生日期': 'Date of birth',
   '分级': 'Rating',
   '当前阶段说明': 'Current phase notes',
+  '目录设置': 'Directories',
+  '电影目录': 'Movie directories',
+  '电视剧目录': 'TV directories',
+  '添加目录': 'Add directory',
+  '保存目录设置': 'Save directories',
+  '目录设置已保存': 'Directory settings saved',
+  '每种类型至少保留一个目录': 'Keep at least one directory for each type',
+  '电影与电视剧可分别配置多个目录，第一个为主目录': 'Movies and TV shows can each have multiple directories; the first is primary',
+  '新增目录后需重新扫描才会纳入索引；扫描为只读，不会修改媒体文件。': 'New directories are indexed after the next scan; scanning is read-only and never modifies media files.',
 };

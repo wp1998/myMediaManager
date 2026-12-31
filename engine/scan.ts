@@ -41,6 +41,7 @@ export interface ScanConfig {
   dataDir: string;
   jobId?: string;
   roots: { movie?: string; tv?: string };
+  mediaRoots?: { movie?: string[]; tv?: string[] };
 }
 
 export interface ScanSummary {
@@ -1353,25 +1354,26 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
   const lockFile = path.join(cfg.dataDir, 'scan.lock');
   try {
     beginJob(db, jobId);
-    const movieRoot = (cfg.roots.movie || '').trim();
-    const tvRoot = (cfg.roots.tv || '').trim();
-    const movieDirs: string[] = [];
-    const movieFiles: string[] = [];
-    const showDirs: string[] = [];
-    const tvRootFiles: string[] = [];
+    const movieRoots = allRootsFor(cfg, 'movie');
+    const tvRoots = allRootsFor(cfg, 'tv');
+    type RootEntry = { root: string; name: string };
+    const movieEntries: RootEntry[] = [];
+    const movieLoose: RootEntry[] = [];
+    const showEntries: RootEntry[] = [];
+    const tvLoose: RootEntry[] = [];
 
-    if (movieRoot) {
+    for (const movieRoot of movieRoots) {
       const ents = (await readDirSafe(movieRoot)) || [];
       for (const e of ents) {
-        if (e.isDirectory() && !isHidden(e.name)) movieDirs.push(e.name);
-        else if (e.isFile() && !isHidden(e.name)) movieFiles.push(e.name);
+        if (e.isDirectory() && !isHidden(e.name)) movieEntries.push({ root: movieRoot, name: e.name });
+        else if (e.isFile() && !isHidden(e.name)) movieLoose.push({ root: movieRoot, name: e.name });
       }
     }
-    if (tvRoot) {
+    for (const tvRoot of tvRoots) {
       const ents = (await readDirSafe(tvRoot)) || [];
       for (const e of ents) {
-        if (e.isDirectory() && !isHidden(e.name)) showDirs.push(e.name);
-        else if (e.isFile() && !isHidden(e.name)) tvRootFiles.push(e.name);
+        if (e.isDirectory() && !isHidden(e.name)) showEntries.push({ root: tvRoot, name: e.name });
+        else if (e.isFile() && !isHidden(e.name)) tvLoose.push({ root: tvRoot, name: e.name });
       }
     }
 
@@ -1396,11 +1398,12 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
     const tvTodo: TodoDir[] = [];
     const currentKeys = new Set<string>();
     const todoKeys = new Set<string>();
-    const total = movieDirs.length + showDirs.length;
+    const total = movieEntries.length + showEntries.length;
     let checked = 0;
     updateJob(db, jobId, '检查目录变动', 0, total);
-    for (const d of movieDirs.slice().sort((a, b) => a.localeCompare(b))) {
-      const dir = path.join(movieRoot, d);
+    for (const entry of movieEntries.slice().sort((a, b) => (a.root + '/' + a.name).localeCompare(b.root + '/' + b.name))) {
+      const d = entry.name;
+      const dir = path.join(entry.root, d);
       const key = itemFolderKey('movie', dir);
       currentKeys.add(key);
       const fp = await computeDirFingerprint('movie', dir);
@@ -1414,8 +1417,9 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
       checked++;
       if (checked % 20 === 0) updateJob(db, jobId, '检查目录变动', checked, total);
     }
-    for (const d of showDirs.slice().sort((a, b) => a.localeCompare(b))) {
-      const dir = path.join(tvRoot, d);
+    for (const entry of showEntries.slice().sort((a, b) => (a.root + '/' + a.name).localeCompare(b.root + '/' + b.name))) {
+      const d = entry.name;
+      const dir = path.join(entry.root, d);
       const key = itemFolderKey('tv', dir);
       currentKeys.add(key);
       const fp = await computeDirFingerprint('tv', dir);
@@ -1435,15 +1439,26 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
     const todoTotal = movieTodo.length + tvTodo.length;
     if (todoTotal > 0) {
       updateJob(db, jobId, '读取文件夹创建时间', 0, todoTotal);
-      if (movieRoot && movieTodo.length > 0) movieCreatedTimes = await collectSmbCreateTimes(movieRoot, movieTodo.map((t) => t.dirName));
-      if (tvRoot && tvTodo.length > 0) tvCreatedTimes = await collectSmbCreateTimes(tvRoot, tvTodo.map((t) => t.dirName));
+      const collectFor = async (roots: string[], todos: TodoDir[], target: Map<string, number>): Promise<void> => {
+        for (const root of roots) {
+          const inRoot = todos.filter((t) => path.dirname(t.dir) === path.resolve(root));
+          if (inRoot.length === 0) continue;
+          const m = await collectSmbCreateTimes(root, inRoot.map((t) => t.dirName));
+          for (const t of inRoot) {
+            const ms = m.get(t.dirName);
+            if (ms != null) target.set(t.dir, ms);
+          }
+        }
+      };
+      if (movieTodo.length > 0) await collectFor(movieRoots, movieTodo, movieCreatedTimes);
+      if (tvTodo.length > 0) await collectFor(tvRoots, tvTodo, tvCreatedTimes);
     }
     updateJob(db, jobId, '解析变动目录', 0, todoTotal);
 
     let done = 0;
     for (const t of movieTodo) {
       try {
-        const createdHint = (await existingCreatedMs(db, t.dir)) ?? movieCreatedTimes.get(t.dirName);
+        const createdHint = (await existingCreatedMs(db, t.dir)) ?? movieCreatedTimes.get(t.dir);
         await scanMovieDir(t.dir, t.dirName, data, summary, createdHint, t.fingerprint);
       } catch (e) {
         data.pending.push({
@@ -1464,7 +1479,7 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
     }
     for (const t of tvTodo) {
       try {
-        const createdHint = (await existingCreatedMs(db, t.dir)) ?? tvCreatedTimes.get(t.dirName);
+        const createdHint = (await existingCreatedMs(db, t.dir)) ?? tvCreatedTimes.get(t.dir);
         await scanShowDir(t.dir, t.dirName, data, summary, createdHint, t.fingerprint);
       } catch (e) {
         data.pending.push({
@@ -1483,11 +1498,11 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
       done++;
       if (done % 10 === 0 || done === todoTotal) updateJob(db, jobId, '解析变动目录', done, todoTotal);
     }
-    for (const f of movieFiles) {
-      if (isVideo(f)) addLooseVideoPending(movieRoot, f, 'movie', data, summary);
+    for (const e of movieLoose) {
+      if (isVideo(e.name)) addLooseVideoPending(e.root, e.name, 'movie', data, summary);
     }
-    for (const f of tvRootFiles) {
-      if (isVideo(f)) addLooseVideoPending(tvRoot, f, 'tv', data, summary);
+    for (const e of tvLoose) {
+      if (isVideo(e.name)) addLooseVideoPending(e.root, e.name, 'tv', data, summary);
     }
 
     const parsedItemKeys = new Set<string>();
@@ -1692,7 +1707,7 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
       }
       const delPendId = db.raw.prepare('DELETE FROM pending_items WHERE id = ?');
       for (const id of stalePendingIds) delPendId.run(id);
-      const rootDirs = [movieRoot, tvRoot].filter((r) => r !== '').map((r) => path.resolve(r));
+      const rootDirs = [...movieRoots, ...tvRoots].filter((r) => r !== '').map((r) => path.resolve(r));
       if (rootDirs.length > 0) {
         const loosePending = db.raw
           .prepare("SELECT id, source_path FROM pending_items WHERE status IN ('pending','anomaly')")
@@ -1803,6 +1818,7 @@ export async function runScan(cfg: ScanConfig): Promise<ScanSummary> {
 export interface RefreshConfig {
   dataDir: string;
   roots: { movie?: string; tv?: string };
+  mediaRoots?: { movie?: string[]; tv?: string[] };
   targets?: string[];
   oldPaths?: string[];
   /** 电影削刮（scrape_rename / item_rescrape）后自动刷新该电影所属系列 */
@@ -1832,11 +1848,27 @@ function relativeInside(root: string, child: string): string | null {
   return rel;
 }
 
-function classifyMediaPath(p: string, roots: { movie?: string; tv?: string }): { kind: 'movie' | 'tv'; root: string; dir: string } | null {
+/** 某类型的全部根目录（mediaRoots 多目录优先，回退单根 roots），去重保序 */
+function allRootsFor(cfg: { roots?: { movie?: string; tv?: string }; mediaRoots?: { movie?: string[]; tv?: string[] } }, kind: 'movie' | 'tv'): string[] {
+  const list = cfg.mediaRoots?.[kind];
+  const raw = Array.isArray(list) && list.length > 0 ? list : cfg.roots?.[kind] ? [cfg.roots[kind] as string] : [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const r of raw) {
+    const t = String(r || '').trim();
+    if (!t) continue;
+    const resolved = path.resolve(t);
+    if (seen.has(resolved)) continue;
+    seen.add(resolved);
+    out.push(t);
+  }
+  return out;
+}
+
+function classifyMediaPath(p: string, cfg: { roots: { movie?: string; tv?: string }; mediaRoots?: { movie?: string[]; tv?: string[] } }): { kind: 'movie' | 'tv'; root: string; dir: string } | null {
   const abs = path.resolve(p);
-  const movieRoot = roots.movie ? normRoot(roots.movie) : '';
-  const tvRoot = roots.tv ? normRoot(roots.tv) : '';
-  if (movieRoot) {
+  for (const raw of allRootsFor(cfg, 'movie')) {
+    const movieRoot = normRoot(raw);
     const rel = relativeInside(movieRoot, abs);
     if (rel) {
       const top = rel.split(/[\\/]/)[0];
@@ -1846,7 +1878,8 @@ function classifyMediaPath(p: string, roots: { movie?: string; tv?: string }): {
       if (segs.length >= 1) return { kind: 'movie', root: movieRoot, dir: topPath };
     }
   }
-  if (tvRoot) {
+  for (const raw of allRootsFor(cfg, 'tv')) {
+    const tvRoot = normRoot(raw);
     const rel = relativeInside(tvRoot, abs);
     if (rel) {
       const segs = rel.split(/[\\/]/);
@@ -1900,7 +1933,7 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
     const movieDirs = new Set<string>();
     const tvDirs = new Set<string>();
     for (const t of targets) {
-      const c = classifyMediaPath(t, cfg.roots);
+      const c = classifyMediaPath(t, cfg);
       if (!c) continue;
       try {
         const st = await fs.stat(c.dir);
@@ -1913,10 +1946,23 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
     }
     if (movieDirs.size === 0 && tvDirs.size === 0) return { ok: true, refreshed: [] };
 
-    const movieRoot = cfg.roots.movie ? normRoot(cfg.roots.movie) : '';
-    const tvRoot = cfg.roots.tv ? normRoot(cfg.roots.tv) : '';
-    const smbMovie = movieRoot ? await collectSmbCreateTimes(movieRoot, Array.from(movieDirs).map((d) => path.basename(d))) : new Map<string, number>();
-    const smbTv = tvRoot ? await collectSmbCreateTimes(tvRoot, Array.from(tvDirs).map((d) => path.basename(d))) : new Map<string, number>();
+    const smbMovie = new Map<string, number>();
+    const smbTv = new Map<string, number>();
+    const collectDirTimes = async (roots: string[], dirs: Set<string>, target: Map<string, number>): Promise<void> => {
+      for (const rawRoot of roots) {
+        const root = normRoot(rawRoot);
+        const names = Array.from(dirs).filter((d) => path.dirname(d) === root).map((d) => path.basename(d));
+        if (names.length === 0) continue;
+        const m = await collectSmbCreateTimes(root, names);
+        for (const d of dirs) {
+          if (path.dirname(d) !== root) continue;
+          const ms = m.get(path.basename(d));
+          if (ms != null) target.set(d, ms);
+        }
+      }
+    };
+    await collectDirTimes(allRootsFor(cfg, 'movie'), movieDirs, smbMovie);
+    await collectDirTimes(allRootsFor(cfg, 'tv'), tvDirs, smbTv);
 
     const data: ScanData = { items: [], episodes: [], genres: new Map(), pending: [], fts: [], credits: new Map(), genreMap: loadGenreMap(db.raw) };
     const counts = emptyScanCounts();
@@ -1926,7 +1972,7 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
     for (const dir of movieDirs) {
       const dirName = path.basename(dir);
       const existing = await existingCreatedMs(db, dir);
-      const createdHint = existing ?? smbMovie.get(dirName);
+      const createdHint = existing ?? smbMovie.get(dir);
       const fingerprint = await computeDirFingerprint('movie', dir);
       await scanMovieDir(dir, dirName, data, counts, createdHint, fingerprint);
       affectedDirs.push({ kind: 'movie', dir });
@@ -1936,7 +1982,7 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
     for (const dir of tvDirs) {
       const dirName = path.basename(dir);
       const existing = await existingCreatedMs(db, dir);
-      const createdHint = existing ?? smbTv.get(dirName);
+      const createdHint = existing ?? smbTv.get(dir);
       const fingerprint = await computeDirFingerprint('tv', dir);
       await scanShowDir(dir, dirName, data, counts, createdHint, fingerprint);
       affectedDirs.push({ kind: 'tv', dir });
@@ -1947,7 +1993,7 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
     const oldDirs: Array<{ kind: 'movie' | 'tv'; dir: string }> = [];
     for (const op of cfg.oldPaths || []) {
       if (typeof op !== 'string' || !op.trim()) continue;
-      const c = classifyMediaPath(op, cfg.roots);
+      const c = classifyMediaPath(op, cfg);
       if (c) oldDirs.push({ kind: c.kind, dir: c.dir });
     }
 
@@ -2201,7 +2247,7 @@ export async function refreshPaths(cfg: RefreshConfig): Promise<RefreshSummary> 
     // 定向刷新涉及目录时清空对应媒体探测缓存
     for (const t of targets) {
       try {
-        const c = classifyMediaPath(t, cfg.roots);
+        const c = classifyMediaPath(t, cfg);
         if (c) invalidateMediaProbeUnderDir(db, c.dir);
       } catch {
         // ignore

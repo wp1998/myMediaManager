@@ -153,17 +153,19 @@ $add('node_bin', 'engine', 'Node 可执行文件', $nodeExists ? 'pass' : 'fail'
 // ---------- media roots (PHP) ----------
 $roots = isset($settings['roots']) && is_array($settings['roots']) ? $settings['roots'] : [];
 foreach (['movie' => '电影', 'tv' => '电视剧'] as $kind => $label) {
-    $root = isset($roots[$kind]) ? (string)$roots[$kind] : '';
-    if ($root === '') {
+    $kindRoots = media_roots_for_kind($kind);
+    if ($kindRoots === []) {
         $add('php_root_' . $kind, 'media', $label . ' 目录（PHP）', 'fail', '未配置');
         continue;
     }
-    $exists = is_dir($root);
-    $readable = $exists && is_readable($root);
-    $writable = $exists && is_writable($root);
-    $count = $readable ? @count(scandir($root) ?: []) - 2 : -1;
-    $add('php_root_' . $kind, 'media', $label . ' 目录（PHP）', $exists && $readable ? 'pass' : 'fail',
-        $root . ' (exists=' . ($exists ? 'yes' : 'no') . ', readable=' . ($readable ? 'yes' : 'no') . ', writable=' . ($writable ? 'yes' : 'no') . ', entries=' . $count . ')');
+    foreach ($kindRoots as $idx => $root) {
+        $exists = is_dir($root);
+        $readable = $exists && is_readable($root);
+        $writable = $exists && is_writable($root);
+        $count = $readable ? @count(scandir($root) ?: []) - 2 : -1;
+        $add('php_root_' . $kind . '_' . $idx, 'media', $label . ' 目录（PHP）' . (count($kindRoots) > 1 ? ' #' . ($idx + 1) : ''), $exists && $readable ? 'pass' : 'fail',
+            $root . ' (exists=' . ($exists ? 'yes' : 'no') . ', readable=' . ($readable ? 'yes' : 'no') . ', writable=' . ($writable ? 'yes' : 'no') . ', entries=' . $count . ')');
+    }
 }
 
 // ---------- call Node engine probe ----------
@@ -172,6 +174,7 @@ if ($procOk && is_file($engineFile)) {
     $config = [
         'dataDir' => data_dir(),
         'roots' => $settings['roots'],
+        'media_roots' => isset($settings['media_roots']) && is_array($settings['media_roots']) ? $settings['media_roots'] : [],
         'tmdbKey' => (string)($settings['tmdb_key'] ?? ''),
         'jellyfinUrl' => (string)($settings['jellyfin_url'] ?? ''),
         'jellyfinKey' => (string)($settings['jellyfin_key'] ?? ''),

@@ -133,6 +133,7 @@ export interface SettingsInfo {
   jellyfin_url: string;
   jellyfin_key_set: boolean;
   roots: { movie: string; tv: string };
+  media_roots?: { movie: string[]; tv: string[] };
   node_bin: string;
   probe_file: string;
   site_title?: string;

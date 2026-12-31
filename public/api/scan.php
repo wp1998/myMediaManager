@@ -81,6 +81,7 @@ if ($action === 'start') {
         'dataDir' => data_dir(),
         'jobId' => $jobId,
         'roots' => $settings['roots'],
+        'media_roots' => isset($settings['media_roots']) && is_array($settings['media_roots']) ? $settings['media_roots'] : [],
     ];
     if (@file_put_contents($cfgFile, json_encode($cfg, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) === false) {
         json_error('无法写入扫描配置：数据目录不可写', 200, 'write_failed');

@@ -9,6 +9,7 @@ import { parseSeasonDirName } from './seasonDir';
 export interface NormalizeSeasonDirsConfig {
   dataDir?: string;
   roots?: { movie?: string; tv?: string };
+  mediaRoots?: { movie?: string[]; tv?: string[] };
   tvRoot?: string;
   /** 仅处理指定电视剧目录（详情页单剧规范命名）；不传则处理全部电视剧 */
   targets?: string[];
@@ -182,11 +183,18 @@ export async function normalizeSeasonDirsCommand(cfg: NormalizeSeasonDirsConfig)
   try {
     const dataDir = String(cfg?.dataDir || '').trim();
     if (!dataDir) throw new Error('缺少 dataDir');
-    const tvRootRaw = String(cfg?.roots?.tv || cfg?.tvRoot || '').trim();
-    if (!tvRootRaw) throw new Error('未配置电视剧根目录');
-    const tvRoot = path.resolve(tvRootRaw);
-    const st = await fs.stat(tvRoot).catch(() => null);
-    if (!st || !st.isDirectory()) throw new Error('电视剧根目录不存在：' + tvRoot);
+    const tvRootList = Array.isArray(cfg?.mediaRoots?.tv) && cfg.mediaRoots.tv.length > 0
+      ? cfg.mediaRoots.tv.map((r) => String(r || '').trim()).filter(Boolean)
+      : [String(cfg?.roots?.tv || cfg?.tvRoot || '').trim()].filter(Boolean);
+    if (tvRootList.length === 0) throw new Error('未配置电视剧根目录');
+    const tvRoots = Array.from(new Set(tvRootList.map((r) => path.resolve(r))));
+    const tvRoot = tvRoots[0];
+    const existingTvRoots: string[] = [];
+    for (const r of tvRoots) {
+      const st = await fs.stat(r).catch(() => null);
+      if (st && st.isDirectory()) existingTvRoots.push(r);
+    }
+    if (existingTvRoots.length === 0) throw new Error('电视剧根目录不存在：' + tvRoot);
 
     db = new AppDb(dataDir);
     const itemRows = db.raw
@@ -216,9 +224,11 @@ export async function normalizeSeasonDirsCommand(cfg: NormalizeSeasonDirsConfig)
       const id = String(row.id ?? '').trim();
       if (!folder) continue;
       const abs = path.resolve(folder);
-      const rel = path.relative(tvRoot, abs);
-      if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;
-      if (rel.includes(path.sep)) continue; // 只处理电视剧根目录下的剧集目录
+      const underRoot = existingTvRoots.some((root) => {
+        const rel = path.relative(root, abs);
+        return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep);
+      });
+      if (!underRoot) continue; // 只处理电视剧根目录下的剧集目录
       itemByPath.set(abs, id || null);
       if (id) pathById.set(id, abs);
       if (!showPaths.includes(abs)) showPaths.push(abs);
@@ -396,7 +406,7 @@ export async function normalizeSeasonDirsCommand(cfg: NormalizeSeasonDirsConfig)
     db.close();
     dbClosed = true;
     if (refreshTargets.length > 0) {
-      const refresh = await refreshPaths({ dataDir, roots: { tv: tvRoot }, targets: refreshTargets });
+      const refresh = await refreshPaths({ dataDir, roots: { tv: tvRoot }, mediaRoots: { tv: tvRoots }, targets: refreshTargets });
       result.refresh = refresh;
       if (!refresh.ok) {
         result.ok = false;

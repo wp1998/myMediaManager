@@ -1612,6 +1612,16 @@ a.stat-card:hover { border-color: var(--c-3d4b5c); }
   grid-template-columns: 1fr 1fr;
   gap: 14px;
 }
+.roots-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.roots-input {
+  flex: 1;
+  min-width: 0;
+}
 .settings-grid .field.actions {
   grid-column: 1 / -1;
   display: flex;
