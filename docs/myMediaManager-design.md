@@ -1553,3 +1553,10 @@ pm run verify 6 项通过 / 1 项登录失败（线上管理员密码非默认�
 - 后端新增 `settings.media_roots`（默认取 `roots`，加载时经 `media_roots_normalize` 归一化并同步首项回 `roots`）；`media_roots_for_kind()` / `media_roots()` / `media_display_rel()` / `image.php` / `seasons.php` / `probe.php` 均按全部目录处理（探测项按目录编号生成 `php_root_<kind>_<idx>`）。
 - 引擎：`ScanConfig` / `RefreshConfig` / `ManageConfig` / `NormalizeSeasonDirsConfig` 新增 `mediaRoots`；`scan.ts` 遍历全部电影/电视剧根目录（目录项带 root，创建时间按根分组）、`classifyMediaPath` / `allRootsFor` 支持多根；`manage.ts` 用 `allRootPaths` / `findTvRootFor` 做路径校验与单集所属剧定位；`seasonDirs.ts` 支持多电视剧根目录并透传 `mediaRoots` 刷新。PHP 的 `scan.php` / `manage.php` / `seasons.php` / `probe.php` 向引擎传递 `media_roots`。
 - 验证：`npm run typecheck`、`php -l` 通过；本地临时夹具（两个电影根 + 两个电视剧根）扫描确认 4 个目录均被识别入 pending；部署后浏览器实测基本页布局（标题/副标题同行单行输入、介绍/底部说明并列、无安全访问）、目录设置新增/保存/删除并恢复原配置，控制台 0 报错；临时管理员 `npm run verify` **84 项通过 / 0 失败**，临时账号已清理。
+
+---
+
+## 64. 仓库文档与 About（2026-12-31）
+
+- 新增根目录 `README.md`（GitHub 标准结构）：项目简介、功能特性（媒体库管理 / 扫描刮削 / 平台播放与客户端 API / 多语言与主题）、技术架构图、目录结构、快速开始（环境要求、本地开发、构建、部署参数、verify 说明）、配置说明、安全设计与文档链接。
+- GitHub 私有仓库 `wp1998/myMediaManager` 补充 About：中文描述与 topics（media-manager、tmdb、nfo、jellyfin、nas、synology、react、typescript、php、sqlite、nodejs）。
