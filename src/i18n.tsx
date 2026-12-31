@@ -60,6 +60,7 @@ function toTraditional(text: string): string {
   for (const [zh, tw] of ZH_TW_PHRASES) out = out.split(zh).join(tw);
   // character-level fallback for remaining common simplified glyphs
   const charMap: Record<string, string> = {
+    '库': '庫', '数': '數', '换': '換', '们': '們', '说': '說',
     '页': '頁', '设': '設', '录': '錄', '户': '戶', '号': '號', '传': '傳', '询': '詢', '删': '刪',
     '确': '確', '认': '認', '启': '啟', '关': '關', '闭': '閉', '载': '載', '败': '敗', '错': '錯',
     '误': '誤', '发': '發', '后': '後', '里': '裡', '个': '個', '为': '為', '时': '時', '国': '國',

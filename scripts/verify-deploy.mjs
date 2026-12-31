@@ -393,9 +393,9 @@ async function main() {
       record('管理员接口拒绝 API Key（含管理员用户创建的 Key）', adminWithAdminKey.r.status === 403 && settingsWithAdminKey.r.status === 403 && manageWithAdminKey.r.status === 403, 'users=' + adminWithAdminKey.r.status + ' settings=' + settingsWithAdminKey.r.status + ' manage=' + manageWithAdminKey.r.status);
 
       // 过期 / 撤销 / 禁用 Key
-      const kExp = await keyCreate(memberId, 'verify-expiring', ['catalog:read'], new Date(Date.now() + 1500).toISOString());
+      const kExp = await keyCreate(memberId, 'verify-expiring', ['catalog:read'], new Date(Date.now() + 6000).toISOString());
       const keyExp = kExp.json && kExp.json.key ? kExp.json.key : '';
-      if (keyExp) await new Promise((res) => setTimeout(res, 2300));
+      if (keyExp) await new Promise((res) => setTimeout(res, 7500));
       const expRes = keyExp ? await bearerGet('client.php', keyExp) : { json: null };
       record('过期 API Key 被拒（key_expired）', !!(expRes.json && expRes.json.ok === false && expRes.json.code === 'key_expired'), 'code=' + (expRes.json && expRes.json.code));
 
